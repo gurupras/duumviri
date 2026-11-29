@@ -35,6 +35,7 @@
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
 #include "game/campaign.h"
+#include "game/cheats.h"
 #include "game/orientation.h"
 #include "game/resource.h"
 #include "game/settings.h"
@@ -836,7 +837,8 @@ static int set_speed(int speed)
 
 int game_command_is_host_only(game_command_type type)
 {
-    return type == GAME_COMMAND_ACCEPT_VICTORY || type == GAME_COMMAND_CONTINUE_GOVERNING;
+    return type == GAME_COMMAND_ACCEPT_VICTORY || type == GAME_COMMAND_CONTINUE_GOVERNING ||
+        type == GAME_COMMAND_CHEAT;
 }
 
 int game_command_execute(const game_command *command)
@@ -957,6 +959,13 @@ int game_command_execute(const game_command *command)
             return set_paused(arg0);
         case GAME_COMMAND_SET_SPEED:
             return set_speed(arg0);
+        case GAME_COMMAND_CHEAT: {
+            int values[GAME_CHEAT_VALUES];
+            for (int i = 0; i < GAME_CHEAT_VALUES; i++) {
+                values[i] = command->args[1 + i];
+            }
+            return game_cheat_execute(arg0, values, game_command_is_passed_on());
+        }
         default:
             return 0;
     }
@@ -1012,6 +1021,22 @@ void game_command_issue_paste(int building_id)
     building_data_transfer_pack(&command.args[1]);
     issue(&command);
     city_warning_show(WARNING_DATA_PASTE_SUCCESS, NEW_WARNING_SLOT);
+}
+
+void game_command_issue_cheat(int cheat, const int *values)
+{
+    game_command command = { GAME_COMMAND_CHEAT, { cheat } };
+    if (values) {
+        for (int i = 0; i < GAME_CHEAT_VALUES; i++) {
+            command.args[1 + i] = values[i];
+        }
+    }
+    issue(&command);
+}
+
+int game_command_is_passed_on(void)
+{
+    return issue_handler != 0;
 }
 
 void game_command_set_handler(void (*handler)(const game_command *command))
