@@ -88,6 +88,11 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->headless_sweep = 0;
     output_args->coop_host = 0;
     output_args->coop_join = 0;
+    output_args->headless_fixtures = 0;
+    output_args->headless_fuzz_events = 0;
+    output_args->headless_fuzz_seed = 1;
+    output_args->headless_fuzz_window = 0;
+    output_args->headless_fuzz_trace = 0;
 
     for (int i = 1; i < argc; i++) {
         // we ignore "-psn" arguments, this is needed to launch the app
@@ -155,6 +160,16 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->coop_join = argv[++i];
         } else if (strcmp(argv[i], "--sweep") == 0) {
             output_args->headless_sweep = 1;
+        } else if (strcmp(argv[i], "--fixtures") == 0) {
+            output_args->headless_fixtures = 1;
+        } else if (strcmp(argv[i], "--fuzz") == 0 && i + 1 < argc) {
+            output_args->headless_fuzz_events = strtol(argv[++i], 0, 10);
+        } else if (strcmp(argv[i], "--fuzz-seed") == 0 && i + 1 < argc) {
+            output_args->headless_fuzz_seed = strtol(argv[++i], 0, 10);
+        } else if (strcmp(argv[i], "--fuzz-window") == 0 && i + 1 < argc) {
+            output_args->headless_fuzz_window = argv[++i];
+        } else if (strcmp(argv[i], "--fuzz-trace") == 0) {
+            output_args->headless_fuzz_trace = 1;
         } else if (strcmp(argv[i], "--capture") == 0 && i + 2 < argc) {
             output_args->headless_capture_interval = strtol(argv[++i], 0, 10);
             output_args->headless_capture = argv[++i];
@@ -206,7 +221,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         print_log("--software-cursor");
         print_log("          Uses a software cursor instead of the default hardware cursor");
         print_log("--headless SAVE [--ticks N] [--hash-interval N] [--clock-seed N] [--game-seed N]");
-        print_log("          [--snapshot TICK FILE] [--pieces]\n          [--commands] [--sweep]\n          [--capture INTERVAL FILE]");
+        print_log("          [--snapshot TICK FILE] [--pieces]\n          [--commands] [--fixtures] [--sweep]\n          [--capture INTERVAL FILE]\n          [--fuzz EVENTS [--fuzz-seed N] [--fuzz-window NAME] [--fuzz-trace]]");
         print_log("          Runs a saved game (absolute path) twice without a window and compares the results,\n          or with --capture draws it into FILE. Requires DATA_DIR");
         print_log("--host [ADDRESS:]PORT");
         print_log("          Waits for a second player to join the city you are playing. Use only on a trusted network");

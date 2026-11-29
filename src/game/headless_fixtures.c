@@ -1,0 +1,281 @@
+#include "headless_fixtures.h"
+
+#include "building/building.h"
+#include "building/construction_building.h"
+#include "building/image.h"
+#include "building/monument.h"
+#include "building/properties.h"
+#include "building/warehouse.h"
+#include "city/finance.h"
+#include "city/military.h"
+#include "city/resource.h"
+#include "city/trade_policy.h"
+#include "figure/figure.h"
+#include "figure/formation.h"
+#include "figure/formation_legion.h"
+#include "game/command.h"
+#include "game/resource.h"
+#include "map/building_tiles.h"
+#include "map/grid.h"
+#include "map/terrain.h"
+#include "map/tiles.h"
+#include "scenario/data.h"
+#include "scenario/distant_battle.h"
+#include "scenario/request.h"
+
+#include <stdio.h>
+
+#define REQUESTED_MONEY 100
+#define REQUESTED_LOADS 2
+#define SOLDIERS 8
+#define TRAVEL_MONTHS 4
+// enough to empty every warehouse of one resource
+#define ALL_LOADS 10000
+#define WAREHOUSE_SIZE 3
+#define FORT_GROUND_SIZE 4
+
+static struct {
+    int print;
+    int failed;
+} data;
+
+static void expect(const char *what, game_command_type type, int arg0, int arg1, int applies)
+{
+    game_command command = { type, { arg0, arg1 } };
+    int applied = game_command_execute(&command);
+    if (data.print) {
+        printf("FIXTURE %s: %s\n", what, applied ? "applied" : "refused");
+    }
+    if (applied != applies) {
+        fprintf(stderr, "headless: fixture '%s' should have been %s\n", what, applies ? "applied" : "refused");
+        data.failed = 1;
+    }
+}
+
+static void require(const char *what, int condition)
+{
+    if (!condition) {
+        fprintf(stderr, "headless: fixture failed: %s\n", what);
+        data.failed = 1;
+    }
+}
+
+// Trees are in the way of many cities, and the new building may as well cover them
+#define IN_THE_WAY (TERRAIN_NOT_CLEAR & ~(TERRAIN_TREE | TERRAIN_SHRUB))
+
+// A fort also needs room for its parade ground, east of it and one tile further north
+static int find_clear_area(int size, int with_fort_ground, int in_the_way, int *x_found, int *y_found)
+{
+    int width, height;
+    map_grid_size(&width, &height);
+    for (int y = 1; y < height - size - FORT_GROUND_SIZE; y++) {
+        for (int x = 1; x < width - size - FORT_GROUND_SIZE; x++) {
+            if (map_tiles_are_clear(x, y, size, in_the_way, 1) && (!with_fort_ground ||
+                map_tiles_are_clear(x + size, y - 1, FORT_GROUND_SIZE, in_the_way, 1))) {
+                *x_found = x;
+                *y_found = y;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static building *place_building(building_type type, int x, int y)
+{
+    building *b = building_create(type, x, y);
+    b->state = BUILDING_STATE_IN_USE;
+    map_building_tiles_add(b->id, x, y, b->size, building_image_get(b), TERRAIN_BUILDING);
+    return b;
+}
+
+static void add_working_monument(building_type type)
+{
+    building *b = building_first_of_type(type);
+    if (!b) {
+        int x, y;
+        if (!find_clear_area(building_properties_for_type(type)->size, 0, IN_THE_WAY, &x, &y)) {
+            require("no room for a monument", 0);
+            return;
+        }
+        b = place_building(type, x, y);
+    }
+    b->state = BUILDING_STATE_IN_USE;
+    b->monument.phase = MONUMENT_FINISHED;
+    b->num_workers = model_get_building(type)->laborers;
+    require("monument does not work", building_monument_working(type));
+}
+
+static void set_up_trade_policy(const char *name, trade_policy_type type, building_type monument)
+{
+    trade_policy policy = city_trade_policy_get(type) == TRADE_POLICY_1 ? TRADE_POLICY_2 : TRADE_POLICY_1;
+    char text[64];
+    if (!building_monument_working(monument)) {
+        snprintf(text, sizeof(text), "%s trade policy without its monument", name);
+        expect(text, GAME_COMMAND_SET_TRADE_POLICY, type, policy, 0);
+        add_working_monument(monument);
+    }
+    int treasury = city_finance_treasury();
+    snprintf(text, sizeof(text), "%s trade policy", name);
+    expect(text, GAME_COMMAND_SET_TRADE_POLICY, type, policy, 1);
+    require("trade policy not set", city_trade_policy_get(type) == policy);
+    require("trade policy not paid", city_finance_treasury() < treasury);
+    snprintf(text, sizeof(text), "%s trade policy already in force", name);
+    expect(text, GAME_COMMAND_SET_TRADE_POLICY, type, policy, 0);
+}
+
+static int force_request(resource_type resource, int amount)
+{
+    int id = scenario_request_new();
+    if (id < 0) {
+        return -1;
+    }
+    scenario_request request = *scenario_request_get(id);
+    request.resource = resource;
+    request.amount.min = amount;
+    request.amount.max = amount;
+    request.deadline_years = 2;
+    request.state = REQUEST_STATE_NORMAL;
+    request.visible = 0;
+    request.repeat.times = 0;
+    scenario_request_update(&request);
+    return scenario_request_force_start(id) ? id : -1;
+}
+
+static void set_up_money_request(void)
+{
+    if (city_finance_treasury() <= REQUESTED_MONEY) {
+        city_finance_process_sundry(-10 * REQUESTED_MONEY);
+    }
+    int id = force_request(RESOURCE_DENARII, REQUESTED_MONEY);
+    require("no money request", id >= 0);
+    int treasury = city_finance_treasury();
+    expect("money request", GAME_COMMAND_DISPATCH_REQUEST, id, 0, 1);
+    require("money not sent", city_finance_treasury() == treasury - REQUESTED_MONEY);
+    expect("money request sent twice", GAME_COMMAND_DISPATCH_REQUEST, id, 0, 0);
+}
+
+static void add_warehouse(void)
+{
+    int x, y;
+    if (!find_clear_area(WAREHOUSE_SIZE, 0, TERRAIN_NOT_CLEAR, &x, &y)) {
+        require("no room for a warehouse", 0);
+        return;
+    }
+    require("warehouse not built", building_construction_place_building(BUILDING_WAREHOUSE, x, y, 1));
+    // a new building is only in use from the next tick
+    building *b = building_first_of_type(BUILDING_WAREHOUSE);
+    for (; b; b = b->next_part_building_id ? building_get(b->next_part_building_id) : 0) {
+        b->state = BUILDING_STATE_IN_USE;
+    }
+}
+
+// Warehouses may be full, in which case other goods make way
+static int store_goods(resource_type resource, int loads)
+{
+    if (!building_first_of_type(BUILDING_WAREHOUSE)) {
+        add_warehouse();
+    }
+    loads = building_warehouses_add_resource(resource, loads, 0);
+    for (resource_type other = RESOURCE_MIN; other < RESOURCE_MAX && loads; other++) {
+        if (other != resource) {
+            building_warehouses_remove_resource(other, ALL_LOADS);
+            loads = building_warehouses_add_resource(resource, loads, 0);
+        }
+    }
+    return !loads;
+}
+
+static void set_up_goods_request(resource_type resource)
+{
+    // ask for more than the city has, so that the request is first out of reach
+    int stored = city_resource_get_amount_for_request(resource, 1);
+    int amount = stored + REQUESTED_LOADS;
+    int id = force_request(resource, amount);
+    require("no goods request", id >= 0);
+    expect("goods request without the goods", GAME_COMMAND_DISPATCH_REQUEST, id, 0, 0);
+    require("no warehouse room for the goods", store_goods(resource, REQUESTED_LOADS));
+    stored = city_resource_get_amount_for_request(resource, amount);
+    expect("goods request", GAME_COMMAND_DISPATCH_REQUEST, id, 0, 1);
+    require("goods not sent", city_resource_get_amount_for_request(resource, amount) < stored);
+    expect("goods request sent twice", GAME_COMMAND_DISPATCH_REQUEST, id, 0, 0);
+}
+
+static int first_legion_at_home(void)
+{
+    for (int i = 1; i < formation_count(); i++) {
+        const formation *m = formation_get(i);
+        if (m->in_use && m->is_legion && m->num_figures > 0 && !m->in_distant_battle) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+static void add_legion(void)
+{
+    int x, y;
+    int size = building_properties_for_type(BUILDING_FORT_LEGIONARIES)->size;
+    if (!find_clear_area(size, 1, IN_THE_WAY, &x, &y)) {
+        require("no room for a fort", 0);
+        return;
+    }
+    building *fort = place_building(BUILDING_FORT_LEGIONARIES, x, y);
+    fort->subtype.fort_figure_type = FIGURE_FORT_LEGIONARY;
+    int fort_id = fort->id;
+    building *ground = place_building(BUILDING_FORT_GROUND, x + size, y - 1);
+    fort = building_get(fort_id);
+    fort->next_part_building_id = ground->id;
+    ground->prev_part_building_id = fort_id;
+    fort->formation_id = formation_legion_create_for_fort(fort);
+    ground->formation_id = fort->formation_id;
+    for (int i = 0; i < SOLDIERS; i++) {
+        figure *f = figure_create(FIGURE_FORT_LEGIONARY, ground->x, ground->y, DIR_0_TOP);
+        f->formation_id = fort->formation_id;
+        f->formation_at_rest = 1;
+        f->action_state = FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT;
+    }
+    formation_calculate_figures();
+}
+
+static void set_up_distant_battle(void)
+{
+    for (int i = 1; i < formation_count(); i++) {
+        const formation *m = formation_get(i);
+        if (m->in_use && m->is_legion && m->empire_service) {
+            expect("legion leaves empire service", GAME_COMMAND_SET_EMPIRE_SERVICE, i, 0, 1);
+        }
+    }
+    expect("troops without a battle or legions", GAME_COMMAND_DISPATCH_TROOPS, 0, 0, 0);
+    // scenarios without a distant battle on their empire map have no travel time
+    if (scenario_distant_battle_roman_travel_months() <= 0) {
+        scenario.empire.distant_battle_roman_travel_months = TRAVEL_MONTHS;
+        scenario.empire.distant_battle_enemy_travel_months = TRAVEL_MONTHS;
+    }
+    city_military_init_distant_battle(10);
+    if (!first_legion_at_home()) {
+        add_legion();
+    }
+    int legion = first_legion_at_home();
+    require("no legion", legion);
+    expect("troops with no legion on empire service", GAME_COMMAND_DISPATCH_TROOPS, 0, 0, 0);
+    expect("legion on empire service", GAME_COMMAND_SET_EMPIRE_SERVICE, legion, 1, 1);
+    expect("troops", GAME_COMMAND_DISPATCH_TROOPS, 0, 0, 1);
+    require("troops not on their way", city_military_distant_battle_roman_army_is_traveling_forth());
+    require("legion still at home", legion && formation_get(legion)->in_distant_battle);
+    expect("troops sent twice", GAME_COMMAND_DISPATCH_TROOPS, 0, 0, 0);
+}
+
+int game_headless_fixtures_apply(int print)
+{
+    data.print = print;
+    data.failed = 0;
+    set_up_trade_policy("land", LAND_TRADE_POLICY, BUILDING_CARAVANSERAI);
+    set_up_trade_policy("sea", SEA_TRADE_POLICY, BUILDING_LIGHTHOUSE);
+    set_up_money_request();
+    set_up_goods_request(RESOURCE_POTTERY);
+    set_up_goods_request(RESOURCE_WHEAT);
+    set_up_distant_battle();
+    fflush(stdout);
+    return !data.failed;
+}

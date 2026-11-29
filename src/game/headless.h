@@ -16,6 +16,11 @@ typedef struct {
     int capture_interval;
     int commands; // also play a fixed list of player commands
     int sweep; // instead of comparing runs, open windows and report those that change the state
+    int fixtures; // set up rare conditions and execute the commands that need them, before running
+    int fuzz_events; // instead of comparing runs, give windows this many random input events each
+    unsigned int fuzz_seed;
+    const char *fuzz_window; // optional
+    int fuzz_trace;
 } headless_options;
 
 /**
