@@ -77,8 +77,8 @@ host that carries on while a guest loads fresh would diverge.
 **UI writes to remove or turn into commands**
 A hover or drag preview no longer moves sheep and zebras aside in a shared city (it did so in one
 copy only); the build command should do it. Left: animation fields written by drawing, mission briefing loading
-the scenario while drawing, campaign queries that set the emperor rank, depot order button
-handlers, and showing a message popup (it marks the message read and moves the popup queue).
+the scenario while drawing, campaign queries that set the emperor rank, and showing a message popup
+(it marks the message read and moves the popup queue).
 
 **Commands (roughly 100, against 35 in the fork)**
 Construction about 10, building settings 33, military 15, trade 13, imperial requests 6,
@@ -113,9 +113,12 @@ the command carries the final values.
 - Done: the sidebar's next problem area no longer reorders the message list, and the rating a
   player is reading about is no longer written to the city.
 - Done: map rotation (keys and sidebar). See below.
+- Done: cart depot orders, one command per field, and pasting copied building settings. What was
+  copied stays with the player who copied it: the paste command carries the settings, packed into
+  its arguments, and is refused if they do not suit the building. Pasted depot orders lose a source
+  or destination that no longer takes the goods.
 - Left: everything else listed above. Not reached or not covered by the fuzzer: construction (its
-  own work), pasting copied building settings, cart depot orders, cheat keys, and the campaign and
-  mission windows.
+  own work), cheat keys, and the campaign and mission windows.
 
 **View state** The empire map's scroll and selection, the city view's scroll position and
 bookmarks, the population graph shown and the animation frames that drawing advances (including
@@ -178,7 +181,8 @@ hover. `--fuzz N` does: it feeds each window N random hovers, clicks, drags, scr
 commands discarded, and reports the input after which the state differs (`--fuzz-seed`,
 `--fuzz-window NAME`, `--fuzz-trace`). It skips construction. `--fixtures` first gives the loaded
 city what the rarer commands need (trade policy buildings, requests, a distant battle, a
-warehouse) and checks that those and the building and legion orders are applied or refused.
+warehouse, a cart depot) and checks that those, the building, depot and legion orders, pasted
+settings and map rotation are applied or refused.
 
 Adding `--host` or `--join` to `--headless` plays a test game between two processes: both issue
 random commands (map turns more often than the rest), start, move and give up build drags, and draw

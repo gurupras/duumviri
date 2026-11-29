@@ -3,6 +3,7 @@
 #include "building/barracks.h"
 #include "building/building.h"
 #include "building/count.h"
+#include "building/data_transfer.h"
 #include "building/distribution.h"
 #include "building/dock.h"
 #include "building/house_population.h"
@@ -28,6 +29,7 @@
 #include "city/trade_policy.h"
 #include "city/victory.h"
 #include "city/view.h"
+#include "city/warning.h"
 #include "core/direction.h"
 #include "empire/city.h"
 #include "figure/formation.h"
@@ -43,6 +45,8 @@
 #define MAX_TAX_PERCENTAGE 25
 #define MAX_WAGES 100
 #define MAX_TRADE_THRESHOLD 100
+#define MAX_DEPOT_THRESHOLD 32
+#define DEPOT_THRESHOLD_STEP 4
 
 static void (*issue_handler)(const game_command *command);
 
@@ -660,6 +664,78 @@ static int set_map_orientation(int orientation)
     return 1;
 }
 
+static int paste_building_settings(const int32_t *args)
+{
+    building *b = ordered_building(args[0]);
+    return b && building_data_transfer_apply_packed(b, &args[1]);
+}
+
+static building *depot(int building_id)
+{
+    building *b = ordered_building(building_id);
+    return b && b->type == BUILDING_DEPOT ? b : 0;
+}
+
+static int set_depot_resource(int depot_id, int resource)
+{
+    building *b = depot(depot_id);
+    if (!b || !is_storable_resource(resource)) {
+        return 0;
+    }
+    b->data.depot.current_order.resource_type = resource;
+    building_storage_check_depot_order(b);
+    return 1;
+}
+
+// A warehouse or granary that takes the goods the depot moves, as the depot panel offers them
+static int is_depot_storage(const building *depot, int building_id)
+{
+    building *store = storage_building(building_id);
+    resource_type resource = depot->data.depot.current_order.resource_type;
+    if (!resource) {
+        resource = RESOURCE_MIN_FOOD;
+    }
+    return store && store->state != BUILDING_STATE_MOTHBALLED &&
+        building_storage_resource_max_storable(store, resource) > 0;
+}
+
+static int set_depot_storage(int depot_id, int storage_id, int is_source)
+{
+    building *b = depot(depot_id);
+    if (!b || (storage_id && !is_depot_storage(b, storage_id))) {
+        return 0;
+    }
+    order *current = &b->data.depot.current_order;
+    unsigned int *chosen = is_source ? &current->src_storage_id : &current->dst_storage_id;
+    unsigned int *other = is_source ? &current->dst_storage_id : &current->src_storage_id;
+    *chosen = storage_id;
+    // one building cannot be both ends
+    if (storage_id && *other == (unsigned int) storage_id) {
+        *other = 0;
+    }
+    return 1;
+}
+
+static int set_depot_condition(int depot_id, int condition)
+{
+    building *b = depot(depot_id);
+    if (!b || !is_between(condition, ORDER_CONDITION_NEVER, ORDER_CONDITION_DESTINATION_HAS_LESS_THAN)) {
+        return 0;
+    }
+    b->data.depot.current_order.condition.condition_type = condition;
+    return 1;
+}
+
+static int set_depot_threshold(int depot_id, int threshold)
+{
+    building *b = depot(depot_id);
+    if (!b || !is_between(threshold, 0, MAX_DEPOT_THRESHOLD) || threshold % DEPOT_THRESHOLD_STEP) {
+        return 0;
+    }
+    b->data.depot.current_order.condition.threshold = threshold;
+    return 1;
+}
+
 int game_command_execute(const game_command *command)
 {
     int arg0 = command->args[0];
@@ -756,19 +832,47 @@ int game_command_execute(const game_command *command)
             return set_legion_layout(arg0, arg1);
         case GAME_COMMAND_SET_MAP_ORIENTATION:
             return set_map_orientation(arg0);
+        case GAME_COMMAND_PASTE_BUILDING_SETTINGS:
+            return paste_building_settings(command->args);
+        case GAME_COMMAND_SET_DEPOT_RESOURCE:
+            return set_depot_resource(arg0, arg1);
+        case GAME_COMMAND_SET_DEPOT_SOURCE:
+            return set_depot_storage(arg0, arg1, 1);
+        case GAME_COMMAND_SET_DEPOT_DESTINATION:
+            return set_depot_storage(arg0, arg1, 0);
+        case GAME_COMMAND_SET_DEPOT_CONDITION:
+            return set_depot_condition(arg0, arg1);
+        case GAME_COMMAND_SET_DEPOT_THRESHOLD:
+            return set_depot_threshold(arg0, arg1);
         default:
             return 0;
+    }
+}
+
+static void issue(const game_command *command)
+{
+    if (issue_handler) {
+        issue_handler(command);
+    } else {
+        game_command_execute(command);
     }
 }
 
 void game_command_issue(game_command_type type, int arg0, int arg1)
 {
     game_command command = { type, { arg0, arg1 } };
-    if (issue_handler) {
-        issue_handler(&command);
-    } else {
-        game_command_execute(&command);
+    issue(&command);
+}
+
+void game_command_issue_paste(int building_id)
+{
+    if (!building_data_transfer_possible(building_get(building_id), 0)) {
+        return;
     }
+    game_command command = { GAME_COMMAND_PASTE_BUILDING_SETTINGS, { building_id } };
+    building_data_transfer_pack(&command.args[1]);
+    issue(&command);
+    city_warning_show(WARNING_DATA_PASTE_SUCCESS, NEW_WARNING_SLOT);
 }
 
 void game_command_set_handler(void (*handler)(const game_command *command))

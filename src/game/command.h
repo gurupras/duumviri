@@ -56,10 +56,16 @@ typedef enum {
     GAME_COMMAND_RETURN_LEGION_TO_STANDARD, // legion formation id, or 0 for every legion that can
     GAME_COMMAND_SET_LEGION_LAYOUT, // legion formation id, formation layout
     GAME_COMMAND_SET_MAP_ORIENTATION, // direction at the top of the screen: 0, 2, 4 or 6
+    GAME_COMMAND_PASTE_BUILDING_SETTINGS, // building id, then the packed settings
+    GAME_COMMAND_SET_DEPOT_RESOURCE, // depot id, resource
+    GAME_COMMAND_SET_DEPOT_SOURCE, // depot id, warehouse or granary id, or 0 for none
+    GAME_COMMAND_SET_DEPOT_DESTINATION, // depot id, warehouse or granary id, or 0 for none
+    GAME_COMMAND_SET_DEPOT_CONDITION, // depot id, order_condition_type
+    GAME_COMMAND_SET_DEPOT_THRESHOLD, // depot id, amount in steps of 4
     GAME_COMMAND_MAX
 } game_command_type;
 
-#define GAME_COMMAND_MAX_ARGS 2
+#define GAME_COMMAND_MAX_ARGS 7
 
 // Two small non-negative values in one argument
 #define GAME_COMMAND_PAIR(first, second) ((first) * 256 + (second))
@@ -85,6 +91,12 @@ int game_command_execute(const game_command *command);
  * not rely on it having been applied: in a co-op game it will be applied at a later tick.
  */
 void game_command_issue(game_command_type type, int arg0, int arg1);
+
+/**
+ * Issues the command that pastes the settings this player copied, if they suit the building,
+ * and tells the player whether they do
+ */
+void game_command_issue_paste(int building_id);
 
 /**
  * Makes game_command_issue() pass commands to the handler instead of applying them.
