@@ -138,6 +138,7 @@ void map_building_load_state(buffer *buildings, buffer *damage, buffer *rubble, 
     if (version <= SAVE_GAME_LAST_U16_GRIDS) {
         map_grid_load_state_u16_to_u32(buildings_grid.items, buildings);
         map_grid_load_state_u8(damage_grid.items, damage);
+        map_grid_clear_u32(rubble_info_grid.items);
     } else {
         map_grid_load_state_u32(buildings_grid.items, buildings);
         map_grid_load_state_u8(damage_grid.items, damage);

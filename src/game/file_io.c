@@ -2,15 +2,19 @@
 
 #include "building/barracks.h"
 #include "building/count.h"
+#include "building/figure.h"
 #include "building/granary.h"
 #include "building/list.h"
+#include "building/maintenance.h"
 #include "building/monument.h"
 #include "building/properties.h"
 #include "building/storage.h"
 #include "city/culture.h"
 #include "city/data.h"
 #include "city/finance.h"
+#include "city/labor.h"
 #include "city/message.h"
+#include "city/victory.h"
 #include "city/view.h"
 #include "core/dir.h"
 #include "core/file.h"
@@ -45,6 +49,7 @@
 #include "map/property.h"
 #include "map/random.h"
 #include "map/routing.h"
+#include "map/soldier_strength.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
@@ -758,10 +763,15 @@ static void init_savegame_data(savegame_version_t version)
     }
 }
 
-// Every co-op player has to be in the same state after loading the same game
+// State that saved games do not contain must not carry over from whatever ran before: every
+// co-op player has to be in the same state after loading the same game
 static void reset_unsaved_state(void)
 {
     random_start_game_sequence();
+    building_figure_reset_state();
+    map_soldier_strength_clear();
+    city_labor_reset_state();
+    building_maintenance_reset_state();
 }
 
 static void scenario_load_from_state(scenario_state *file, scenario_version_t version)
@@ -907,6 +917,9 @@ static void savegame_load_from_state(savegame_state *state, savegame_version_t v
 {
     scenario_version_t scenario_version = save_version_to_scenario_version(version, state->scenario_version);
     reset_unsaved_state();
+    // fields of the city that this version of the file does not contain must not keep old values
+    city_victory_reset();
+    city_data_init();
     scenario_settings_load_state(state->scenario_campaign_mission,
         state->scenario_settings,
         state->scenario_is_custom,
@@ -1079,6 +1092,8 @@ static void savegame_load_from_state(savegame_state *state, savegame_version_t v
     }
     if (version > SAVE_GAME_LAST_NO_LEDGER) {
         city_finance_ledger_load_state(state->finance_ledger, version);
+    } else {
+        city_finance_ledger_init();
     }
     if (version <= SAVE_GAME_LAST_NO_HOUSE_MODELS) {
         scenario_events_population_migrate_counting();

@@ -315,6 +315,7 @@ void scenario_earthquake_load_state(buffer *buf)
     data.max_duration = buffer_read_i32(buf);
     data.max_delay = buffer_read_i32(buf);
     data.delay = buffer_read_i32(buf);
+    data.next_delay = 0; // not part of saved games
     for (int i = 0; i < 4; i++) {
         data.expand[i].x = buffer_read_i32(buf);
         data.expand[i].y = buffer_read_i32(buf);

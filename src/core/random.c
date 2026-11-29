@@ -31,6 +31,14 @@ void random_init(void)
     data.iv2 = 0x72641663;
 }
 
+static void update_current_values(void)
+{
+    data.random1_7bit = data.iv1 & 0x7f;
+    data.random1_15bit = data.iv1 & 0x7fff;
+    data.random2_7bit = data.iv2 & 0x7f;
+    data.random2_15bit = data.iv2 & 0x7fff;
+}
+
 void random_generate_next(void)
 {
     data.pool[data.pool_index++] = data.random1_7bit;
@@ -49,10 +57,7 @@ void random_generate_next(void)
             data.iv2 |= 0x40000000;
         }
     }
-    data.random1_7bit = data.iv1 & 0x7f;
-    data.random1_15bit = data.iv1 & 0x7fff;
-    data.random2_7bit = data.iv2 & 0x7f;
-    data.random2_15bit = data.iv2 & 0x7fff;
+    update_current_values();
 }
 
 void random_generate_pool(void)
@@ -93,6 +98,15 @@ void random_load_state(buffer *buf)
 {
     data.iv1 = buffer_read_u32(buf);
     data.iv2 = buffer_read_u32(buf);
+
+    // Only the two seeds are saved. Derive everything else from them, so that a loaded game
+    // does not depend on what ran before it.
+    uint32_t iv1 = data.iv1;
+    uint32_t iv2 = data.iv2;
+    random_generate_pool();
+    data.iv1 = iv1;
+    data.iv2 = iv2;
+    update_current_values();
 }
 
 void random_save_state(buffer *buf)

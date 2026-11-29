@@ -858,6 +858,7 @@ void scenario_invasion_save_state(buffer *buf)
 
 void scenario_invasion_load_state(buffer *buf)
 {
+    data.last_action_army_id = 0; // not part of saved games
     size_t size = buffer_load_dynamic_array(buf);
 
     if (!array_init(data.invasions, INVASIONS_ARRAY_SIZE_STEP, new_invasion, invasion_in_use) ||

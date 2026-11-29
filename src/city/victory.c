@@ -24,6 +24,7 @@ void city_victory_reset(void)
 {
     data.state = VICTORY_STATE_NONE;
     data.force_win = 0;
+    data.force_lose = 0;
 }
 
 void city_victory_force_win(void)

@@ -129,6 +129,9 @@ static const int CATEGORY_FOR_BUILDING_TYPE[BUILDING_TYPE_MAX] = {
     [BUILDING_CARAVANSERAI]         = LABOR_CATEGORY_GOVERNANCE_RELIGION,
 };
 
+// where the next allocation of water workers starts: not part of saved games
+static int start_building_id = 1;
+
 static struct {
     labor_category category;
     int workers;
@@ -143,6 +146,11 @@ static struct {
     {LABOR_CATEGORY_HEALTH_EDUCATION, 1},
     {LABOR_CATEGORY_GOVERNANCE_RELIGION, 1},
 };
+
+void city_labor_reset_state(void)
+{
+    start_building_id = 1;
+}
 
 int city_labor_unemployment_percentage(void)
 {
@@ -422,7 +430,6 @@ static void set_building_worker_weight(void)
 
 static void allocate_workers_to_water(void)
 {
-    static int start_building_id = 1;
     labor_category_data *water_cat = &city_data.labor.categories[LABOR_CATEGORY_WATER - 1];
 
     int percentage_not_filled = 100 - calc_percentage(water_cat->workers_allocated, water_cat->workers_needed);
@@ -435,7 +442,7 @@ static void allocate_workers_to_water(void)
     } else {
         workers_per_building = water_cat->workers_allocated / (water_cat->buildings - buildings_to_skip);
     }
-    int building_id = start_building_id;
+    int building_id = start_building_id ? start_building_id : 1;
     start_building_id = 0;
     for (int guard = 1; guard < building_count(); guard++, building_id++) {
         if (building_id >= building_count()) {

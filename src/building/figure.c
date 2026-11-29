@@ -50,6 +50,11 @@ static struct {
     int houses_needed_per_beggar;
 } data;
 
+void building_figure_reset_state(void)
+{
+    data.beggar_counter = 0;
+}
+
 static int worker_percentage(const building *b)
 {
     return calc_percentage(b->num_workers, model_get_building(b->type)->laborers);

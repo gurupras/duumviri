@@ -328,6 +328,8 @@ void city_culture_load_state(buffer *buf, int version)
         coverage.religion[i] = buffer_read_i32(buf);
         if (version > SAVE_GAME_LAST_NO_RAW_RELIGION_COVERAGE) {
             coverage.religion_raw[i] = buffer_read_i32(buf);
+        } else {
+            coverage.religion_raw[i] = 0;
         }
     }
     coverage.oracle = buffer_read_i32(buf);
@@ -335,4 +337,7 @@ void city_culture_load_state(buffer *buf, int version)
     coverage.library = buffer_read_i32(buf);
     coverage.academy = buffer_read_i32(buf);
     coverage.hospital = buffer_read_i32(buf);
+    // not part of saved games
+    coverage.tavern = 0;
+    coverage.arena = 0;
 }

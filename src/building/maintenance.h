@@ -1,6 +1,8 @@
 #ifndef BUILDING_MAINTENANCE_H
 #define BUILDING_MAINTENANCE_H
 
+void building_maintenance_reset_state(void);
+
 void building_maintenance_update_fire_direction(void);
 void building_maintenance_update_burning_ruins(void);
 void building_maintenance_check_fire_collapse(void);

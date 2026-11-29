@@ -31,6 +31,8 @@ void city_labor_allocate_workers(void);
 
 void city_labor_update(void);
 
+void city_labor_reset_state(void);
+
 void city_labor_set_priority(int category, int new_priority);
 
 int city_labor_max_selectable_priority(int category);

@@ -35,6 +35,12 @@ static struct {
     int obstruction_message_displayed;
 } data;
 
+void building_maintenance_reset_state(void)
+{
+    data.fire_spread_direction = 0;
+    data.obstruction_message_displayed = 0;
+}
+
 void building_maintenance_update_fire_direction(void)
 {
     data.fire_spread_direction = random_byte() & 7;
