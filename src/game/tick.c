@@ -207,6 +207,10 @@ void game_tick_run(void)
         figure_action_handle(); // just update the flag figures
         return;
     }
+    // in a co-op game ticks go on while a player looks at a window
+    if (city_victory_holds_city()) {
+        return;
+    }
     random_generate_next();
     game_undo_reduce_time_available();
     advance_tick();

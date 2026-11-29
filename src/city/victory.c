@@ -18,6 +18,9 @@ static struct {
     int state;
     int force_win;
     int force_lose;
+    // set the same way on every machine by the ticks and commands, and left behind with the city
+    int awaiting_decision;
+    int mission_over;
 } data;
 
 void city_victory_reset(void)
@@ -25,6 +28,8 @@ void city_victory_reset(void)
     data.state = VICTORY_STATE_NONE;
     data.force_win = 0;
     data.force_lose = 0;
+    data.awaiting_decision = 0;
+    data.mission_over = 0;
 }
 
 void city_victory_force_win(void)
@@ -40,6 +45,21 @@ void city_victory_force_lose(void)
 int city_victory_state(void)
 {
     return data.state;
+}
+
+int city_victory_awaits_decision(void)
+{
+    return data.awaiting_decision;
+}
+
+void city_victory_accept(void)
+{
+    data.awaiting_decision = 0;
+}
+
+int city_victory_holds_city(void)
+{
+    return data.awaiting_decision || data.mission_over;
 }
 
 static int determine_victory_state(void)
@@ -139,6 +159,8 @@ void city_victory_check(void)
         building_construction_clear_type();
         if (data.state == VICTORY_STATE_LOST) {
             if (city_data.mission.fired_message_shown) {
+                data.mission_over = 1;
+                data.awaiting_decision = 0;
                 window_mission_end_show_fired();
                 data.force_lose = 0;
             } else {
@@ -149,10 +171,13 @@ void city_victory_check(void)
         } else if (data.state == VICTORY_STATE_WON) {
             sound_music_stop();
             if (city_data.mission.victory_message_shown) {
+                data.mission_over = 1;
+                data.awaiting_decision = 0;
                 window_mission_end_show_won();
                 data.force_win = 0;
             } else {
                 city_data.mission.victory_message_shown = 1;
+                data.awaiting_decision = 1;
                 sound_speech_play_file("wavs/fanfare_nu2.wav");
                 window_victory_dialog_show();
             }

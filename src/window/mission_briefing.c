@@ -458,8 +458,9 @@ static void button_start_mission(int param1, int param2)
     window_city_show();
     if (data.back_action != BUTTON_GO_BACK_NONE) {
         city_mission_reset_save_start();
+        // only a mission that starts: reviewing the briefing leaves the city alone
+        scenario_events_process_all();
     }
-    scenario_events_process_all();
 }
 
 static void show(void)

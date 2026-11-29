@@ -12,20 +12,26 @@
 #include "city/military.h"
 #include "city/resource.h"
 #include "city/trade_policy.h"
+#include "city/victory.h"
 #include "city/view.h"
 #include "core/direction.h"
 #include "figure/figure.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
+#include "game/campaign.h"
 #include "game/command.h"
 #include "game/resource.h"
+#include "game/tick.h"
+#include "game/time.h"
 #include "map/building_tiles.h"
 #include "map/grid.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "scenario/data.h"
 #include "scenario/distant_battle.h"
+#include "scenario/property.h"
 #include "scenario/request.h"
+#include "window/city.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -506,6 +512,46 @@ static void set_up_rotation(void)
     require("map not turned around", city_view_orientation() == turned);
 }
 
+static void win_the_city(void)
+{
+    city_victory_force_win();
+    city_victory_check();
+}
+
+static void require_standing_still(const char *what)
+{
+    int tick = game_time_tick();
+    int day = game_time_day();
+    game_tick_run();
+    require(what, city_victory_holds_city() && game_time_tick() == tick && game_time_day() == day);
+}
+
+// The run goes on governing the city after the victory
+static void set_up_victory(void)
+{
+    int may_continue = !game_campaign_is_original() || scenario_campaign_rank() >= 2;
+    expect("accept without a victory", GAME_COMMAND_ACCEPT_VICTORY, 0, 0, 0);
+    expect("go on governing without a victory", GAME_COMMAND_CONTINUE_GOVERNING, 24, 0, 0);
+    win_the_city();
+    require("no victory to decide on", city_victory_awaits_decision());
+    require_standing_still("city ran on before the decision");
+    expect("govern for another time", GAME_COMMAND_CONTINUE_GOVERNING, 12, 0, 0);
+    expect("go on governing", GAME_COMMAND_CONTINUE_GOVERNING, 24, 0, may_continue);
+    if (may_continue) {
+        require("not governing on", city_victory_has_won() && !city_victory_holds_city());
+        expect("go on governing twice", GAME_COMMAND_CONTINUE_GOVERNING, 24, 0, 0);
+        win_the_city();
+    }
+    expect("accept the victory", GAME_COMMAND_ACCEPT_VICTORY, 0, 0, 1);
+    require("victory not accepted", !city_victory_holds_city());
+    expect("accept twice", GAME_COMMAND_ACCEPT_VICTORY, 0, 0, 0);
+    expect("go on governing after accepting", GAME_COMMAND_CONTINUE_GOVERNING, 60, 0, 0);
+    city_victory_check();
+    require_standing_still("city ran on after the mission");
+    city_victory_reset();
+    window_city_show();
+}
+
 int game_headless_fixtures_apply(int print)
 {
     data.print = print;
@@ -524,6 +570,7 @@ int game_headless_fixtures_apply(int print)
     set_up_depot_orders();
     check_pasting_every_kind();
     set_up_rotation();
+    set_up_victory();
     fflush(stdout);
     return !data.failed;
 }

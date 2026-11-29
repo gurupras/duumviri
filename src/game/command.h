@@ -65,6 +65,8 @@ typedef enum {
     GAME_COMMAND_SET_DEPOT_DESTINATION, // depot id, warehouse or granary id, or 0 for none
     GAME_COMMAND_SET_DEPOT_CONDITION, // depot id, order_condition_type
     GAME_COMMAND_SET_DEPOT_THRESHOLD, // depot id, amount in steps of 4
+    GAME_COMMAND_ACCEPT_VICTORY, // the mission ends
+    GAME_COMMAND_CONTINUE_GOVERNING, // months: 24 or 60
     GAME_COMMAND_MAX
 } game_command_type;
 
@@ -98,6 +100,11 @@ typedef struct {
  * @return 1 if it was applied, 0 if it was refused, in which case the city is left unchanged
  */
 int game_command_execute(const game_command *command);
+
+/**
+ * Whether only the host of a co-op game may give this command, as it decides about the mission
+ */
+int game_command_is_host_only(game_command_type type);
 
 /**
  * Hands over a command the local player has made. It is applied right away. The caller must

@@ -34,10 +34,12 @@
 #include "empire/city.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
+#include "game/campaign.h"
 #include "game/orientation.h"
 #include "game/resource.h"
 #include "graphics/window.h"
 #include "map/grid.h"
+#include "scenario/property.h"
 #include "scenario/request.h"
 #include "widget/minimap.h"
 
@@ -787,6 +789,32 @@ static int build(const int32_t *args)
     return 1;
 }
 
+static int accept_victory(void)
+{
+    if (!city_victory_awaits_decision()) {
+        return 0;
+    }
+    city_victory_accept();
+    return 1;
+}
+
+static int continue_governing(int months)
+{
+    // the first two ranks of the original campaign do not offer it
+    if (!city_victory_awaits_decision() || (months != 24 && months != 60) ||
+        (game_campaign_is_original() && scenario_campaign_rank() < 2)) {
+        return 0;
+    }
+    city_victory_continue_governing(months);
+    city_victory_reset();
+    return 1;
+}
+
+int game_command_is_host_only(game_command_type type)
+{
+    return type == GAME_COMMAND_ACCEPT_VICTORY || type == GAME_COMMAND_CONTINUE_GOVERNING;
+}
+
 int game_command_execute(const game_command *command)
 {
     int arg0 = command->args[0];
@@ -897,6 +925,10 @@ int game_command_execute(const game_command *command)
             return set_depot_condition(arg0, arg1);
         case GAME_COMMAND_SET_DEPOT_THRESHOLD:
             return set_depot_threshold(arg0, arg1);
+        case GAME_COMMAND_ACCEPT_VICTORY:
+            return accept_victory();
+        case GAME_COMMAND_CONTINUE_GOVERNING:
+            return continue_governing(arg0);
         default:
             return 0;
     }

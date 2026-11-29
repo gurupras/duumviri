@@ -121,6 +121,7 @@ the command carries the final values.
   or destination that no longer takes the goods.
 - Left: everything else listed above. Not reached or not covered by the fuzzer: construction through
   the interface, cheat keys, and the campaign and mission windows.
+- Done: accepting a victory and going on to govern (see "Campaign").
 
 **View state** The empire map's scroll and selection, the city view's scroll position and bookmarks,
 the population graph shown, the animation frames that drawing advances and the copy of them taken
@@ -205,6 +206,18 @@ joining takes the host's orientation.
 Synchronise campaign start and rank, province choice, briefing start, victory accept or continue,
 defeat and restart. Progress lives outside saves (`c3.inf` savings, `campaign_player_data.xml`).
 The guest needs the same campaign files.
+
+- Accepting a victory and going on to govern for two or five years are commands, which only the host
+  may give (`game_command_is_host_only()`; the connection does not check it yet). From the victory
+  until the decision, and once the mission is over, ticks do nothing, because a shared city's clock
+  runs in any window. The other player's dialog closes when the decision is applied. This state is
+  not saved: both machines reach it by the same ticks, and loading a city leaves it.
+- Starting rank, province choice and briefing start need no command: they happen between two
+  cities, on the host, and reach the guest with the new city. Reviewing the briefing no longer
+  processes the scenario's events again.
+- Not there yet: the connection does not know that the host has left the city, so it only notices a
+  new one by the differing hash; the guest's mission windows still act on its own campaign, as do
+  restarting a mission and loading a game.
 
 **Testing** `augustus --headless SAVE DATA_DIR` runs a save twice and compares a hash of every
 saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second process loading FILE can
