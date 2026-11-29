@@ -37,10 +37,31 @@ typedef enum {
     GAME_COMMAND_MARK_MESSAGE_READ, // message sequence number
     GAME_COMMAND_DELETE_MESSAGE, // message sequence number
     GAME_COMMAND_DELETE_MESSAGES, // game_command_message_set
+    GAME_COMMAND_SET_BUILDING_MOTHBALLED, // building id, 0 or 1
+    GAME_COMMAND_SET_STORAGE_STATE, // warehouse or granary id, pair of resource and building_storage_state
+    GAME_COMMAND_SET_STORAGE_ALL_STATES, // warehouse or granary id, 0 (accept nothing) or 1 (accept all)
+    GAME_COMMAND_SET_STORAGE_QUANTITY, // warehouse or granary id, pair of resource and building_storage_quantity
+    GAME_COMMAND_SET_STORAGE_PERMISSION, // warehouse or granary id, pair of permission and blocked (0 or 1)
+    GAME_COMMAND_SET_STORAGE_EMPTY_ALL, // warehouse or granary id, 0 or 1
+    GAME_COMMAND_SET_DISTRIBUTION_GOOD, // distributing building id, pair of resource and accepted (0 or 1)
+    GAME_COMMAND_SET_DISTRIBUTION_ALL, // distributing building id, 0 or 1
+    GAME_COMMAND_SET_BUILDING_STOCKPILING, // raw material producer id, 0 or 1
+    GAME_COMMAND_SET_ROADBLOCK_PERMISSION, // roadblock id, pair of roadblock_permission and allowed (0 or 1)
+    GAME_COMMAND_SET_ROADBLOCK_ALL, // roadblock id, 0 (allow nobody) or 1 (allow all)
+    GAME_COMMAND_SET_DOCK_ROUTE, // dock id, pair of trade route and allowed (0 or 1)
+    GAME_COMMAND_SET_BARRACKS_PRIORITY, // barracks or grand temple of Mars id, barracks_priority
+    GAME_COMMAND_SET_BARRACKS_DELIVERY, // barracks or grand temple of Mars id, 0 or 1
+    GAME_COMMAND_MOVE_LEGION, // legion formation id, grid offset
+    GAME_COMMAND_RETURN_LEGION_HOME, // legion formation id, or 0 for every legion away from its fort
+    GAME_COMMAND_RETURN_LEGION_TO_STANDARD, // legion formation id, or 0 for every legion that can
+    GAME_COMMAND_SET_LEGION_LAYOUT, // legion formation id, formation layout
     GAME_COMMAND_MAX
 } game_command_type;
 
 #define GAME_COMMAND_MAX_ARGS 2
+
+// Two small non-negative values in one argument
+#define GAME_COMMAND_PAIR(first, second) ((first) * 256 + (second))
 
 typedef enum {
     GAME_COMMAND_MESSAGES_COMMON, // all but the scenario's own messages

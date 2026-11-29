@@ -15,6 +15,7 @@
 #include "core/string.h"
 #include "figure/formation_legion.h"
 #include "figure/roamer_preview.h"
+#include "game/command.h"
 #include "game/cheats.h"
 #include "game/settings.h"
 #include "game/state.h"
@@ -701,9 +702,9 @@ static void military_map_click(int legion_formation_id, const map_tile *tile)
     }
     int other_formation_id = formation_legion_at_building(tile->grid_offset);
     if (other_formation_id && other_formation_id == legion_formation_id) {
-        formation_legion_return_home(m);
+        game_command_issue(GAME_COMMAND_RETURN_LEGION_HOME, legion_formation_id, 0);
     } else {
-        formation_legion_move_to(m, tile);
+        game_command_issue(GAME_COMMAND_MOVE_LEGION, legion_formation_id, tile->grid_offset);
         if (config_get(CONFIG_UI_MOVE_LEGION_SOUND_SWAP)) {
             sound_speech_play_file("wavs/marching.wav"); //replacement marching sound
         } else {

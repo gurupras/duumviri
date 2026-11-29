@@ -106,11 +106,20 @@ the command carries the final values.
   Messages are named by sequence number, because their positions move. A request or troop dispatch
   that can no longer be met is refused, so goods are sent once. The daily tick, not the sidebar or
   advisor, announces that a request can be met. The message list keeps its position to itself.
-- Left: everything else listed above, and UI writes behind clicks and hover.
+- Done: building orders and legions. Mothballing (also halting a monument), warehouse and granary
+  orders, market and dock goods, stockpiling a raw material, roadblock permissions, dock trade
+  routes, barracks priority and delivery, and moving, recalling and reshaping legions. A command
+  carries the wanted value, never a toggle. A pair of small values shares the second argument.
+- Done: the sidebar's next problem area no longer reorders the message list, and the rating a
+  player is reading about is no longer written to the city.
+- Left: everything else listed above. Found by input fuzzing and still changing the city directly:
+  map rotation (keys and sidebar). Not reached or not covered by the fuzzer: construction (its own
+  work), pasting copied building settings, cart depot orders, cheat keys, and the campaign and
+  mission windows.
 
-**View state** The empire map's scroll and selection, the city view's scroll position and the
-animation frames that drawing advances (including the colosseum's picture) sit in the save but
-differ per player, so the state hash leaves them out. They still have to be kept local when a
+**View state** The empire map's scroll and selection, the city view's scroll position and
+bookmarks, the population graph shown and the animation frames that drawing advances (including
+the colosseum's picture) sit in the save but differ per player, so the state hash leaves them out. They still have to be kept local when a
 snapshot is loaded.
 
 **Connection** (`src/net/coop.*`, `src/platform/net.*`, first version) `--host [ADDRESS:]PORT`
@@ -161,7 +170,11 @@ saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second proce
 be compared with it. `--commands` also issues a fixed list of player commands during each run, after
 checking that commands with out of range arguments change nothing. `--sweep` instead opens and draws
 the windows with commands discarded, and fails if any of them changes the state. It does not click or
-hover.
+hover. `--fuzz N` does: it feeds each window N random hovers, clicks, drags, scrolls and keys with
+commands discarded, and reports the input after which the state differs (`--fuzz-seed`,
+`--fuzz-window NAME`, `--fuzz-trace`). It skips construction. `--fixtures` first gives the loaded
+city what the rarer commands need (trade policy buildings, requests, a distant battle, a
+warehouse) and checks that those and the building and legion orders are applied or refused.
 
 Adding `--host` or `--join` to `--headless` plays a test game between two processes: both issue
 random commands, start, move and give up build drags, and draw the city now and then, the guest

@@ -11,6 +11,8 @@
 #include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
+#include "game/headless_fixtures.h"
+#include "game/headless_fuzz.h"
 #include "game/headless_preview.h"
 #include "game/resource.h"
 #include "game/settings.h"
@@ -351,6 +353,9 @@ static int run_once(const headless_options *options, unsigned int clock_seed,
         return 0;
     }
     time_millis now = 0;
+    if (options->fixtures && !game_headless_fixtures_apply(print_commands)) {
+        return 0;
+    }
     if (options->snapshot_file) {
         // play for a while, then save and load again, as a host does when someone joins
         for (int tick = 0; tick < options->snapshot_at; tick++) {
@@ -500,6 +505,11 @@ int game_headless_run(const headless_options *options)
         return run_capture(options);
     }
 
+    if (options->fuzz_events > 0) {
+        headless_fuzz_options fuzz = { options->save_file, options->fuzz_events, options->fuzz_seed,
+            options->game_seed, options->fuzz_window, options->fuzz_trace };
+        return game_headless_fuzz(&fuzz);
+    }
     if (options->previews) {
         return game_headless_preview_run(options);
     }

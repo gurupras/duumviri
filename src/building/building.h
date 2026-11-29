@@ -308,7 +308,6 @@ int building_is_active(const building *b);
 
 int building_is_primary_product_producer(building_type type);
 
-int building_mothball_toggle(building *b);
 
 int building_mothball_set(building *b, int value);
 

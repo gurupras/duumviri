@@ -37,16 +37,6 @@ int city_rating_favor(void)
     return city_data.ratings.favor;
 }
 
-selected_rating city_rating_selected(void)
-{
-    return city_data.ratings.selected;
-}
-
-void city_rating_select(selected_rating rating)
-{
-    city_data.ratings.selected = rating;
-}
-
 int city_rating_explanation_for(selected_rating rating)
 {
     switch (rating) {
