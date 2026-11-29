@@ -1,0 +1,114 @@
+# Two-player co-op for Augustus: design proposal
+
+Written 2026-11-28 against Augustus `fc4b71cb3`, after reading
+[haris44/julius-multiplayer](https://github.com/haris44/julius-multiplayer) at `518bec3d`.
+The proposal came from code reading only. julius-multiplayer was not built or run.
+Action counts are approximate. For progress, see "Build order".
+
+## Goal
+
+Two players govern the same city, through the full campaign. Games can be saved and resumed.
+The second player can join at any time.
+
+## Decisions
+
+| Topic | Choice |
+|---|---|
+| Base | Augustus. Port the fork's command and sync design; do not build on the fork. |
+| Authority | One player's game is the host. A headless server can come later. |
+| Sync | Lockstep: the host orders commands, both machines simulate. |
+| Join, resume, resync, new mission | One mechanism: every machine, host included, loads the same snapshot. |
+| Saves | Normal Augustus saves on the host. Extra hidden state travels beside the snapshot. |
+| Campaign | Host drives campaign screens and owns progress; the guest waits or watches. |
+| Pause and speed | One shared pause and speed. Windows, dragging and scrolling never stop time. Commands still run while paused. |
+| Popups | Never stop time. Messages show to both. Mission-level decisions belong to the host. |
+| Map rotation | Shared: either player rotates and both views turn. It is a command. Independent views may come later. |
+| Undo | Disabled in co-op at first. |
+| Rules | Difficulty, gods and all `CONFIG_GP_*` settings come from the host. |
+| Network | LAN or VPN. No public exposure without authentication. |
+
+Everyone reloading the snapshot matters: loading recomputes some state and loses other state, so a
+host that carries on while a guest loads fresh would diverge.
+
+## Reuse from the fork (AGPL, both projects)
+
+- Command queue ordered by tick, player and sequence (`src/mp/command.*`, `session.*`).
+- Lockstep turns over TCP, host stamping the player id (`src/mp/lockstep.c`, `src/platform/net.c`).
+- Handshake that checks protocol version and game data, then sends the save.
+- State checksum covering the save plus hidden globals (`src/mp/checksum.c`, `src/game/extra_state.c`).
+- Lifting the build preview off the map before ticks and commands, then redrawing it.
+- Tests: direct call equals command; reload determinism; a sweep opening every window and
+  asserting the state is unchanged; two real instances.
+
+## Mistakes to avoid
+
+| In the fork | Our rule |
+|---|---|
+| Shared city runs as competitive mode, which disables victory, requests, Caesar and favour | A "networked" flag that changes no game rules |
+| Guest's player id does not match the shared city (salary, gift, ratings views) | One city, one governor; player id used only for command origin |
+| Shared games have no multiplayer autosave and no in-game lobby | Save, resume and lobby are tested from the first network build |
+| No join or rejoin | Join is part of the handshake design |
+| Relative and toggle commands (tax +1, cycle storage) | Absolute values only |
+| Weak argument checks | Validate every command, including coordinates |
+| Full command queue drops silently | Report or disconnect |
+| A build can silently do nothing while an undoable building is pending (inferred) | Placement does not depend on undo state |
+| A stalled peer may freeze the game | Non-blocking sends with a timeout |
+| UI drawing changed simulation state | Simulation changes only in ticks and commands |
+
+## Augustus work items
+
+**Determinism**
+- `random_from_stdlib()` / `rand()` in game logic (done): game logic uses `random_for_game()`, seeded
+  from the clock at each load or new scenario. The host sets the seed for all players
+  (`random_set_next_game_seed()`). Graphics and music stay on `rand()`.
+- Core RNG (done): pool and current values are derived from the two saved seeds on load.
+- Wall-clock caches: `map/routing.c` (fighting data), `figuretype/migrant.c`, `building/house_evolution.c`.
+- Unsaved state: most of `city_data.games`, tourism fields, `map/soldier_strength.c`,
+  `scenario/invasion.c` (last army action), `scenario/earthquake.c` (delays), `building/figure.c`
+  (beggar counter), `building/maintenance.c` (fire direction), `city/labor.c` (round robin),
+  tavern and arena coverage, `building/granary.c` cache, victory state, cheat flags.
+  The list is not proven complete; the reload test has to confirm it. Unattended reload tests
+  match after resetting what they exposed. Not addressed: `building/granary.c` cache, cheat flags,
+  the wall-clock caches above.
+- Scheduled and running games are lost on every load (upstream bug). Stage 3 must send them with
+  the snapshot.
+
+**UI writes to remove or turn into commands**
+Opening advisors (reallocates workers, recomputes finance and more), several advisor draw
+functions, hold-games and depot windows, hover preview nudging animals, building info text
+fields, animation fields written by drawing, mission briefing loading the scenario while drawing,
+campaign queries that set the emperor rank.
+
+**Commands (roughly 100, against 35 in the fork)**
+Construction about 10, building settings 33, military 15, trade 13, imperial requests 6,
+governance 16, messages 7, plus campaign steps, map rotation, pause, speed and cheats.
+Building rotation, clipboard and other placement inputs travel inside the command.
+
+**Map rotation**
+Rotating rewrites map data and game logic reads the orientation, so both machines rotate on the
+same tick. Each keeps its own scroll and zoom. The build preview is lifted first, and a drag in
+progress must survive or cancel cleanly. A guest joining takes the host's orientation.
+
+**Campaign**
+Synchronise campaign start and rank, province choice, briefing start, victory accept or continue,
+defeat and restart. Progress lives outside saves (`c3.inf` savings, `campaign_player_data.xml`).
+The guest needs the same campaign files.
+
+**Testing** `augustus --headless SAVE DATA_DIR` runs a save twice and compares a hash of every
+saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second process loading FILE can
+be compared with it.
+
+**Saving to memory** does not exist (loading from memory does).
+
+## Build order
+
+| Stage | Work | Done when |
+|---|---|---|
+| 0 (done) | Build on Linux; headless runner and state hash (Augustus has no test suite) | A save runs N ticks headless |
+| 1 (done, unattended runs only) | Determinism | Repeat runs and mid-run reloads match over many game years |
+| 2 | Command layer, UI writes | Single-player behaves the same; window sweep passes |
+| 3 | Host, join, snapshot, lockstep, checksum, resync, pause, shared rotation | Two instances stay in sync; guest joins mid-game |
+| 4 | Campaign, save and resume, disconnect and rejoin | A mission transition and a resume work with two players |
+| 5 | Partner cursor, independent rotation, undo, headless server | Optional |
+
+Both machines should run the same build. Mixed operating systems are untested.
