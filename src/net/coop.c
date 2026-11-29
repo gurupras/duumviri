@@ -1,5 +1,6 @@
 #include "coop.h"
 
+#include "building/construction.h"
 #include "core/buffer.h"
 #include "core/dir.h"
 #include "core/log.h"
@@ -114,6 +115,16 @@ static void queue_free(byte_queue *queue)
     memset(queue, 0, sizeof(byte_queue));
 }
 
+// The city is about to be replaced: a drag in progress cannot continue on the new one
+static void prepare_to_load(void)
+{
+    building_construction_set_shared(1);
+    if (building_construction_in_progress()) {
+        building_construction_cancel();
+    }
+    building_construction_lift_preview();
+}
+
 static void drop_peer(const char *reason)
 {
     if (data.peer == PLATFORM_NET_INVALID) {
@@ -127,6 +138,9 @@ static void drop_peer(const char *reason)
     if (data.is_host) {
         // carry on alone: what was waiting to be applied still is
         data.state = STATE_LISTENING;
+        if (data.num_commands) {
+            building_construction_lift_preview();
+        }
         for (int i = 0; i < data.num_commands; i++) {
             game_command_execute(&data.commands[i]);
         }
@@ -135,6 +149,7 @@ static void drop_peer(const char *reason)
     }
     data.num_commands = 0;
     game_command_set_handler(0);
+    building_construction_set_shared(0);
 }
 
 static void flush_output(void)
@@ -239,6 +254,7 @@ static const char *snapshot_path(void)
 // Host and guest both come through here, so that they start from the very same state
 static int load_snapshot(uint64_t seed)
 {
+    prepare_to_load();
     random_set_next_game_seed(seed);
     if (game_file_load_saved_game(snapshot_path()) != FILE_LOAD_SUCCESS) {
         return 0;
@@ -256,6 +272,7 @@ static int load_snapshot(uint64_t seed)
 
 static void start_snapshot(void)
 {
+    prepare_to_load();
     if (!game_file_write_saved_game(snapshot_path())) {
         drop_peer("unable to save the city");
         return;
@@ -356,6 +373,8 @@ static void states_differ(void)
 
 static void run_step(int run_tick, const game_command *commands, int num_commands)
 {
+    // what this player is previewing must be off the map until coop_run() is done
+    building_construction_lift_preview();
     for (int i = 0; i < num_commands; i++) {
         game_command_execute(&commands[i]);
     }
@@ -556,7 +575,7 @@ static void accept_guest(void)
     data.last_received = data.last_sent = time_get_millis();
 }
 
-int coop_run(int ticks)
+static int run_session(int ticks)
 {
     if (data.state == STATE_OFF) {
         return 0;
@@ -598,6 +617,13 @@ int coop_run(int ticks)
     }
     // without a guest, or before one has connected properly, the host plays as usual
     return !data.is_host || data.state == STATE_LOADING || data.state == STATE_PLAYING;
+}
+
+int coop_run(int ticks)
+{
+    int handled = run_session(ticks);
+    building_construction_redraw_preview();
+    return handled;
 }
 
 static int split_address(const char *address, char *host, size_t host_size, const char **port)
@@ -678,6 +704,7 @@ void coop_set_hash_interval(int steps)
 void coop_close(void)
 {
     drop_peer("co-op closed");
+    building_construction_redraw_preview();
     platform_net_close(data.listener);
     data.listener = PLATFORM_NET_INVALID;
     data.state = STATE_OFF;
