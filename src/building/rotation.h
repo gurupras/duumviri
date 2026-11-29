@@ -3,6 +3,18 @@
 
 #include "building/type.h"
 
+/** How a player has turned the building they are about to place */
+typedef struct {
+    int rotation;
+    int variant;
+    int road_orientation;
+} building_rotation_settings;
+
+void building_rotation_get_settings(building_rotation_settings *settings);
+
+/** Replaces the settings without showing or removing any message about them */
+void building_rotation_set_settings(const building_rotation_settings *settings);
+
 int building_rotation_get_road_orientation(void);
 
 void building_rotation_force_two_orientations(void);

@@ -1,6 +1,8 @@
 #ifndef BUILDING_CONSTRUCTION_H
 #define BUILDING_CONSTRUCTION_H
 
+#include "building/construction_clear.h"
+#include "building/rotation.h"
 #include "building/type.h"
 #include "figure/type.h"
 #include "map/grid.h"
@@ -75,7 +77,34 @@ figure_type building_construction_nearby_enemy_type(grid_slice *slice);
 
 void building_construction_offset_start_from_orientation(int *x, int *y, int size);
 
-void building_construction_place(void);
+/** @return Whether the placement went ahead */
+int building_construction_place(void);
+
+/** Everything needed to build, on any machine, what a player dragged out */
+typedef struct {
+    building_type type;
+    int start_grid_offset;
+    int end_grid_offset;
+    building_rotation_settings rotation;
+    building_construction_question confirmed; // the question the player said yes to, if any
+} building_construction_order;
+
+/**
+ * Ends a drag without building anything: takes the preview off the map and describes what would have
+ * been built, so that it can be built later, here and on other machines.
+ * @return Whether there was a drag to release
+ */
+int building_construction_release(building_construction_order *order);
+
+/**
+ * Builds what was ordered, whatever this player has selected or is previewing, which both stay as
+ * they were. Shows no questions. The order has to name a type and tiles inside the map.
+ * @return Whether the city changed. If nothing could be built it did not, unless animals resting
+ *         there were told to move or vegetation had already been cleared away.
+ */
+int building_construction_execute(const building_construction_order *order);
+
+int building_construction_is_shared(void);
 
 int building_construction_can_place_on_terrain(int x, int y, int *warning_id);
 
