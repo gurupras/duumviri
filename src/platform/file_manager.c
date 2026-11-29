@@ -346,6 +346,8 @@ int platform_file_manager_list_directory_contents(
     }
 
     const file_name *current_dir;
+    // current_dir may point into this, so it has to live as long
+    char full_asset_path[FILE_NAME_MAX];
     size_t assets_directory_length = strlen(ASSETS_DIRECTORY);
 
     if (!dir || !*dir || strcmp(dir, ".") == 0) {
@@ -355,7 +357,6 @@ int platform_file_manager_list_directory_contents(
         if (strlen(dir) == assets_directory_length) {
             current_dir = set_file_name(assets_directory);
         } else {
-            char full_asset_path[FILE_NAME_MAX];
             // Prevent double slashes as they may not work
             if (*assets_directory && assets_directory[strlen(assets_directory) - 1] == '/' &&
                 dir[assets_directory_length] == '/') {
