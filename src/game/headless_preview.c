@@ -22,7 +22,6 @@
 #include "game/file.h"
 #include "game/file_io.h"
 #include "game/tick.h"
-#include "game/undo.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
 #include "input/mouse.h"
@@ -238,8 +237,6 @@ static int load_city(void)
     building_construction_cancel();
     building_construction_clear_type();
     random_set_next_game_seed(options->game_seed);
-    // Converting an old save gives out building ids, avoiding those the last city could still undo
-    game_undo_disable();
     if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
         fprintf(stderr, "headless: unable to load %s\n", options->save_file);
         return 0;
