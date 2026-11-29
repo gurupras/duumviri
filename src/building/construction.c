@@ -1595,25 +1595,55 @@ int building_construction_release(building_construction_order *order)
     return 1;
 }
 
-// A person gets animals out of the way by pointing at them, which only moves them on that person's
-// machine. In a shared city, trying to build where they rest does it instead.
-// Returns whether there was anyone to ask to move.
-static int nudge_animals(building_type type, int x, int y)
+// Asks any resting sheep or zebra in a square to move away. Returns whether one set off.
+static int nudge_animals_in_square(int x, int y, int size)
 {
-    int size = type == BUILDING_WAREHOUSE ? 3 : building_properties_for_type(type)->size;
-    building_construction_offset_start_from_orientation(&x, &y, size);
     int grid_offset = map_grid_offset(x, y);
-    int found = 0;
+    int moved = 0;
     for (int dy = 0; dy < size; dy++) {
         for (int dx = 0; dx < size; dx++) {
             int tile = grid_offset + map_grid_delta(dx, dy);
-            if (map_grid_is_valid_offset(tile) && map_has_figure_at(tile)) {
-                figure_animal_try_nudge_at(grid_offset, tile, size);
-                found = 1;
+            if (!map_grid_is_valid_offset(tile) || !map_has_figure_at(tile)) {
+                continue;
+            }
+            const figure *f = figure_get(map_figure_at(tile));
+            int action = f->action_state;
+            figure_animal_try_nudge_at(grid_offset, tile, size);
+            moved |= f->action_state != action;
+        }
+    }
+    return moved;
+}
+
+// A lone player gets animals out of the way by pointing at them. In a shared city that would move
+// them on one machine only, so trying to build where they rest does it instead.
+static int nudge_animals(const building_construction_order *order)
+{
+    building_type type = order->type;
+    int x = map_grid_offset_to_x(order->end_grid_offset);
+    int y = map_grid_offset_to_y(order->end_grid_offset);
+    int moved = 0;
+    figure_animal_set_nudge_allowed(1);
+    if (type == BUILDING_DRAGGABLE_RESERVOIR) {
+        int x_start = map_grid_offset_to_x(order->start_grid_offset);
+        int y_start = map_grid_offset_to_y(order->start_grid_offset);
+        moved |= nudge_animals_in_square(x_start - 1, y_start - 1, 3);
+        moved |= nudge_animals_in_square(x - 1, y - 1, 3);
+    } else {
+        int size = type == BUILDING_WAREHOUSE ? 3 : building_properties_for_type(type)->size;
+        building_construction_offset_start_from_orientation(&x, &y, size);
+        moved |= nudge_animals_in_square(x, y, size);
+        if (type == BUILDING_HIPPODROME) {
+            for (int part = 1; part <= 2; part++) {
+                int x_offset, y_offset;
+                building_rotation_get_offset_with_rotation(part * size, building_rotation_get_rotation(),
+                    &x_offset, &y_offset);
+                moved |= nudge_animals_in_square(x + x_offset, y + y_offset, size);
             }
         }
     }
-    return found;
+    figure_animal_set_nudge_allowed(!preview.shared);
+    return moved;
 }
 
 static void build_order(const building_construction_order *order)
@@ -1666,9 +1696,9 @@ int building_construction_execute(const building_construction_order *order)
     int changed = placed || treasury != city_finance_treasury();
     if (!changed) {
         building_construction_preview_restore_map();
-        if (!building_construction_is_updatable()) {
-            nudged = nudge_animals(order->type, map_grid_offset_to_x(order->end_grid_offset),
-                map_grid_offset_to_y(order->end_grid_offset));
+        // Of the tools that are dragged, only the reservoir can be blocked by an animal
+        if (!building_construction_is_updatable() || order->type == BUILDING_DRAGGABLE_RESERVOIR) {
+            nudged = nudge_animals(order);
         }
     }
     map_property_clear_constructing_and_deleted();

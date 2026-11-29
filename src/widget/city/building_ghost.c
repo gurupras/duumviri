@@ -148,14 +148,6 @@ static inline int tile_grid_offset(int orientation, int index)
     return GRID_OFFSET(data.offsets[orientation][index].x, data.offsets[orientation][index].y);
 }
 
-static void nudge_animal(int grid_offset, int tile_offset, int building_size)
-{
-    // Drawing must not change a shared city; a build command moves the animals there
-    if (!building_construction_is_shared()) {
-        figure_animal_try_nudge_at(grid_offset, tile_offset, building_size);
-    }
-}
-
 static inline int forbidden_terrain_mask(int base)
 {
     if (config_get(CONFIG_GP_CH_AUTO_CLEAR_TREES)) {
@@ -178,7 +170,7 @@ static int is_blocked_for_building(int grid_offset, int building_size, int *bloc
         }
         if (map_has_figure_at(tile_offset)) {
             tile_blocked = check_figures;
-            nudge_animal(grid_offset, tile_offset, building_size);
+            figure_animal_try_nudge_at(grid_offset, tile_offset, building_size);
         }
         if (map_property_is_outskirts(tile_offset) && building_is_military(data.ghost_building.type)) {
             tile_blocked = 1;
@@ -578,7 +570,7 @@ static void draw_default(const map_tile *tile, int x_view, int y_view, building_
             blocked_tiles[i] = TILE_FORBIDDEN;
         } else if (check_figure && map_has_figure_at(tile_offset)) {
             blocked_tiles[i] = TILE_FORBIDDEN;
-            nudge_animal(grid_offset, tile_offset, building_size);
+            figure_animal_try_nudge_at(grid_offset, tile_offset, building_size);
         } else {
             if (discouraged_terrain) { //allow some leeway
                 blocked_tiles[i] = TILE_DISCOURAGED;
@@ -627,7 +619,7 @@ static void draw_single_reservoir(int grid_offset, int x, int y, color_t color, 
             int tile_offset = grid_offset + tile_grid_offset(orientation_index, i);
 
             if (map_has_figure_at(tile_offset)) {
-                nudge_animal(grid_offset, tile_offset, 3);
+                figure_animal_try_nudge_at(grid_offset, tile_offset, 3);
             }
         }
     }
@@ -768,7 +760,7 @@ static void draw_draggable_reservoir(const map_tile *tile, int x, int y)
                 blocked_tiles[i] = TILE_FORBIDDEN;
             } else if (map_has_figure_at(tile_offset)) {
                 blocked_tiles[i] = TILE_FORBIDDEN;
-                nudge_animal(grid_offset, tile_offset, 3);
+                figure_animal_try_nudge_at(grid_offset, tile_offset, 3);
             } else if (discouraged_terrain) {
                 blocked_tiles[i] = TILE_DISCOURAGED;
             } else {
