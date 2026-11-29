@@ -5,6 +5,12 @@
 
 int game_can_undo(void);
 
+/**
+ * Undo is allowed by default. It has to be off while the city is shared: what can be undone also
+ * decides which building slots are free, and the players do not share it.
+ */
+void game_undo_set_allowed(int allowed);
+
 void game_undo_disable(void);
 
 void game_undo_add_building(building *b);

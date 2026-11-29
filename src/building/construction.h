@@ -53,6 +53,24 @@ void building_construction_cancel(void);
 
 void building_construction_update(int x, int y, int grid_offset);
 
+/**
+ * Tells whether the city is shared with another player. While it is, cancelling a drag leaves no
+ * trace on the map, undo is not available, and nothing but pausing stops time.
+ */
+void building_construction_set_shared(int shared);
+
+/**
+ * Takes everything this player is previewing off the map, so that the game state is the same as if
+ * there had been no preview. In a shared city this has to be done before every tick and command,
+ * and a drag has to be cancelled before another city is loaded. A drag in progress is set aside
+ * until building_construction_redraw_preview(), which leaves the module free for commands that
+ * build something.
+ */
+void building_construction_lift_preview(void);
+
+/** Continues the drag set aside by building_construction_lift_preview() and draws its preview again */
+void building_construction_redraw_preview(void);
+
 figure_type building_construction_nearby_enemy_type(grid_slice *slice);
 
 void building_construction_offset_start_from_orientation(int *x, int *y, int size);

@@ -129,8 +129,30 @@ back a state hash every 25 steps.
 
 Not there yet: after a mismatch or a lost connection the game just ends (the host plays on, the
 guest is on its own); only the game version is compared, not assets or data; building is not a
-command, and a guest's direct changes to the city are not blocked; the host's windows still stop
-time; campaign files are not shared.
+command, and a guest's direct changes to the city are not blocked (releasing a drag still builds on
+one machine only); campaign files are not shared.
+
+**Build previews** (`src/building/construction.*`) A
+preview writes into the live map: terrain, building ids, the aqueduct and bridge grids and their
+backups, property bitfields and routing grids.
+
+- `building_construction_set_shared(1)` also turns undo off, which would otherwise decide which
+  building slots are free, and lets time run in any window and during drags and scrolling. Only
+  pause stops it. Speed is still each machine's own setting; the host's decides.
+- `building_construction_lift_preview()` restores the map from a copy taken when the drag started.
+  `building_construction_redraw_preview()` continues the drag on the city as it is then. Ticks,
+  commands, state hashes and snapshots must happen in between. The network code switches sharing on
+  when the city is first sent or loaded and off when the other player goes, lifts before a step,
+  redraws when `coop_run()` is done, and cancels a drag before loading.
+- Lift or cancel the drag before loading a city, or the old city's map is written over the new one.
+- A shared drag is never cancelled through undo, which restored too little: roads and walls the
+  other player built meanwhile disappeared, and the saved aqueduct backup, bridge backup and
+  routing counters stayed changed.
+
+A build command will have to carry what the preview or the player's own settings provide today:
+building rotation (also used by hedges and walls), bridge length and direction (calculated only
+while the ghost is drawn), and the answers to the repair and clear confirmations. Releasing a drag
+must lift the preview and issue the command instead of placing directly.
 
 **Map rotation**
 Rotating rewrites map data and game logic reads the orientation, so both machines rotate on the
@@ -154,9 +176,14 @@ city what the rarer commands need (trade policy buildings, requests, a distant b
 warehouse) and checks that those and the building and legion orders are applied or refused.
 
 Adding `--host` or `--join` to `--headless` plays a test game between two processes: both issue
-random commands and draw the city now and then, the guest scrolls around, and the host stops after
+random commands, start, move and give up build drags, and draw the city now and then, the guest
+scrolls around, and the host stops after
 `--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
 joins. The host exits with 1 if the states ever differ.
+
+`--previews` plays drags of many building tools twice, with and without previewing, while a second
+player builds and issues commands, and compares the saved city and passability grids after every
+tick.
 
 **Saving to memory** does not exist (loading from memory does).
 

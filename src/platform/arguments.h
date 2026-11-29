@@ -23,6 +23,7 @@ typedef struct {
     int headless_capture_interval;
     int headless_commands;
     int headless_sweep;
+    int headless_previews;
     const char *coop_host;
     const char *coop_join;
     int headless_fixtures;

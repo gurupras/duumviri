@@ -788,7 +788,7 @@ static void setup(const augustus_args *args)
             (unsigned int) args->headless_game_seed,
             args->headless_snapshot, args->headless_snapshot_at, args->headless_pieces,
             args->headless_capture, args->headless_capture_interval, args->headless_commands, args->headless_sweep,
-            args->headless_fixtures,
+            args->headless_previews, args->headless_fixtures,
             args->headless_fuzz_events, (unsigned int) args->headless_fuzz_seed, args->headless_fuzz_window,
             args->headless_fuzz_trace
         };

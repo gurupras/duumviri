@@ -339,6 +339,7 @@ set(BUILDING_FILES
     ${PROJECT_SOURCE_DIR}/src/building/construction.c
     ${PROJECT_SOURCE_DIR}/src/building/construction_building.c
     ${PROJECT_SOURCE_DIR}/src/building/construction_clear.c
+    ${PROJECT_SOURCE_DIR}/src/building/construction_preview.c
     ${PROJECT_SOURCE_DIR}/src/building/construction_routed.c
     ${PROJECT_SOURCE_DIR}/src/building/construction_warning.c
     ${PROJECT_SOURCE_DIR}/src/building/count.c
@@ -477,6 +478,7 @@ set(GAME_FILES
     ${PROJECT_SOURCE_DIR}/src/game/file_io.c
     ${PROJECT_SOURCE_DIR}/src/game/game.c
     ${PROJECT_SOURCE_DIR}/src/game/headless.c
+    ${PROJECT_SOURCE_DIR}/src/game/headless_preview.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_coop.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_fixtures.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_fuzz.c

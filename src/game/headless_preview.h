@@ -1,0 +1,20 @@
+#ifndef GAME_HEADLESS_PREVIEW_H
+#define GAME_HEADLESS_PREVIEW_H
+
+#include "game/headless.h"
+
+/**
+ * Tests that a player's drag previews leave no trace on a shared city.
+ *
+ * For many building tools, plays the same ticks twice: once with nobody previewing anything, and
+ * once while a player hovers over the map and holds a drag, lifting the preview before every tick
+ * and redrawing it afterwards. In both runs the other player builds and issues commands, and at the
+ * end the dragging player's own building is placed. The saved game and the passability grids have to
+ * be the same after every tick. Each drag is also played without lifting the preview, to show how
+ * often that would have been noticed.
+ *
+ * @return 0 if the checks passed, 1 if one failed, 2 if the run could not be done
+ */
+int game_headless_preview_run(const headless_options *options);
+
+#endif // GAME_HEADLESS_PREVIEW_H
