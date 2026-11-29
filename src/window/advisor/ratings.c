@@ -26,6 +26,8 @@ static generic_button rating_buttons[] = {
     {440, 286, 110, 66, button_rating, 0, SELECTED_RATING_FAVOR},
 };
 
+// Which rating this player is reading about. The saved selection is not changed.
+static selected_rating selected;
 static unsigned int focus_button_id;
 
 void draw_rating_column(int x_offset, int y_offset, int value, int has_reached)
@@ -112,7 +114,7 @@ static int draw_background(void)
 
     // bottom info box
     inner_panel_draw(64, 356, 32, 4);
-    switch (city_rating_selected()) {
+    switch (selected) {
         case SELECTED_RATING_CULTURE:
             lang_text_draw(53, 1, 72, 359, FONT_NORMAL_WHITE);
             if (culture <= 90) {
@@ -182,8 +184,7 @@ static int handle_mouse(const mouse *m)
 
 static void button_rating(const generic_button *button)
 {
-    int rating = button->parameter1;
-    city_rating_select(rating);
+    selected = button->parameter1;
     window_invalidate();
 }
 
