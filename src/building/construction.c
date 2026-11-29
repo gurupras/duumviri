@@ -10,6 +10,7 @@
 #include "building/construction_warning.h"
 #include "building/count.h"
 #include "building/image.h"
+#include "building/menu.h"
 #include "building/monument.h"
 #include "building/properties.h"
 #include "building/rotation.h"
@@ -45,6 +46,8 @@
 #include "map/water_supply.h"
 #include "scenario/allowed_building.h"
 #include "scenario/map.h"
+
+#include <string.h>
 
 #define MAX_CYCLE_SIZE 10
 
@@ -95,6 +98,8 @@ static struct {
     int lifted;
     construction_state drag; // the state of this module while the preview is lifted
 } preview;
+
+static int executing_order; // building what a build command says, not what this player drags
 
 static int last_items_cleared;
 
@@ -669,6 +674,41 @@ static void remove_drag_preview(void)
     data.cost_preview = 0;
 }
 
+static void set_required_terrain(building_type type)
+{
+    memset(&data.required_terrain, 0, sizeof(data.required_terrain));
+    switch (type) {
+        case BUILDING_WHEAT_FARM:
+        case BUILDING_VEGETABLE_FARM:
+        case BUILDING_FRUIT_FARM:
+        case BUILDING_OLIVE_FARM:
+        case BUILDING_VINES_FARM:
+        case BUILDING_PIG_FARM:
+            data.required_terrain.meadow = 1;
+            break;
+        case BUILDING_MARBLE_QUARRY:
+        case BUILDING_IRON_MINE:
+        case BUILDING_GOLD_MINE:
+        case BUILDING_STONE_QUARRY:
+            data.required_terrain.rock = 1;
+            break;
+        case BUILDING_TIMBER_YARD:
+            data.required_terrain.tree = 1;
+            break;
+        case BUILDING_CLAY_PIT:
+            data.required_terrain.water = 1;
+            break;
+        case BUILDING_LIGHTHOUSE:
+            data.required_terrain.open_water = 1;
+            break;
+        case BUILDING_SAND_PIT:
+            data.required_terrain.distant_water = 1;
+            break;
+        default:
+            break;
+    }
+}
+
 void building_construction_set_type(building_type type, int setup_rotation)
 {
     if (preview.shared && data.in_progress) {
@@ -686,44 +726,8 @@ void building_construction_set_type(building_type type, int setup_rotation)
     data.cost_preview = 0;
 
     if (type != BUILDING_NONE) {
-        data.required_terrain.water = 0;
-        data.required_terrain.tree = 0;
-        data.required_terrain.rock = 0;
-        data.required_terrain.meadow = 0;
-        data.required_terrain.distant_water = 0;
         data.start.grid_offset = 0;
-        data.required_terrain.open_water = 0;
-
-        switch (type) {
-            case BUILDING_WHEAT_FARM:
-            case BUILDING_VEGETABLE_FARM:
-            case BUILDING_FRUIT_FARM:
-            case BUILDING_OLIVE_FARM:
-            case BUILDING_VINES_FARM:
-            case BUILDING_PIG_FARM:
-                data.required_terrain.meadow = 1;
-                break;
-            case BUILDING_MARBLE_QUARRY:
-            case BUILDING_IRON_MINE:
-            case BUILDING_GOLD_MINE:
-            case BUILDING_STONE_QUARRY:
-                data.required_terrain.rock = 1;
-                break;
-            case BUILDING_TIMBER_YARD:
-                data.required_terrain.tree = 1;
-                break;
-            case BUILDING_CLAY_PIT:
-                data.required_terrain.water = 1;
-                break;
-            case BUILDING_LIGHTHOUSE:
-                data.required_terrain.open_water = 1;
-                break;
-            case BUILDING_SAND_PIT:
-                data.required_terrain.distant_water = 1;
-                break;
-            default:
-                break;
-        }
+        set_required_terrain(type);
     }
     if (building_construction_can_rotate()) {
         building_rotation_setup_rotation(setup_rotation);
@@ -815,7 +819,7 @@ static int calculate_drag_routes(void)
 
 void building_construction_start(int x, int y, int grid_offset)
 {
-    if (data.type == BUILDING_HIGHWAY) {
+    if (data.type == BUILDING_HIGHWAY && !executing_order) { // an order's tiles are already offset
         building_construction_offset_start_from_orientation(&x, &y, 2);
         grid_offset = map_grid_offset(x, y);
     }
@@ -882,6 +886,10 @@ int building_construction_is_updatable(void)
 
 void building_construction_cancel(void)
 {
+    if (executing_order) {
+        remove_drag_preview(); // an order that leads nowhere changes nothing, least of all this player's rotation
+        return;
+    }
     if (preview.shared && data.in_progress) {
         // Undo restores less than the preview changes, which would leave the two cities different
         remove_drag_preview();
@@ -948,7 +956,7 @@ void building_construction_update(int x, int y, int grid_offset)
 {
     building_type type = building_construction_type();
     if (grid_offset) {
-        if (type == BUILDING_HIGHWAY) {
+        if (type == BUILDING_HIGHWAY && !executing_order) {
             building_construction_offset_start_from_orientation(&x, &y, 2);
             grid_offset = map_grid_offset(x, y);
         }
@@ -1235,7 +1243,18 @@ static unsigned int remove_aqueduct_tiles_for_reservoir(int x, int y)
     return removed_aqueduct_tiles;
 }
 
-void building_construction_place(void)
+// Moves on to the next building of a group, if this player wants that after placing one
+static void auto_cycle(void)
+{
+    if (building_construction_type_can_cycle(data.type) &&
+        building_construction_is_auto_cycling(auto_cycle_group_for_type(data.type))) {
+        for (int i = 0; i < building_construction_type_cycle_steps(data.type); i++) {
+            building_rotation_rotate_forward();
+        }
+    }
+}
+
+int building_construction_place(void)
 {
     data.cost_preview = 0;
     data.in_progress = 0;
@@ -1247,7 +1266,7 @@ void building_construction_place(void)
     building_type type = building_construction_type();
     building_construction_warning_reset();
     if (!type) {
-        return;
+        return 0;
     }
 
     if (city_finance_out_of_money()) {
@@ -1257,7 +1276,7 @@ void building_construction_place(void)
             // For all other buildings or if we already have 5+ wells
             map_property_clear_constructing_and_deleted();
             city_warning_show(WARNING_OUT_OF_MONEY, NEW_WARNING_SLOT);
-            return;
+            return 0;
         }
     }
 
@@ -1275,7 +1294,7 @@ void building_construction_place(void)
             map_property_clear_constructing_and_deleted();
         }
         city_warning_show(enemy_figure_type == FIGURE_WOLF ? WARNING_WOLF_NEARBY : WARNING_ENEMY_NEARBY, NEW_WARNING_SLOT);
-        return;
+        return 0;
     }
 
     int placement_cost = model_get_building(type)->cost;
@@ -1328,14 +1347,14 @@ void building_construction_place(void)
         int length = map_bridge_add(x_end, y_end, 0);
         if (length <= 1) {
             city_warning_show(WARNING_SHORE_NEEDED, NEW_WARNING_SLOT);
-            return;
+            return 0;
         }
         placement_cost *= length;
     } else if (type == BUILDING_SHIP_BRIDGE) {
         int length = map_bridge_add(x_end, y_end, 1);
         if (length <= 1) {
             city_warning_show(WARNING_SHORE_NEEDED, NEW_WARNING_SLOT);
-            return;
+            return 0;
         }
         placement_cost *= length;
     } else if (type == BUILDING_AQUEDUCT) {
@@ -1343,7 +1362,7 @@ void building_construction_place(void)
         if (!building_construction_place_aqueduct(0, x_start, y_start, x_end, y_end, &cost)) {
             city_warning_show(WARNING_CLEAR_LAND_NEEDED, NEW_WARNING_SLOT);
             building_construction_auto_clear_finalize();
-            return;
+            return 0;
         }
         placement_cost = cost;
         map_tiles_update_all_aqueducts(0);
@@ -1354,7 +1373,7 @@ void building_construction_place(void)
             map_property_clear_constructing_and_deleted();
             city_warning_show(WARNING_CLEAR_LAND_NEEDED, NEW_WARNING_SLOT);
             building_construction_auto_clear_finalize();
-            return;
+            return 0;
         }
         unsigned int removed_aqueduct_tiles = 0;
         if (info.place_reservoir_at_start == PLACE_RESERVOIR_YES) {
@@ -1423,19 +1442,17 @@ void building_construction_place(void)
         placement_cost *= place_houses(0, x_start, y_start, x_end, y_end);
     } else if (!building_construction_place_building(type, x_end, y_end, 0)) {
         building_construction_auto_clear_finalize();
-        return;
+        return 0;
     }
 
-    if (building_construction_type_can_cycle(data.type) &&
-        building_construction_is_auto_cycling(auto_cycle_group_for_type(data.type))) {
-        for (int i = 0; i < building_construction_type_cycle_steps(data.type); i++) {
-            building_rotation_rotate_forward();
-        }
+    if (!executing_order) {
+        auto_cycle();
     }
     formation_move_herds_away(x_end, y_end);
     city_finance_process_construction(placement_cost);
     building_construction_auto_clear_finalize();
     game_undo_finish_build(placement_cost);
+    return 1;
 }
 
 static void set_warning(int *warning_id, int warning)
@@ -1536,6 +1553,11 @@ void building_construction_redraw_preview(void)
     }
     preview.lifted = 0;
     data = preview.drag;
+    if (data.type == BUILDING_TRIUMPHAL_ARCH && !building_menu_is_enabled(data.type)) {
+        // another player has built the last one this city had earned
+        building_construction_clear_type();
+        return;
+    }
     if (!data.in_progress) {
         return;
     }
@@ -1548,4 +1570,146 @@ void building_construction_redraw_preview(void)
         calculate_drag_routes();
         building_construction_update(0, 0, 0);
     }
+}
+
+int building_construction_is_shared(void)
+{
+    return preview.shared;
+}
+
+int building_construction_release(building_construction_order *order)
+{
+    if (!data.in_progress || data.type == BUILDING_NONE) {
+        return 0;
+    }
+    order->type = data.type;
+    order->start_grid_offset = data.start.grid_offset;
+    order->end_grid_offset = data.end.grid_offset;
+    building_rotation_get_settings(&order->rotation);
+    if (order->rotation.variant < 0) {
+        order->rotation.variant = 0; // turning backwards leaves this on buildings with only one look
+    }
+    order->confirmed = BUILDING_CONSTRUCTION_ASK_NOTHING;
+    remove_drag_preview();
+    auto_cycle();
+    return 1;
+}
+
+// Asks any resting sheep or zebra in a square to move away. Returns whether one set off.
+static int nudge_animals_in_square(int x, int y, int size)
+{
+    int grid_offset = map_grid_offset(x, y);
+    int moved = 0;
+    for (int dy = 0; dy < size; dy++) {
+        for (int dx = 0; dx < size; dx++) {
+            int tile = grid_offset + map_grid_delta(dx, dy);
+            if (!map_grid_is_valid_offset(tile) || !map_has_figure_at(tile)) {
+                continue;
+            }
+            const figure *f = figure_get(map_figure_at(tile));
+            int action = f->action_state;
+            figure_animal_try_nudge_at(grid_offset, tile, size);
+            moved |= f->action_state != action;
+        }
+    }
+    return moved;
+}
+
+// A lone player gets animals out of the way by pointing at them. In a shared city that would move
+// them on one machine only, so trying to build where they rest does it instead.
+static int nudge_animals(const building_construction_order *order)
+{
+    building_type type = order->type;
+    int x = map_grid_offset_to_x(order->end_grid_offset);
+    int y = map_grid_offset_to_y(order->end_grid_offset);
+    int moved = 0;
+    figure_animal_set_nudge_allowed(1);
+    if (type == BUILDING_DRAGGABLE_RESERVOIR) {
+        int x_start = map_grid_offset_to_x(order->start_grid_offset);
+        int y_start = map_grid_offset_to_y(order->start_grid_offset);
+        moved |= nudge_animals_in_square(x_start - 1, y_start - 1, 3);
+        moved |= nudge_animals_in_square(x - 1, y - 1, 3);
+    } else {
+        int size = type == BUILDING_WAREHOUSE ? 3 : building_properties_for_type(type)->size;
+        building_construction_offset_start_from_orientation(&x, &y, size);
+        moved |= nudge_animals_in_square(x, y, size);
+        if (type == BUILDING_HIPPODROME) {
+            for (int part = 1; part <= 2; part++) {
+                int x_offset, y_offset;
+                building_rotation_get_offset_with_rotation(part * size, building_rotation_get_rotation(),
+                    &x_offset, &y_offset);
+                moved |= nudge_animals_in_square(x + x_offset, y + y_offset, size);
+            }
+        }
+    }
+    figure_animal_set_nudge_allowed(!preview.shared);
+    return moved;
+}
+
+static void build_order(const building_construction_order *order)
+{
+    memset(&data, 0, sizeof(data)); // nothing of this player's selection may leak into the result
+    data.type = order->type;
+    set_required_terrain(order->type);
+    building_rotation_set_settings(&order->rotation);
+    if (order->type == BUILDING_HIPPODROME) {
+        building_rotation_force_two_orientations();
+    }
+    int x_start = map_grid_offset_to_x(order->start_grid_offset);
+    int y_start = map_grid_offset_to_y(order->start_grid_offset);
+    int x_end = map_grid_offset_to_x(order->end_grid_offset);
+    int y_end = map_grid_offset_to_y(order->end_grid_offset);
+    if (building_type_is_bridge(order->type)) {
+        static grid_slice blocked;
+        int length, direction;
+        map_bridge_calculate_length_direction(x_end, y_end, &length, &direction, &blocked);
+    }
+    building_construction_start(x_start, y_start, order->start_grid_offset);
+}
+
+int building_construction_execute(const building_construction_order *order)
+{
+    int lifted_here = !preview.lifted;
+    if (lifted_here) {
+        building_construction_lift_preview();
+    }
+    construction_state own_state = data;
+    int own_items_cleared = last_items_cleared;
+    building_rotation_settings own_rotation;
+    building_rotation_get_settings(&own_rotation);
+    executing_order = 1;
+    building_construction_clear_set_deferred(1);
+
+    int treasury = city_finance_treasury();
+    int placed = 0;
+    int nudged = 0;
+    build_order(order);
+    if (data.in_progress) {
+        building_construction_update(map_grid_offset_to_x(order->end_grid_offset),
+            map_grid_offset_to_y(order->end_grid_offset), order->end_grid_offset);
+        placed = building_construction_place();
+        if (placed) {
+            building_construction_clear_answer(order->confirmed);
+        }
+    }
+    // A placement that fails may still have cleared vegetation first, and charged for it
+    int changed = placed || treasury != city_finance_treasury();
+    if (!changed) {
+        building_construction_preview_restore_map();
+        // Of the tools that are dragged, only the reservoir can be blocked by an animal
+        if (!building_construction_is_updatable() || order->type == BUILDING_DRAGGABLE_RESERVOIR) {
+            nudged = nudge_animals(order);
+        }
+    }
+    map_property_clear_constructing_and_deleted();
+
+    building_construction_clear_set_deferred(0);
+    executing_order = 0;
+    building_rotation_set_settings(&own_rotation);
+    last_items_cleared = own_items_cleared;
+    data = own_state;
+    if (lifted_here) {
+        building_construction_redraw_preview();
+    }
+    return changed || nudged;
 }

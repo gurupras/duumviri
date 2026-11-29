@@ -41,6 +41,16 @@ static struct {
     int repairable_buildings[1000];
 } confirm;
 
+static struct {
+    int active;
+    building_construction_question question;
+} deferred;
+
+static struct {
+    building_construction_question question;
+    void (*answered)(building_construction_question confirmed);
+} asking;
+
 static building *get_deletable_building(int grid_offset)
 {
     int building_id = map_building_at(grid_offset);
@@ -324,19 +334,16 @@ static void confirm_delete_monument(int accepted, int checked)
     clear_land_confirmed(confirm.x_start, confirm.y_start, confirm.x_end, confirm.y_end);
 }
 
-unsigned int building_construction_clear_land(int x_start, int y_start, int x_end, int y_end)
+static building_construction_question find_clear_question(int x_start, int y_start, int x_end, int y_end,
+    int *has_mini_monument)
 {
-    confirm.fort_confirmed = 0;
-    confirm.bridge_confirmed = 0;
-    confirm.monument_confirmed = 0;
-    confirm.repair_confirmed = 0;
-
     int x_min, x_max, y_min, y_max;
     map_grid_start_end_to_area(x_start, y_start, x_end, y_end, &x_min, &y_min, &x_max, &y_max);
 
     int ask_confirm_bridge = 0;
     int ask_confirm_fort = 0;
     int ask_confirm_monument = 0;
+    *has_mini_monument = 0;
     for (int y = y_min; y <= y_max; y++) {
         for (int x = x_min; x <= x_max; x++) {
             int grid_offset = map_grid_offset(x, y);
@@ -348,7 +355,7 @@ unsigned int building_construction_clear_land(int x_start, int y_start, int x_en
                 }
                 if (building_monument_is_monument(b)) {
                     if (building_monument_type_is_mini_monument(b->type)) {
-                        confirm.monument_confirmed = 1;
+                        *has_mini_monument = 1;
                     } else {
                         ask_confirm_monument = 1;
                     }
@@ -360,22 +367,54 @@ unsigned int building_construction_clear_land(int x_start, int y_start, int x_en
 
         }
     }
+    if (ask_confirm_fort) {
+        return BUILDING_CONSTRUCTION_ASK_DELETE_FORT;
+    } else if (ask_confirm_monument) {
+        return BUILDING_CONSTRUCTION_ASK_DELETE_MONUMENT;
+    } else if (ask_confirm_bridge) {
+        return BUILDING_CONSTRUCTION_ASK_DELETE_BRIDGE;
+    }
+    return BUILDING_CONSTRUCTION_ASK_NOTHING;
+}
+
+static void show_clear_question(building_construction_question question,
+    void (*close_fort)(int, int), void (*close_monument)(int, int), void (*close_bridge)(int, int))
+{
+    if (question == BUILDING_CONSTRUCTION_ASK_DELETE_FORT) {
+        window_popup_dialog_show(POPUP_DIALOG_DELETE_FORT, close_fort, 2);
+    } else if (question == BUILDING_CONSTRUCTION_ASK_DELETE_MONUMENT) {
+        window_popup_dialog_show_confirmation(translation_for(TR_CONFIRM_DELETE_MONUMENT), 0, 0, close_monument);
+    } else {
+        window_popup_dialog_show(POPUP_DIALOG_DELETE_BRIDGE, close_bridge, 2);
+    }
+}
+
+unsigned int building_construction_clear_land(int x_start, int y_start, int x_end, int y_end)
+{
+    confirm.fort_confirmed = 0;
+    confirm.bridge_confirmed = 0;
+    confirm.monument_confirmed = 0;
+    confirm.repair_confirmed = 0;
+
+    int has_mini_monument;
+    building_construction_question question = find_clear_question(x_start, y_start, x_end, y_end,
+        &has_mini_monument);
+    if (has_mini_monument) {
+        confirm.monument_confirmed = 1;
+    }
     confirm.x_start = x_start;
     confirm.y_start = y_start;
     confirm.x_end = x_end;
     confirm.y_end = y_end;
-    if (ask_confirm_fort) {
-        window_popup_dialog_show(POPUP_DIALOG_DELETE_FORT, confirm_delete_fort, 2);
-        return BUILDING_CONSTRUCTION_CLEAR_LAND_INTERRUPTED;
-    } else if (ask_confirm_monument) {
-        window_popup_dialog_show_confirmation(translation_for(TR_CONFIRM_DELETE_MONUMENT), 0, 0, confirm_delete_monument);
-        return BUILDING_CONSTRUCTION_CLEAR_LAND_INTERRUPTED;
-    } else if (ask_confirm_bridge) {
-        window_popup_dialog_show(POPUP_DIALOG_DELETE_BRIDGE, confirm_delete_bridge, 2);
-        return BUILDING_CONSTRUCTION_CLEAR_LAND_INTERRUPTED;
-    } else {
+    if (question == BUILDING_CONSTRUCTION_ASK_NOTHING) {
         return clear_land_confirmed(x_start, y_start, x_end, y_end);
     }
+    if (deferred.active) {
+        deferred.question = question;
+    } else {
+        show_clear_question(question, confirm_delete_fort, confirm_delete_monument, confirm_delete_bridge);
+    }
+    return BUILDING_CONSTRUCTION_CLEAR_LAND_INTERRUPTED;
 }
 
 color_t building_construction_clear_color(void)
@@ -454,6 +493,32 @@ static void confirm_repair_buildings(int accepted, int checked)
     }
 }
 
+static void show_repair_question(int repair_cost, void (*close)(int, int))
+{
+    static uint8_t big_buffer[120];
+    memset(big_buffer, 0, sizeof(big_buffer)); // Clear buffer
+    const uint8_t *custom_text = translation_for(TR_CONFIRM_REPAIR_BUILDINGS_TITLE);
+
+    int offset = 0;
+    const uint8_t *prefix = translation_for(TR_CONFIRM_REPAIR_BUILDINGS);
+    string_copy(prefix, &big_buffer[offset], sizeof(big_buffer) - offset);
+    offset += string_length(prefix);
+    big_buffer[offset++] = ' ';
+
+    offset += string_from_int(&big_buffer[offset], repair_cost, 0);
+    big_buffer[offset++] = ' ';
+
+    const uint8_t *currency = lang_get_string(6, 0);
+    string_copy(currency, &big_buffer[offset], sizeof(big_buffer) - offset);
+    offset += string_length(currency);
+
+    big_buffer[offset++] = '?';
+    big_buffer[offset] = '\0';
+    const uint8_t *pointer = big_buffer;
+
+    window_popup_dialog_show_confirmation(custom_text, pointer, 0, close);
+}
+
 int building_construction_repair_land(int measure_only, int x_start, int y_start, int x_end, int y_end, int *buildings_count)
 {
     confirm.repair_confirmed = 0;
@@ -472,30 +537,77 @@ int building_construction_repair_land(int measure_only, int x_start, int y_start
         confirm.y_end = y_end;
         confirm.repair_cost = repair_cost;
 
-        static uint8_t big_buffer[120];
-        memset(big_buffer, 0, sizeof(big_buffer)); // Clear buffer
-        const uint8_t *custom_text = translation_for(TR_CONFIRM_REPAIR_BUILDINGS_TITLE);
-
-        int offset = 0;
-        const uint8_t *prefix = translation_for(TR_CONFIRM_REPAIR_BUILDINGS);
-        string_copy(prefix, &big_buffer[offset], sizeof(big_buffer) - offset);
-        offset += string_length(prefix);
-        big_buffer[offset++] = ' ';
-
-        offset += string_from_int(&big_buffer[offset], repair_cost, 0);
-        big_buffer[offset++] = ' ';
-
-        const uint8_t *currency = lang_get_string(6, 0);
-        string_copy(currency, &big_buffer[offset], sizeof(big_buffer) - offset);
-        offset += string_length(currency);
-
-        big_buffer[offset++] = '?';
-        big_buffer[offset] = '\0';
-        const uint8_t *pointer = big_buffer;
-
-        window_popup_dialog_show_confirmation(custom_text, pointer, 0, confirm_repair_buildings);
+        if (deferred.active) {
+            deferred.question = BUILDING_CONSTRUCTION_ASK_REPAIR;
+        } else {
+            show_repair_question(repair_cost, confirm_repair_buildings);
+        }
         return repair_cost;
     } else {
         return 0;// No buildings to repair, return 0 cost
+    }
+}
+
+static void close_question(int accepted, int checked)
+{
+    asking.answered(accepted == 1 ? asking.question : BUILDING_CONSTRUCTION_ASK_NOTHING);
+}
+
+int building_construction_clear_ask(building_type type, int x_start, int y_start, int x_end, int y_end,
+    void (*answered)(building_construction_question confirmed))
+{
+    if (type == BUILDING_CLEAR_LAND) {
+        int has_mini_monument;
+        building_construction_question question = find_clear_question(x_start, y_start, x_end, y_end,
+            &has_mini_monument);
+        if (question == BUILDING_CONSTRUCTION_ASK_NOTHING) {
+            return 0;
+        }
+        asking.question = question;
+        asking.answered = answered;
+        show_clear_question(question, close_question, close_question, close_question);
+        return 1;
+    } else if (type == BUILDING_REPAIR_LAND) {
+        int buildings = 0;
+        memset(confirm.repairable_buildings, 0, sizeof(confirm.repairable_buildings));
+        int cost = repair_land_confirmed(1, x_start, y_start, x_end, y_end, &buildings);
+        map_property_clear_constructing_and_deleted();
+        if (buildings <= 0) {
+            return 0;
+        }
+        asking.question = BUILDING_CONSTRUCTION_ASK_REPAIR;
+        asking.answered = answered;
+        show_repair_question(cost, close_question);
+        return 1;
+    }
+    return 0;
+}
+
+void building_construction_clear_set_deferred(int active)
+{
+    deferred.active = active;
+    deferred.question = BUILDING_CONSTRUCTION_ASK_NOTHING;
+}
+
+void building_construction_clear_answer(building_construction_question confirmed)
+{
+    building_construction_question question = deferred.question;
+    deferred.question = BUILDING_CONSTRUCTION_ASK_NOTHING;
+    int accepted = confirmed == question;
+    switch (question) {
+        case BUILDING_CONSTRUCTION_ASK_DELETE_FORT:
+            confirm_delete_fort(accepted, 0);
+            break;
+        case BUILDING_CONSTRUCTION_ASK_DELETE_MONUMENT:
+            confirm_delete_monument(accepted, 0);
+            break;
+        case BUILDING_CONSTRUCTION_ASK_DELETE_BRIDGE:
+            confirm_delete_bridge(accepted, 0);
+            break;
+        case BUILDING_CONSTRUCTION_ASK_REPAIR:
+            confirm_repair_buildings(accepted, 0);
+            break;
+        default:
+            break;
     }
 }

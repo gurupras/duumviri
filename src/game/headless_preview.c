@@ -3,12 +3,17 @@
 #include "building/building.h"
 #include "building/construction.h"
 #include "building/destruction.h"
+#include "building/menu.h"
 #include "building/properties.h"
 #include "building/rotation.h"
 #include "building/type.h"
 #include "core/array.h"
+#include "core/direction.h"
 #include "core/random.h"
 #include "core/time.h"
+#include "figure/action.h"
+#include "figure/figure.h"
+#include "figuretype/animal.h"
 #include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
@@ -38,6 +43,12 @@
 #define DRAGS_PER_TOOL 3
 #define MAX_CANDIDATES 80
 #define COLLAPSED_BUILDINGS 12
+#define BUILD_CANDIDATES 40
+#define RANDOM_COMMANDS 3000
+#define RANDOM_COMMANDS_PER_CITY 300
+#define ANIMAL_SITES 200
+#define ANIMAL_TRIES 30
+#define TICKS_BETWEEN_TRIES 20
 #define COUNT_OF(array) ((int) (sizeof(array) / sizeof(array[0])))
 
 typedef enum {
@@ -45,7 +56,8 @@ typedef enum {
     ON_WATER,
     ON_OPEN_LAND,
     ON_BRIDGE,
-    ON_RUBBLE
+    ON_RUBBLE,
+    ON_ROAD
 } drag_area;
 
 typedef struct {
@@ -84,6 +96,9 @@ static const tool TOOLS[] = {
     { "gatehouse", BUILDING_GATEHOUSE, 0, NEAR_BUILDINGS },
     { "tower", BUILDING_TOWER, 0, NEAR_BUILDINGS },
     { "reservoir building", BUILDING_RESERVOIR, 0, NEAR_BUILDINGS },
+    { "hippodrome", BUILDING_HIPPODROME, 0, ON_OPEN_LAND },
+    { "temple", BUILDING_SMALL_TEMPLE_CERES, 0, NEAR_BUILDINGS },
+    { "roadblock", BUILDING_ROADBLOCK, 0, ON_ROAD },
 };
 
 // What the other player builds while the drag is held, in turn
@@ -287,6 +302,10 @@ static int pick_anchor(drag_area area, int *x, int *y)
                 case ON_RUBBLE:
                     match = map_terrain_is(grid_offset, TERRAIN_RUBBLE);
                     break;
+                case ON_ROAD:
+                    match = map_terrain_is(grid_offset, TERRAIN_ROAD) &&
+                        !map_terrain_is(grid_offset, TERRAIN_WATER) && !map_building_at(grid_offset);
+                    break;
             }
             if (match) {
                 offsets[count++] = grid_offset;
@@ -433,10 +452,417 @@ static int play(const tool *t, const test_case *s, preview_mode mode, sample *sa
     return -1;
 }
 
+typedef enum {
+    DIRECTLY,
+    AS_A_COMMAND
+} build_way;
+
+/**
+ * Releases a drag, either placing it straight away as a lone player does, or issuing it as a command
+ * while this machine's player has since picked up another tool and is dragging that.
+ */
+static int build_with(build_way way, const tool *t, const drag *d, const building_rotation_settings *rotation,
+    building_construction_question confirmed, const tool *other, const drag *other_drag)
+{
+    building_construction_set_shared(way == AS_A_COMMAND);
+    building_construction_set_type(t->type, 0);
+    building_rotation_set_settings(rotation);
+    if (t->type == BUILDING_HIPPODROME) {
+        // what drawing the cursor does
+        building_rotation_force_two_orientations();
+    }
+    aim_bridge(t->type, d);
+    building_construction_start(d->x0, d->y0, map_grid_offset(d->x0, d->y0));
+    int ok = building_construction_in_progress();
+    if (ok) {
+        building_construction_update(d->x1, d->y1, map_grid_offset(d->x1, d->y1));
+    }
+    if (way == DIRECTLY) {
+        if (ok) {
+            building_construction_clear_set_deferred(1);
+            if (building_construction_place()) {
+                building_construction_clear_answer(confirmed);
+            }
+            building_construction_clear_set_deferred(0);
+        }
+        map_property_clear_constructing_and_deleted();
+    } else if (ok) {
+        building_construction_order order;
+        if (!building_construction_release(&order)) {
+            printf("BUILD %s: the drag could not be released\n", t->name);
+            return 0;
+        }
+        order.confirmed = confirmed;
+        start_drag(other->type, other_drag);
+        building_rotation_settings mine = { 2, 1, 2 };
+        building_rotation_set_settings(&mine);
+        building_type my_type = building_construction_type();
+        int dragging = building_construction_in_progress();
+        game_command_issue_build(&order);
+        building_rotation_get_settings(&mine);
+        if (building_construction_type() != my_type || building_construction_in_progress() != dragging ||
+            mine.rotation != 2 || mine.variant != 1 || mine.road_orientation != 2) {
+            printf("BUILD %s: the command changed this player's own selection\n", t->name);
+            ok = 0;
+        } else {
+            ok = 1;
+        }
+        building_construction_cancel();
+    }
+    building_construction_clear_type();
+    building_rotation_reset_rotation();
+    window_city_show();
+    building_construction_set_shared(0);
+    return way == DIRECTLY || ok || !building_construction_in_progress();
+}
+
+static int compare(const char *name, const char *when, const sample *expected)
+{
+    static sample current;
+    take_sample(&current);
+    if (is_same_sample(&current, expected)) {
+        return 1;
+    }
+    for (int i = 0; i < current.num_pieces; i++) {
+        if (current.piece[i] != expected->piece[i]) {
+            printf("  %s differs in the piece created at file_io.c line %d\n", when, current.line[i]);
+        }
+    }
+    if (current.routes != expected->routes) {
+        printf("  %s differs in the passability grids\n", when);
+    }
+    printf("BUILD %s: the command and the direct drag differ %s\n", name, when);
+    return 0;
+}
+
+static int check_build_commands(void)
+{
+    static sample direct, direct_later;
+    int compared = 0, failed = 0, confirmations = 0, untested = 0;
+    for (int i = 0; i < COUNT_OF(TOOLS); i++) {
+        const tool *t = &TOOLS[i];
+        building_construction_question confirmed = BUILDING_CONSTRUCTION_ASK_NOTHING;
+        if (t->area == ON_BRIDGE) {
+            confirmed = BUILDING_CONSTRUCTION_ASK_DELETE_BRIDGE;
+        } else if (t->area == ON_RUBBLE) {
+            confirmed = BUILDING_CONSTRUCTION_ASK_REPAIR;
+        }
+        int built = 0;
+        seed = options->clock_seed * 6151u + i * 131u;
+        for (int n = 0; n < BUILD_CANDIDATES && built < DRAGS_PER_TOOL; n++) {
+            if (!load_city()) {
+                return -1;
+            }
+            if (!building_menu_is_enabled(t->type)) {
+                break;
+            }
+            int x, y;
+            if (!pick_anchor(t->area, &x, &y) &&
+                (t->area != NEAR_BUILDINGS || !pick_anchor(ON_OPEN_LAND, &x, &y))) {
+                break;
+            }
+            drag d, other_drag;
+            random_drag(t, x, y, &d);
+            const tool *other = &TOOLS[PARTNER_TOOLS[n % COUNT_OF(PARTNER_TOOLS)]];
+            random_drag(other, d.x0, d.y0, &other_drag);
+            building_rotation_settings rotation = { pick(4), pick(4), 1 + pick(2) };
+            uint64_t before = hash_map();
+            build_with(DIRECTLY, t, &d, &rotation, confirmed, 0, 0);
+            if (hash_map() == before) {
+                continue;
+            }
+            take_sample(&direct);
+            for (int tick = 0; tick < AFTER_TICKS; tick++) {
+                run_tick();
+            }
+            take_sample(&direct_later);
+
+            if (!load_city()) {
+                return -1;
+            }
+            int same = build_with(AS_A_COMMAND, t, &d, &rotation, confirmed, other, &other_drag);
+            same = compare(t->name, "straight away", &direct) && same;
+            for (int tick = 0; tick < AFTER_TICKS; tick++) {
+                run_tick();
+            }
+            same = compare(t->name, "later", &direct_later) && same;
+            if (!same) {
+                printf("BUILD %s: drag (%d,%d)-(%d,%d) rotation %d %d %d\n", t->name, d.x0, d.y0, d.x1, d.y1,
+                    rotation.rotation, rotation.variant, rotation.road_orientation);
+                failed++;
+            }
+            built++;
+            compared++;
+
+            if (confirmed) {
+                // without the yes, the command has to leave what was asked about alone
+                if (!load_city()) {
+                    return -1;
+                }
+                build_with(AS_A_COMMAND, t, &d, &rotation, BUILDING_CONSTRUCTION_ASK_NOTHING, other, &other_drag);
+                take_sample(&direct_later);
+                if (is_same_sample(&direct_later, &direct)) {
+                    printf("BUILD %s: the confirmation made no difference\n", t->name);
+                } else {
+                    confirmations++;
+                }
+            }
+            fflush(stdout);
+        }
+        printf("BUILD %s: %d drags compared%s\n", t->name, built,
+            building_menu_is_enabled(t->type) ? "" : " (not in this city's menu)");
+        if (!built) {
+            untested++;
+        }
+    }
+
+    // Commands nobody's game would send must be refused without a trace
+    if (!load_city()) {
+        return -1;
+    }
+    int width, height;
+    map_grid_size(&width, &height);
+    int tile = map_grid_offset(width / 2, height / 2);
+    int outside = map_grid_offset(0, 0) - 3;
+    game_command good = { GAME_COMMAND_BUILD, { BUILDING_ROAD, tile, tile, 0, 0, 1, 0 } };
+    static const struct {
+        int arg;
+        int value;
+    } BAD[] = {
+        { GAME_COMMAND_BUILD_TYPE, -1 }, { GAME_COMMAND_BUILD_TYPE, BUILDING_NONE },
+        { GAME_COMMAND_BUILD_TYPE, BUILDING_TYPE_MAX }, { GAME_COMMAND_BUILD_TYPE, 1000000 },
+        { GAME_COMMAND_BUILD_TYPE, BUILDING_BURNING_RUIN },
+        { GAME_COMMAND_BUILD_START, -1 }, { GAME_COMMAND_BUILD_START, 0 },
+        { GAME_COMMAND_BUILD_START, GRID_SIZE * GRID_SIZE }, { GAME_COMMAND_BUILD_START, 0x7fffffff },
+        { GAME_COMMAND_BUILD_END, -1 }, { GAME_COMMAND_BUILD_END, GRID_SIZE * GRID_SIZE },
+        { GAME_COMMAND_BUILD_ROTATION, -1 }, { GAME_COMMAND_BUILD_ROTATION, 4 },
+        { GAME_COMMAND_BUILD_VARIANT, -1 }, { GAME_COMMAND_BUILD_VARIANT, 64 },
+        { GAME_COMMAND_BUILD_ROAD_ORIENTATION, 0 }, { GAME_COMMAND_BUILD_ROAD_ORIENTATION, 3 },
+        { GAME_COMMAND_BUILD_CONFIRMED, -1 }, { GAME_COMMAND_BUILD_CONFIRMED, BUILDING_CONSTRUCTION_ASK_MAX },
+    };
+    static sample untouched, current;
+    take_sample(&untouched);
+    int refused = 0;
+    building_construction_set_shared(1);
+    for (int i = 0; i <= COUNT_OF(BAD); i++) {
+        game_command command = good;
+        if (i < COUNT_OF(BAD)) {
+            command.args[BAD[i].arg] = BAD[i].value;
+        } else {
+            command.args[GAME_COMMAND_BUILD_START] = outside;
+        }
+        int accepted = game_command_execute(&command);
+        take_sample(&current);
+        if (accepted || !is_same_sample(&current, &untouched)) {
+            printf("BUILD bad command %d: %s\n", i, accepted ? "accepted" : "left a trace");
+            failed++;
+        } else {
+            refused++;
+        }
+    }
+    building_construction_set_shared(0);
+
+    // Any tool on any two tiles, whatever is there: nothing may crash, and what is refused leaves no trace
+    int random_accepted = 0, random_traces = 0;
+    for (int n = 0; n < RANDOM_COMMANDS; n++) {
+        if (n % RANDOM_COMMANDS_PER_CITY == 0) {
+            if (!load_city()) {
+                return -1;
+            }
+            building_construction_set_shared(1);
+        }
+        drag d;
+        const tool *t = &TOOLS[pick(COUNT_OF(TOOLS))];
+        random_drag(t, 2 + pick(width - 8), 2 + pick(height - 8), &d);
+        game_command command = { GAME_COMMAND_BUILD, { 0, map_grid_offset(d.x0, d.y0),
+            map_grid_offset(d.x1, d.y1), pick(4), pick(64), 1 + pick(2), pick(BUILDING_CONSTRUCTION_ASK_MAX) } };
+        command.args[GAME_COMMAND_BUILD_TYPE] = pick(4) ? t->type : pick(BUILDING_TYPE_MAX);
+        take_sample(&untouched);
+        if (game_command_execute(&command)) {
+            random_accepted++;
+        } else {
+            take_sample(&current);
+            if (!is_same_sample(&current, &untouched)) {
+                for (int i = 0; i < current.num_pieces; i++) {
+                    if (current.piece[i] != untouched.piece[i]) {
+                        printf("  differs in the piece created at file_io.c line %d\n", current.line[i]);
+                    }
+                }
+                printf("BUILD random command %d (type %d) was refused but left a trace\n", n,
+                    command.args[GAME_COMMAND_BUILD_TYPE]);
+                random_traces++;
+            }
+        }
+        run_tick();
+    }
+    building_construction_set_shared(0);
+    failed += random_traces;
+
+    printf("headless: %d builds compared, %d tools not tested, %d confirmations mattered, "
+        "%d of %d bad commands refused, %d of %d random commands built something, %d failures\n",
+        compared, untested, confirmations, refused, COUNT_OF(BAD) + 1, random_accepted, RANDOM_COMMANDS, failed);
+    fflush(stdout);
+    return failed;
+}
+
+typedef struct {
+    const char *name;
+    building_type type;
+    int part; // which fifth-by-fifth block of a hippodrome the animal rests in
+} animal_case;
+
+static const animal_case ANIMAL_CASES[] = {
+    { "prefecture", BUILDING_PREFECTURE, 0 },
+    { "warehouse", BUILDING_WAREHOUSE, 0 },
+    { "reservoir", BUILDING_DRAGGABLE_RESERVOIR, 0 },
+    { "hippodrome", BUILDING_HIPPODROME, 2 },
+};
+
+// Open ground long enough for a hippodrome is too rare to hit by chance
+static int pick_hippodrome_site(int skip, int *x, int *y)
+{
+    int width, height;
+    map_grid_size(&width, &height);
+    for (int ty = 2; ty < height - 6; ty++) {
+        for (int tx = 2; tx < width - 16; tx++) {
+            int left = tx, top = ty;
+            building_construction_offset_start_from_orientation(&left, &top, 5);
+            if (map_tiles_are_clear(left, top, 5, TERRAIN_ALL, 1) &&
+                map_tiles_are_clear(left + 5, top, 5, TERRAIN_ALL, 1) &&
+                map_tiles_are_clear(left + 10, top, 5, TERRAIN_ALL, 1) && !skip--) {
+                *x = tx;
+                *y = ty;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static unsigned int add_resting_sheep(int x, int y)
+{
+    figure *f = figure_create(FIGURE_SHEEP, x, y, DIR_0_TOP);
+    f->action_state = FIGURE_ACTION_196_HERD_ANIMAL_AT_REST;
+    return f->id;
+}
+
+static int build_here(building_type type, int grid_offset, int *built)
+{
+    game_command command = { GAME_COMMAND_BUILD, { type, grid_offset, grid_offset, 0, 0, 1, 0 } };
+    uint64_t before = hash_map();
+    int result = game_command_execute(&command);
+    *built = hash_map() != before;
+    return result;
+}
+
+// A build over resting sheep places nothing, but asks them to move, the same way on every machine
+static int check_animals(void)
+{
+    static sample plain, with_preview;
+    int tested = 0, failed = 0;
+    for (int i = 0; i < COUNT_OF(ANIMAL_CASES); i++) {
+        const animal_case *a = &ANIMAL_CASES[i];
+        seed = options->clock_seed * 4099u + i;
+        int x = 0, y = 0, found = 0;
+        if (!load_city()) {
+            return -1;
+        }
+        for (int n = 0; n < ANIMAL_SITES && !found; n++) {
+            if (!building_menu_is_enabled(a->type) ||
+                !(a->part ? pick_hippodrome_site(n, &x, &y) : pick_anchor(ON_OPEN_LAND, &x, &y))) {
+                break;
+            }
+            building_construction_set_shared(1);
+            int built;
+            build_here(a->type, map_grid_offset(x, y), &built);
+            building_construction_set_shared(0);
+            found = built;
+        }
+        if (!found) {
+            printf("BUILD animals under a %s: not tested, found no site\n", a->name);
+            continue;
+        }
+        tested++;
+        int grid_offset = map_grid_offset(x, y);
+        int sheep_x = x, sheep_y = y;
+        if (a->part) {
+            building_construction_offset_start_from_orientation(&sheep_x, &sheep_y, 5);
+            sheep_x += 5 * a->part;
+        }
+        int ok = 1;
+        for (int preview = 0; preview < 2; preview++) {
+            if (!load_city()) {
+                return -1;
+            }
+            unsigned int id = add_resting_sheep(sheep_x, sheep_y);
+            building_construction_set_shared(1);
+            if (preview) {
+                drag d = { x - 1, y - 1, x + 2, y + 2 };
+                start_drag(BUILDING_ROAD, &d);
+            }
+            // pointing at it must not move it
+            figure_animal_try_nudge_at(grid_offset, map_grid_offset(sheep_x, sheep_y), 5);
+            if (figure_get(id)->action_state != FIGURE_ACTION_196_HERD_ANIMAL_AT_REST) {
+                printf("BUILD animals under a %s: pointing moved the sheep in a shared city\n", a->name);
+                ok = 0;
+            }
+            int built;
+            int result = build_here(a->type, grid_offset, &built);
+            if (built || !result || figure_get(id)->action_state != FIGURE_ACTION_197_HERD_ANIMAL_MOVING) {
+                printf("BUILD animals under a %s: returned %d, built %d, sheep action %d\n", a->name,
+                    result, built, figure_get(id)->action_state);
+                ok = 0;
+            }
+            if (preview) {
+                building_construction_lift_preview();
+                take_sample(&with_preview);
+                building_construction_redraw_preview();
+                building_construction_cancel();
+                building_construction_clear_type();
+            } else {
+                take_sample(&plain);
+            }
+            building_construction_set_shared(0);
+        }
+        if (!is_same_sample(&plain, &with_preview)) {
+            printf("BUILD animals under a %s: differs with a preview on the map\n", a->name);
+            ok = 0;
+        }
+        building_construction_set_shared(1);
+        int built = 0, tries = 0;
+        for (; tries < ANIMAL_TRIES && !built; tries++) {
+            for (int tick = 0; tick < TICKS_BETWEEN_TRIES; tick++) {
+                run_tick();
+            }
+            build_here(a->type, grid_offset, &built);
+        }
+        building_construction_set_shared(0);
+        if (!built) {
+            printf("BUILD animals under a %s: still nothing built after %d tries\n", a->name, tries);
+            ok = 0;
+        } else {
+            printf("BUILD animals under a %s: moved, built on try %d\n", a->name, tries);
+        }
+        failed += !ok;
+    }
+    printf("headless: %d builds over resting animals tested, %d failures\n", tested, failed);
+    fflush(stdout);
+    return failed;
+}
+
 int game_headless_preview_run(const headless_options *headless)
 {
     options = headless;
     static sample samples[TICKS];
+    int build_failures = check_build_commands();
+    if (build_failures < 0) {
+        return 2;
+    }
+    int animal_failures = check_animals();
+    if (animal_failures < 0) {
+        return 2;
+    }
+    build_failures += animal_failures;
     int scenarios = 0, failed = 0, unlifted_noticed = 0, preview_only = 0, untested_tools = 0;
     building_construction_set_shared(1);
     for (int i = 0; i < COUNT_OF(TOOLS); i++) {
@@ -505,7 +931,7 @@ int game_headless_preview_run(const headless_options *headless)
         "%d of the drags could not build anything, %d tools not tested\n",
         scenarios, failed, unlifted_noticed, preview_only, untested_tools);
     fflush(stdout);
-    if (failed) {
+    if (failed || build_failures) {
         return 1;
     }
     return scenarios ? 0 : 2;

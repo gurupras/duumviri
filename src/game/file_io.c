@@ -2082,8 +2082,9 @@ int game_file_io_hash_state(uint64_t *piece_hashes, int *piece_lines)
             hash = (hash ^ value) * UINT64_C(1099511628211);
         }
         // The empire map's scroll position and selection, where the city view is scrolled
-        // to, its bookmarks and the population graph shown belong to one player's screen
-        int is_view = buf == savegame_data.state.empire || buf == savegame_data.state.city_view_camera ||
+        // to, its bookmarks and the population graph shown belong to one player's screen. So
+        // does the copy of the sprite grid taken before building, animation frames and all
+        int is_view = buf == savegame_data.state.sprite_backup_grid || buf == savegame_data.state.empire || buf == savegame_data.state.city_view_camera ||
             buf == savegame_data.state.bookmarks || buf == savegame_data.state.city_graph_order;
         piece_hashes[i] = is_view ? 0 : hash;
         piece_lines[i] = savegame_data.pieces[i].source_line;

@@ -76,9 +76,9 @@ host that carries on while a guest loads fresh would diverge.
 
 **UI writes to remove or turn into commands**
 A hover or drag preview no longer moves sheep and zebras aside in a shared city (it did so in one
-copy only); the build command should do it. Left: animation fields written by drawing, mission briefing loading
-the scenario while drawing, campaign queries that set the emperor rank, and showing a message popup
-(it marks the message read and moves the popup queue).
+copy only); the build command does it. Left: animation fields written by drawing, mission briefing
+loading the scenario while drawing, and campaign queries that set the emperor rank. Showing a message
+popup marks the message read through a command; the queue of waiting popups is each player's own.
 
 **Commands (roughly 100, against 35 in the fork)**
 Construction about 10, building settings 33, military 15, trade 13, imperial requests 6,
@@ -106,6 +106,8 @@ the command carries the final values.
   Messages are named by sequence number, because their positions move. A request or troop dispatch
   that can no longer be met is refused, so goods are sent once. The daily tick, not the sidebar or
   advisor, announces that a request can be met. The message list keeps its position to itself.
+- Done: construction with the build menu's tools, including clearing and repairing (see "Build
+  command"). A command now carries up to seven arguments.
 - Done: building orders and legions. Mothballing (also halting a monument), warehouse and granary
   orders, market and dock goods, stockpiling a raw material, roadblock permissions, dock trade
   routes, barracks priority and delivery, and moving, recalling and reshaping legions. A command
@@ -117,13 +119,13 @@ the command carries the final values.
   copied stays with the player who copied it: the paste command carries the settings, packed into
   its arguments, and is refused if they do not suit the building. Pasted depot orders lose a source
   or destination that no longer takes the goods.
-- Left: everything else listed above. Not reached or not covered by the fuzzer: construction (its
-  own work), cheat keys, and the campaign and mission windows.
+- Left: everything else listed above. Not reached or not covered by the fuzzer: construction through
+  the interface, cheat keys, and the campaign and mission windows.
 
-**View state** The empire map's scroll and selection, the city view's scroll position and
-bookmarks, the population graph shown and the animation frames that drawing advances (including
-the colosseum's picture) sit in the save but differ per player, so the state hash leaves them out. They still have to be kept local when a
-snapshot is loaded.
+**View state** The empire map's scroll and selection, the city view's scroll position and bookmarks,
+the population graph shown, the animation frames that drawing advances and the copy of them taken
+before building (including the colosseum's picture) sit in the save but differ per player, so the
+state hash leaves them out. They still have to be kept local when a snapshot is loaded.
 
 **Connection** (`src/net/coop.*`, `src/platform/net.*`, first version) `--host [ADDRESS:]PORT`
 waits for a guest while the host plays; `--join HOST:PORT` joins. Once the host is looking at the
@@ -131,10 +133,24 @@ city it saves a snapshot, picks a new random seed, and both load them. The host 
 (commands, then usually one tick) and runs at most 64 steps ahead of the guest. The guest sends
 back a state hash every 25 steps.
 
-Not there yet: after a mismatch or a lost connection the game just ends (the host plays on, the
-guest is on its own); only the game version is compared, not assets or data; building is not a
-command, and a guest's direct changes to the city are not blocked (releasing a drag still builds on
-one machine only); campaign files are not shared.
+When a hash differs, the host stops the city, saves it again once it is looking at the map, and both
+reload it, as at joining. The rules stay, the guest keeps its view, and commands that arrive
+meanwhile are applied afterwards. After three such repairs in a row, each less than 2000 steps after
+the last, the host ends the connection. After a lost connection the host plays on, and the guest can
+join again.
+
+Not there yet: players are not told about a repair or a lost connection (only the log); a
+connection that dies without closing is only noticed while an answer is due, so until then the guest
+cannot rejoin; the game version and the numbering of pictures
+(asset names and frame counts, original graphics groups) are compared, not other data files; a
+guest's direct changes to the city are not blocked; campaign files are not shared.
+
+**Rules** (`src/game/rules.*`) The host's difficulty, gods setting, gameplay options and the two
+interface options the city logic reads (paved roads near granaries, deleting old messages) travel
+with each snapshot. Both machines use them, host included, until the connection ends. Each player's
+own settings are kept, and are what the options window shows, changes and saves; changes take effect
+in single player. The autosave options and starting speed stay local. Changing rules during a shared
+game needs a command and is not done.
 
 **Build previews** (`src/building/construction.*`) A
 preview writes into the live map: terrain, building ids, the aqueduct and bridge grids and their
@@ -153,10 +169,28 @@ backups, property bitfields and routing grids.
   other player built meanwhile disappeared, and the saved aqueduct backup, bridge backup and
   routing counters stayed changed.
 
-A build command will have to carry what the preview or the player's own settings provide today:
-building rotation (also used by hedges and walls), bridge length and direction (calculated only
-while the ghost is drawn), and the answers to the repair and clear confirmations. Releasing a drag
-must lift the preview and issue the command instead of placing directly.
+**Build command** (`GAME_COMMAND_BUILD`) In a shared city, releasing a drag lifts the preview and
+issues a command instead of placing directly.
+
+- It carries the building type, the first and last tile, the player's rotation, variant and road
+  orientation, and the confirmation the player gave. Bridge length and direction are worked out from
+  the last tile when it runs.
+- Clearing a fort, monument or bridge, and repairing, ask before the command is issued. When it runs
+  nothing asks; what needs a yes is only done if the command carries the answer to that question. The
+  repair cost shown can differ from the cost paid if the city changed in between.
+- Running it uses nothing of this machine's selection, rotation or preview, and leaves them as they
+  were. Automatic cycling to the next variant happens for the releasing player at release.
+- It is refused if the type is not in the city's build menu or an argument is out of range, and
+  returns 0 when nothing was built. A placement that fails may still have cleared vegetation and
+  charged for it, as for a lone player.
+- Hovering no longer moves animals out of the way in a shared city. A build that places nothing
+  asks the resting sheep and zebras where the building would stand to move, on both machines, so
+  building again later succeeds. The command then returns 1. Only buildings that animals can block
+  matter here: single buildings and reservoirs.
+- City warnings raised while it runs show to both players.
+- Placement reads gameplay options (clearing trees, gates, roads under warehouses, bridges,
+  wolves, grand temples, barracks), which are the host's on both machines (see "Rules").
+- The tile numbers assume both machines view the city from the same side (shared rotation).
 
 **Map rotation**
 Rotating rewrites map data and game logic reads the orientation, so it is a command and both
@@ -185,13 +219,18 @@ warehouse, a cart depot) and checks that those, the building, depot and legion o
 settings and map rotation are applied or refused.
 
 Adding `--host` or `--join` to `--headless` plays a test game between two processes: both issue
-random commands (map turns more often than the rest), start, move and give up build drags, and draw
-the city now and then, the guest scrolls around, and the host stops after
+random commands (map turns more often than the rest), start, move, release and give up build drags,
+and draw the city now and then, the guest scrolls around, and the host stops after
 `--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
-joins. The host exits with 1 if the states ever differ.
+joins. The host exits with 1 if the cities ever differ. Given to both, `--desync STEP` makes the
+guest run an extra tick, which must be repaired exactly once, and `--rejoin STEP` makes it leave
+and join again.
 
-`--previews` plays drags of many building tools twice, with and without previewing, while a second
-player builds and issues commands, and compares the saved city and passability grids after every
+`--previews` first places drags of many building tools both directly and as build commands, with
+the executing side holding another tool's preview, and compares the saved city and passability grids.
+It also checks that bad build commands, and random ones that are refused, change neither, and
+that building over resting sheep moves them. Then it plays drags twice, with and without
+previewing, while a second player builds and issues commands, and compares the same after every
 tick.
 
 **Saving to memory** does not exist (loading from memory does).
@@ -208,6 +247,6 @@ tick.
 | 5 | Partner cursor, independent rotation, undo, headless server | Optional |
 
 Both machines must run the same build with the same `assets` folder: a run without
-the Augustus assets diverges from one with them, so the join handshake has to compare
-them. With identical assets, gcc and clang builds on one Linux machine produced the same
+the Augustus assets diverges from one with them, so the join handshake compares
+how pictures are numbered and refuses a mismatch. With identical assets, gcc and clang builds on one Linux machine produced the same
 state on the test cities. Mixed operating systems are untested.

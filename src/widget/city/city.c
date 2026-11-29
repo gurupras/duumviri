@@ -1,6 +1,7 @@
 #include "city.h"
 
 #include "building/construction.h"
+#include "building/construction_clear.h"
 #include "building/properties.h"
 #include "building/rotation.h"
 #include "city/buildings.h"
@@ -46,6 +47,9 @@
 #include "window/pause_menu.h"
 
 #define NO_POSITION ((unsigned int)-1)
+
+// The shared-city build that waits for this player to answer a question
+static building_construction_order asked_order;
 
 static struct {
     map_tile current_tile;
@@ -343,14 +347,40 @@ static void build_move(const map_tile *tile)
     building_construction_update(tile->x, tile->y, tile->grid_offset);
 }
 
+static void issue_confirmed_build(building_construction_question confirmed)
+{
+    asked_order.confirmed = confirmed;
+    game_command_issue_build(&asked_order);
+}
+
+// In a shared city the drag only says what to build: the command builds it on every machine
+static void release_shared_build(void)
+{
+    building_construction_order order;
+    if (!building_construction_release(&order)) {
+        return;
+    }
+    asked_order = order;
+    if (!building_construction_clear_ask(order.type,
+            map_grid_offset_to_x(order.start_grid_offset), map_grid_offset_to_y(order.start_grid_offset),
+            map_grid_offset_to_x(order.end_grid_offset), map_grid_offset_to_y(order.end_grid_offset),
+            issue_confirmed_build)) {
+        game_command_issue_build(&order);
+    }
+}
+
 static void build_end(void)
 {
     if (building_construction_in_progress()) {
         if (building_construction_type() != BUILDING_NONE) {
             sound_effect_play(SOUND_EFFECT_BUILD);
         }
-        building_construction_place();
-        widget_minimap_invalidate();
+        if (building_construction_is_shared()) {
+            release_shared_build();
+        } else {
+            building_construction_place();
+            widget_minimap_invalidate();
+        }
     }
 }
 

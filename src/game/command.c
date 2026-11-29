@@ -39,12 +39,15 @@
 #include "graphics/window.h"
 #include "map/grid.h"
 #include "scenario/request.h"
+#include "widget/minimap.h"
 
 #define LABOR_CATEGORIES 9
 #define SALARY_RANKS 11
 #define MAX_TAX_PERCENTAGE 25
 #define MAX_WAGES 100
 #define MAX_TRADE_THRESHOLD 100
+#define MAX_BUILD_ROTATION 3
+#define MAX_BUILD_VARIANT 63
 #define MAX_DEPOT_THRESHOLD 32
 #define DEPOT_THRESHOLD_STEP 4
 
@@ -736,6 +739,54 @@ static int set_depot_threshold(int depot_id, int threshold)
     return 1;
 }
 
+static int is_build_tile(int grid_offset, building_type type)
+{
+    if (!map_grid_is_valid_offset(grid_offset)) {
+        return 0;
+    }
+    int x = map_grid_offset_to_x(grid_offset);
+    int y = map_grid_offset_to_y(grid_offset);
+    if (map_grid_offset(x, y) != grid_offset) {
+        return 0;
+    }
+    if (map_grid_is_inside(x, y, 1)) {
+        return 1;
+    }
+    // The first tile of a highway is a corner of two by two, which may be just off the map
+    return type == BUILDING_HIGHWAY && (map_grid_is_inside(x + 1, y, 1) || map_grid_is_inside(x, y + 1, 1) ||
+        map_grid_is_inside(x + 1, y + 1, 1));
+}
+
+static int build(const int32_t *args)
+{
+    int type = args[GAME_COMMAND_BUILD_TYPE];
+    if (!is_between(type, BUILDING_NONE + 1, BUILDING_TYPE_MAX - 1) || !building_menu_is_enabled(type) ||
+        !is_build_tile(args[GAME_COMMAND_BUILD_START], type) ||
+        !is_build_tile(args[GAME_COMMAND_BUILD_END], type) ||
+        !is_between(args[GAME_COMMAND_BUILD_ROTATION], 0, MAX_BUILD_ROTATION) ||
+        !is_between(args[GAME_COMMAND_BUILD_VARIANT], 0, MAX_BUILD_VARIANT) ||
+        !is_between(args[GAME_COMMAND_BUILD_ROAD_ORIENTATION], 1, 2) ||
+        !is_between(args[GAME_COMMAND_BUILD_CONFIRMED], 0, BUILDING_CONSTRUCTION_ASK_MAX - 1)) {
+        return 0;
+    }
+    building_construction_order order = {
+        .type = type,
+        .start_grid_offset = args[GAME_COMMAND_BUILD_START],
+        .end_grid_offset = args[GAME_COMMAND_BUILD_END],
+        .rotation = {
+            .rotation = args[GAME_COMMAND_BUILD_ROTATION],
+            .variant = args[GAME_COMMAND_BUILD_VARIANT],
+            .road_orientation = args[GAME_COMMAND_BUILD_ROAD_ORIENTATION]
+        },
+        .confirmed = args[GAME_COMMAND_BUILD_CONFIRMED]
+    };
+    if (!building_construction_execute(&order)) {
+        return 0;
+    }
+    widget_minimap_invalidate();
+    return 1;
+}
+
 int game_command_execute(const game_command *command)
 {
     int arg0 = command->args[0];
@@ -830,6 +881,8 @@ int game_command_execute(const game_command *command)
             return return_legion_to_standard(arg0);
         case GAME_COMMAND_SET_LEGION_LAYOUT:
             return set_legion_layout(arg0, arg1);
+        case GAME_COMMAND_BUILD:
+            return build(command->args);
         case GAME_COMMAND_SET_MAP_ORIENTATION:
             return set_map_orientation(arg0);
         case GAME_COMMAND_PASTE_BUILDING_SETTINGS:
@@ -861,6 +914,19 @@ static void issue(const game_command *command)
 void game_command_issue(game_command_type type, int arg0, int arg1)
 {
     game_command command = { type, { arg0, arg1 } };
+    issue(&command);
+}
+
+void game_command_issue_build(const building_construction_order *order)
+{
+    game_command command = { GAME_COMMAND_BUILD };
+    command.args[GAME_COMMAND_BUILD_TYPE] = order->type;
+    command.args[GAME_COMMAND_BUILD_START] = order->start_grid_offset;
+    command.args[GAME_COMMAND_BUILD_END] = order->end_grid_offset;
+    command.args[GAME_COMMAND_BUILD_ROTATION] = order->rotation.rotation;
+    command.args[GAME_COMMAND_BUILD_VARIANT] = order->rotation.variant;
+    command.args[GAME_COMMAND_BUILD_ROAD_ORIENTATION] = order->rotation.road_orientation;
+    command.args[GAME_COMMAND_BUILD_CONFIRMED] = order->confirmed;
     issue(&command);
 }
 
