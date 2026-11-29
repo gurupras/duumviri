@@ -384,6 +384,10 @@ void map_bridge_remove(int grid_offset, int mark_deleted)
         current += delta;
     }
 
+    if (mark_deleted) {
+        return; // only a preview of clearing the bridge
+    }
+
     int bridge_x_end = map_grid_offset_to_x(current - delta);
     int bridge_y_end = map_grid_offset_to_y(current - delta);
 
