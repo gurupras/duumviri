@@ -11,6 +11,8 @@
 #include "city/military.h"
 #include "city/resource.h"
 #include "city/trade_policy.h"
+#include "city/view.h"
+#include "core/direction.h"
 #include "figure/figure.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
@@ -364,6 +366,24 @@ static void set_up_legion_orders(void)
     expect("every legion to its standard", GAME_COMMAND_RETURN_LEGION_TO_STANDARD, 0, 0, 1);
 }
 
+// The run keeps the map turned around
+static void set_up_rotation(void)
+{
+    int orientation = city_view_orientation();
+    int turned = (orientation + DIR_2_RIGHT) % DIR_8_NONE;
+    expect("turn to where the map is", GAME_COMMAND_SET_MAP_ORIENTATION, orientation, 0, 0);
+    expect("turn to a diagonal", GAME_COMMAND_SET_MAP_ORIENTATION, DIR_1_TOP_RIGHT, 0, 0);
+    expect("turn too far", GAME_COMMAND_SET_MAP_ORIENTATION, DIR_8_NONE, 0, 0);
+    expect("negative turn", GAME_COMMAND_SET_MAP_ORIENTATION, -DIR_2_RIGHT, 0, 0);
+    expect("turn left", GAME_COMMAND_SET_MAP_ORIENTATION, turned, 0, 1);
+    require("map not turned", city_view_orientation() == turned);
+    expect("turn back", GAME_COMMAND_SET_MAP_ORIENTATION, orientation, 0, 1);
+    require("map not turned back", city_view_orientation() == orientation);
+    turned = (orientation + DIR_4_BOTTOM) % DIR_8_NONE;
+    expect("turn around", GAME_COMMAND_SET_MAP_ORIENTATION, turned, 0, 1);
+    require("map not turned around", city_view_orientation() == turned);
+}
+
 int game_headless_fixtures_apply(int print)
 {
     data.print = print;
@@ -378,6 +398,7 @@ int game_headless_fixtures_apply(int print)
     set_up_storage_orders();
     set_up_distribution_orders();
     check_refused_orders();
+    set_up_rotation();
     fflush(stdout);
     return !data.failed;
 }

@@ -55,6 +55,7 @@ typedef enum {
     GAME_COMMAND_RETURN_LEGION_HOME, // legion formation id, or 0 for every legion away from its fort
     GAME_COMMAND_RETURN_LEGION_TO_STANDARD, // legion formation id, or 0 for every legion that can
     GAME_COMMAND_SET_LEGION_LAYOUT, // legion formation id, formation layout
+    GAME_COMMAND_SET_MAP_ORIENTATION, // direction at the top of the screen: 0, 2, 4 or 6
     GAME_COMMAND_MAX
 } game_command_type;
 

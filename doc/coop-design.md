@@ -112,9 +112,9 @@ the command carries the final values.
   carries the wanted value, never a toggle. A pair of small values shares the second argument.
 - Done: the sidebar's next problem area no longer reorders the message list, and the rating a
   player is reading about is no longer written to the city.
-- Left: everything else listed above. Found by input fuzzing and still changing the city directly:
-  map rotation (keys and sidebar). Not reached or not covered by the fuzzer: construction (its own
-  work), pasting copied building settings, cart depot orders, cheat keys, and the campaign and
+- Done: map rotation (keys and sidebar). See below.
+- Left: everything else listed above. Not reached or not covered by the fuzzer: construction (its
+  own work), pasting copied building settings, cart depot orders, cheat keys, and the campaign and
   mission windows.
 
 **View state** The empire map's scroll and selection, the city view's scroll position and
@@ -156,9 +156,13 @@ while the ghost is drawn), and the answers to the repair and clear confirmations
 must lift the preview and issue the command instead of placing directly.
 
 **Map rotation**
-Rotating rewrites map data and game logic reads the orientation, so both machines rotate on the
-same tick. Each keeps its own scroll and zoom. The build preview is lifted first, and a drag in
-progress must survive or cancel cleanly. A guest joining takes the host's orientation.
+Rotating rewrites map data and game logic reads the orientation, so it is a command and both
+machines rotate on the same step. The command names the direction to put at the top: if both players
+turn the same way at once, the map turns once, and so does it on a second key press made before the
+first has been applied. Each player keeps their own scroll and zoom, around the tile in the middle
+of their screen. The network code lifts the build preview around each step, so the other player's
+turn leaves a drag in progress. The rotation keys still do nothing during one's own drag. A guest
+joining takes the host's orientation.
 
 **Campaign**
 Synchronise campaign start and rank, province choice, briefing start, victory accept or continue,
@@ -177,8 +181,8 @@ city what the rarer commands need (trade policy buildings, requests, a distant b
 warehouse) and checks that those and the building and legion orders are applied or refused.
 
 Adding `--host` or `--join` to `--headless` plays a test game between two processes: both issue
-random commands, start, move and give up build drags, and draw the city now and then, the guest
-scrolls around, and the host stops after
+random commands (map turns more often than the rest), start, move and give up build drags, and draw
+the city now and then, the guest scrolls around, and the host stops after
 `--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
 joins. The host exits with 1 if the states ever differ.
 

@@ -24,12 +24,16 @@
 #define FRAMES_PER_DRAW 20
 #define FRAMES_PER_DRAG_MOVE 11
 #define DRAG_LENGTH 9
+#define COMMANDS_PER_TURN 25
 #define IDLE_LIMIT_MILLIS 60000
 
 static unsigned int input_seed;
 static unsigned int drags;
 static int drag_x;
 static int drag_y;
+static int orientation;
+static unsigned int turns;
+static unsigned int turns_in_drag;
 
 static const building_type DRAG_TOOLS[] = {
     BUILDING_ROAD, BUILDING_AQUEDUCT, BUILDING_WALL, BUILDING_DRAGGABLE_RESERVOIR,
@@ -45,6 +49,11 @@ static int next_input(int limit)
 // Arbitrary arguments in and just outside the ranges the commands accept; many are refused
 static void issue_random_command(void)
 {
+    // few random arguments turn the map, so ask for that outright now and then
+    if (!next_input(COMMANDS_PER_TURN)) {
+        game_command_issue(GAME_COMMAND_SET_MAP_ORIENTATION, next_input(4) * 2, 0);
+        return;
+    }
     game_command_type type = next_input(GAME_COMMAND_MAX);
     int first = next_input(4) ? next_input(12) : next_input(120) - 2;
     int second = next_input(4) ? next_input(3) : next_input(105) - 2;
@@ -96,6 +105,11 @@ static void wait_a_moment(void)
 static void frame(int number)
 {
     time_set_millis(system_get_ticks());
+    if (orientation != city_view_orientation()) {
+        orientation = city_view_orientation();
+        turns++;
+        turns_in_drag += building_construction_in_progress();
+    }
     if (coop_get_status() == COOP_PLAYING && number % FRAMES_PER_COMMAND == 0) {
         issue_random_command();
     }
@@ -165,8 +179,8 @@ static int run_host(const headless_coop_options *options)
     unsigned int expected = (unsigned int) options->steps / options->hash_interval;
     int ok = !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
         coop_matched_count() >= expected;
-    printf("coop: host ran %u steps and %u drags, %u comparisons matched, %s\n", coop_step_count(), drags,
-        coop_matched_count(), ok ? "states match" : coop_states_differ() ? "STATES DIFFER" : "BROKE OFF");
+    printf("coop: host ran %u steps, %u drags and %u turns (%u in a drag), %u comparisons matched, %s\n",
+        coop_step_count(), drags, turns, turns_in_drag, coop_matched_count(), ok ? "states match" : coop_states_differ() ? "STATES DIFFER" : "BROKE OFF");
     coop_close();
     return ok ? 0 : 1;
 }
@@ -196,8 +210,8 @@ static int run_guest(const headless_coop_options *options)
             }
         }
     }
-    printf("coop: guest %s after %u steps and %u drags\n", joined ? "left" : "never joined", coop_step_count(),
-        drags);
+    printf("coop: guest %s after %u steps, %u drags and %u turns (%u in a drag)\n",
+        joined ? "left" : "never joined", coop_step_count(), drags, turns, turns_in_drag);
     coop_close();
     return joined ? 0 : 2;
 }

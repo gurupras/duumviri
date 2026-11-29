@@ -27,10 +27,14 @@
 #include "city/resource.h"
 #include "city/trade_policy.h"
 #include "city/victory.h"
+#include "city/view.h"
+#include "core/direction.h"
 #include "empire/city.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
+#include "game/orientation.h"
 #include "game/resource.h"
+#include "graphics/window.h"
 #include "map/grid.h"
 #include "scenario/request.h"
 
@@ -638,6 +642,24 @@ static int set_legion_layout(int formation_id, int layout)
     return 1;
 }
 
+// The map is shared, so it turns for everyone; each player keeps their own scroll and zoom
+static int set_map_orientation(int orientation)
+{
+    if (!is_between(orientation, DIR_0_TOP, DIR_6_LEFT) || orientation % 2 ||
+        orientation == city_view_orientation()) {
+        return 0;
+    }
+    if ((orientation - city_view_orientation() + DIR_8_NONE) % DIR_8_NONE == DIR_6_LEFT) {
+        game_orientation_rotate_right();
+    } else {
+        while (city_view_orientation() != orientation) {
+            game_orientation_rotate_left();
+        }
+    }
+    window_invalidate();
+    return 1;
+}
+
 int game_command_execute(const game_command *command)
 {
     int arg0 = command->args[0];
@@ -732,6 +754,8 @@ int game_command_execute(const game_command *command)
             return return_legion_to_standard(arg0);
         case GAME_COMMAND_SET_LEGION_LAYOUT:
             return set_legion_layout(arg0, arg1);
+        case GAME_COMMAND_SET_MAP_ORIENTATION:
+            return set_map_orientation(arg0);
         default:
             return 0;
     }

@@ -7,7 +7,7 @@
 #include "core/config.h"
 #include "core/direction.h"
 #include "game/campaign.h"
-#include "game/orientation.h"
+#include "game/command.h"
 #include "game/state.h"
 #include "game/undo.h"
 #include "graphics/graphics.h"
@@ -361,16 +361,11 @@ static void button_toggle_grid(int param1, int param2)
 
 static void button_rotate_north(int param1, int param2)
 {
-    game_orientation_rotate_north();
-    window_invalidate();
+    game_command_issue(GAME_COMMAND_SET_MAP_ORIENTATION, DIR_0_TOP, 0);
 }
 
 static void button_rotate(int clockwise, int param2)
 {
-    if (clockwise) {
-        game_orientation_rotate_right();
-    } else {
-        game_orientation_rotate_left();
-    }
-    window_invalidate();
+    int turn = clockwise ? DIR_6_LEFT : DIR_2_RIGHT;
+    game_command_issue(GAME_COMMAND_SET_MAP_ORIENTATION, (city_view_orientation() + turn) % DIR_8_NONE, 0);
 }
