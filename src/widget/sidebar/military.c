@@ -661,7 +661,7 @@ static void button_select_formation_layout(const generic_button *button)
     } else {
         layout_indexes = LAYOUT_BUTTON_INDEXES_AUXILIARY[swap_lines];
     }
-    formation_legion_change_layout(m, layout_indexes[index]);
+    game_command_issue(GAME_COMMAND_SET_LEGION_LAYOUT, m->id, layout_indexes[index]);
     switch (index) {
         case 0: sound_speech_play_file("wavs/cohort1.wav"); break;
         case 1: sound_speech_play_file("wavs/cohort2.wav"); break;
@@ -681,9 +681,9 @@ static void button_deploy_or_recall_legion(const generic_button *button)
 {
     formation *m = formation_get(data.active_legion.formation_id);
     if (m->is_at_fort) {
-        formation_legion_return_to_position(m);
+        game_command_issue(GAME_COMMAND_RETURN_LEGION_TO_STANDARD, m->id, 0);
     } else if (!m->in_distant_battle) {
-        formation_legion_return_home(m);
+        game_command_issue(GAME_COMMAND_RETURN_LEGION_HOME, m->id, 0);
     }
 }
 

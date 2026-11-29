@@ -281,7 +281,7 @@ static void return_legion_to_fort(int legion_id)
 {
     formation *m = formation_get(formation_for_legion(legion_id));
     if (!m->in_distant_battle && !m->is_at_fort) {
-        formation_legion_return_home(m);
+        game_command_issue(GAME_COMMAND_RETURN_LEGION_HOME, m->id, 0);
         window_invalidate();
     }
 }
@@ -292,7 +292,7 @@ static void button_return_to_fort(const generic_button *button)
     int formation_id = formation_for_legion(legion_id + scrollbar.scroll_position);
     formation *m = formation_get(formation_id);
     if (m->is_at_fort) {
-        formation_legion_return_to_position(m);
+        game_command_issue(GAME_COMMAND_RETURN_LEGION_TO_STANDARD, m->id, 0);
         window_invalidate();
     } else {
         return_legion_to_fort(legion_id + scrollbar.scroll_position);
@@ -317,7 +317,7 @@ static void button_return_all_or_call_all(const generic_button *button)
             return_legion_to_fort(i + 1);
         }
     } else {
-    formation_legion_return_to_position_all();
+        game_command_issue(GAME_COMMAND_RETURN_LEGION_TO_STANDARD, 0, 0);
     }
     window_invalidate();
 }

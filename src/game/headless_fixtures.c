@@ -5,6 +5,7 @@
 #include "building/image.h"
 #include "building/monument.h"
 #include "building/properties.h"
+#include "building/storage.h"
 #include "building/warehouse.h"
 #include "city/finance.h"
 #include "city/military.h"
@@ -266,6 +267,103 @@ static void set_up_distant_battle(void)
     expect("troops sent twice", GAME_COMMAND_DISPATCH_TROOPS, 0, 0, 0);
 }
 
+// The orders are left as they were found, apart from the last ones, which the run keeps
+static void set_up_storage_orders(void)
+{
+    const building *b = building_first_of_type(BUILDING_WAREHOUSE);
+    require("no warehouse for storage orders", b != 0);
+    if (!b) {
+        return;
+    }
+    int id = b->id;
+    const building_storage *storage = building_storage_get(b->storage_id);
+    const resource_storage_entry *pottery = &storage->resource_state[RESOURCE_POTTERY];
+
+    expect("orders for no building", GAME_COMMAND_SET_STORAGE_ALL_STATES, 0, 0, 0);
+    expect("orders for a missing building", GAME_COMMAND_SET_STORAGE_ALL_STATES, building_count(), 0, 0);
+    expect("unknown storage state", GAME_COMMAND_SET_STORAGE_STATE, id,
+        GAME_COMMAND_PAIR(RESOURCE_POTTERY, BUILDING_STORAGE_STATE_MAX), 0);
+    expect("negative storage order", GAME_COMMAND_SET_STORAGE_STATE, id, -1, 0);
+    expect("uneven storage quantity", GAME_COMMAND_SET_STORAGE_QUANTITY, id,
+        GAME_COMMAND_PAIR(RESOURCE_POTTERY, 5), 0);
+    expect("unknown storage permission", GAME_COMMAND_SET_STORAGE_PERMISSION, id,
+        GAME_COMMAND_PAIR(BUILDING_STORAGE_PERMISSION_CAESAR + 1, 1), 0);
+    expect("unknown empty order", GAME_COMMAND_SET_STORAGE_EMPTY_ALL, id, 2, 0);
+    expect("goods for a warehouse that distributes none", GAME_COMMAND_SET_DISTRIBUTION_ALL, id, 0, 0);
+
+    expect("accept nothing", GAME_COMMAND_SET_STORAGE_ALL_STATES, id, 0, 1);
+    require("warehouse still accepts goods", building_storage_check_if_accepts_nothing(b->storage_id));
+    expect("get pottery", GAME_COMMAND_SET_STORAGE_STATE, id,
+        GAME_COMMAND_PAIR(RESOURCE_POTTERY, BUILDING_STORAGE_STATE_GETTING), 1);
+    expect("pottery quantity", GAME_COMMAND_SET_STORAGE_QUANTITY, id,
+        GAME_COMMAND_PAIR(RESOURCE_POTTERY, BUILDING_STORAGE_QUANTITY_16), 1);
+    require("pottery order not stored", pottery->state == BUILDING_STORAGE_STATE_GETTING &&
+        pottery->quantity == BUILDING_STORAGE_QUANTITY_16);
+    expect("block traders", GAME_COMMAND_SET_STORAGE_PERMISSION, id,
+        GAME_COMMAND_PAIR(BUILDING_STORAGE_PERMISSION_TRADERS, 1), 1);
+    require("traders not blocked", !building_storage_get_permission(BUILDING_STORAGE_PERMISSION_TRADERS,
+        building_get(id)));
+    expect("empty the warehouse", GAME_COMMAND_SET_STORAGE_EMPTY_ALL, id, 1, 1);
+    expect("empty the warehouse again", GAME_COMMAND_SET_STORAGE_EMPTY_ALL, id, 1, 1);
+    require("warehouse not emptying", building_storage_get_empty_all(id));
+    expect("stop emptying", GAME_COMMAND_SET_STORAGE_EMPTY_ALL, id, 0, 1);
+
+    expect("mothball nothing", GAME_COMMAND_SET_BUILDING_MOTHBALLED, 0, 1, 0);
+    expect("unknown mothball order", GAME_COMMAND_SET_BUILDING_MOTHBALLED, id, 2, 0);
+    expect("mothball", GAME_COMMAND_SET_BUILDING_MOTHBALLED, id, 1, 1);
+    expect("mothball again", GAME_COMMAND_SET_BUILDING_MOTHBALLED, id, 1, 1);
+    require("warehouse not mothballed", building_get(id)->state == BUILDING_STATE_MOTHBALLED);
+    expect("reopen", GAME_COMMAND_SET_BUILDING_MOTHBALLED, id, 0, 1);
+    require("warehouse not reopened", building_get(id)->state == BUILDING_STATE_IN_USE);
+}
+
+// Distributors take goods orders; the check is skipped in a city without a market
+static void set_up_distribution_orders(void)
+{
+    const building *b = building_first_of_type(BUILDING_MARKET);
+    if (!b) {
+        return;
+    }
+    int id = b->id;
+    expect("storage order for a market", GAME_COMMAND_SET_STORAGE_ALL_STATES, id, 1, 0);
+    expect("unknown good", GAME_COMMAND_SET_DISTRIBUTION_GOOD, id, GAME_COMMAND_PAIR(RESOURCE_MAX, 1), 0);
+    expect("market takes nothing", GAME_COMMAND_SET_DISTRIBUTION_ALL, id, 0, 1);
+    expect("market takes pottery", GAME_COMMAND_SET_DISTRIBUTION_GOOD, id,
+        GAME_COMMAND_PAIR(RESOURCE_POTTERY, 1), 1);
+    require("market orders not stored", building_get(id)->accepted_goods[RESOURCE_POTTERY] &&
+        !building_get(id)->accepted_goods[RESOURCE_WHEAT]);
+}
+
+// Settings that only some buildings take are refused for a warehouse
+static void check_refused_orders(void)
+{
+    const building *b = building_first_of_type(BUILDING_WAREHOUSE);
+    int id = b ? b->id : 0;
+    expect("stockpiling a warehouse", GAME_COMMAND_SET_BUILDING_STOCKPILING, id, 1, 0);
+    expect("roadblock order for no building", GAME_COMMAND_SET_ROADBLOCK_ALL, 0, 1, 0);
+    expect("dock route for a warehouse", GAME_COMMAND_SET_DOCK_ROUTE, id, GAME_COMMAND_PAIR(1, 1), 0);
+    expect("barracks order for a warehouse", GAME_COMMAND_SET_BARRACKS_PRIORITY, id, 0, 0);
+    expect("barracks delivery for a warehouse", GAME_COMMAND_SET_BARRACKS_DELIVERY, id, 0, 0);
+}
+
+static void set_up_legion_orders(void)
+{
+    if (!first_legion_at_home()) {
+        add_legion();
+    }
+    int legion = first_legion_at_home();
+    require("no legion for orders", legion);
+    expect("move no legion", GAME_COMMAND_MOVE_LEGION, 0, 1, 0);
+    expect("move off the map", GAME_COMMAND_MOVE_LEGION, legion, -1, 0);
+    expect("orders for a missing legion", GAME_COMMAND_RETURN_LEGION_HOME, formation_count(), 0, 0);
+    expect("unknown layout", GAME_COMMAND_SET_LEGION_LAYOUT, legion, -1, 0);
+    expect("legion layout", GAME_COMMAND_SET_LEGION_LAYOUT, legion, FORMATION_DOUBLE_LINE_1, 1);
+    require("layout not changed", formation_get(legion)->layout == FORMATION_DOUBLE_LINE_1);
+    expect("legion home", GAME_COMMAND_RETURN_LEGION_HOME, legion, 0, 1);
+    expect("every legion home", GAME_COMMAND_RETURN_LEGION_HOME, 0, 0, 1);
+    expect("every legion to its standard", GAME_COMMAND_RETURN_LEGION_TO_STANDARD, 0, 0, 1);
+}
+
 int game_headless_fixtures_apply(int print)
 {
     data.print = print;
@@ -275,7 +373,11 @@ int game_headless_fixtures_apply(int print)
     set_up_money_request();
     set_up_goods_request(RESOURCE_POTTERY);
     set_up_goods_request(RESOURCE_WHEAT);
+    set_up_legion_orders();
     set_up_distant_battle();
+    set_up_storage_orders();
+    set_up_distribution_orders();
+    check_refused_orders();
     fflush(stdout);
     return !data.failed;
 }

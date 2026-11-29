@@ -18,6 +18,7 @@
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
 #include "figure/roamer_preview.h"
+#include "game/command.h"
 #include "game/file.h"
 #include "game/orientation.h"
 #include "game/settings.h"
@@ -847,11 +848,11 @@ static void handle_hotkeys(const hotkeys *h)
         int building_id = map_building_at(widget_city_current_grid_offset());
         building *b = building_main(building_get(building_id));
         if (building_id && model_get_building(b->type)->laborers) {
-            building_mothball_toggle(b);
-            if (b->state == BUILDING_STATE_IN_USE) {
-                mothball_warning_id = city_warning_show(WARNING_DATA_MOTHBALL_OFF, mothball_warning_id);
-            } else if (b->state == BUILDING_STATE_MOTHBALLED) {
-                mothball_warning_id = city_warning_show(WARNING_DATA_MOTHBALL_ON, mothball_warning_id);
+            if (b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_MOTHBALLED) {
+                int mothball = b->state == BUILDING_STATE_IN_USE;
+                game_command_issue(GAME_COMMAND_SET_BUILDING_MOTHBALLED, b->id, mothball);
+                mothball_warning_id = city_warning_show(mothball ?
+                    WARNING_DATA_MOTHBALL_ON : WARNING_DATA_MOTHBALL_OFF, mothball_warning_id);
             }
         }
     }

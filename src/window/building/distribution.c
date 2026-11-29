@@ -334,7 +334,8 @@ static void toggle_permissions_all(int param1, int param2)
 
     for (int i = 0; i < number_of_permissions; i++) { //do it via loop instead of bit check due to unused permissions
         int permission = building_permissions[i];
-        building_storage_set_permission(permission, building_get(data.building_id), accept_all);
+        game_command_issue(GAME_COMMAND_SET_STORAGE_PERMISSION, data.building_id,
+            GAME_COMMAND_PAIR(permission, accept_all));
     }
     window_invalidate();
 }
@@ -1568,14 +1569,17 @@ static void toggle_resource_state(const generic_button *button, int reverse_orde
     resource_type resource;
     if (building_has_supplier_inventory(b->type) || b->type == BUILDING_DOCK) {
         resource = data.stored_resources.items[index];
-        building_distribution_toggle_good_accepted(b, resource);
+        game_command_issue(GAME_COMMAND_SET_DISTRIBUTION_GOOD, data.building_id,
+            GAME_COMMAND_PAIR(resource, !building_distribution_is_good_accepted(b, resource)));
     } else {
         if (b->type == BUILDING_WAREHOUSE) {
             resource = city_resource_get_potential()->items[index];
         } else {
             resource = city_resource_get_potential_foods()->items[index];
         }
-        building_storage_cycle_resource_state(b->storage_id, resource, reverse_order);
+        building_storage_state state = building_storage_get(b->storage_id)->resource_state[resource].state;
+        game_command_issue(GAME_COMMAND_SET_STORAGE_STATE, data.building_id,
+            GAME_COMMAND_PAIR(resource, building_storage_next_state(state, reverse_order)));
     }
     window_invalidate();
 }
@@ -1583,29 +1587,31 @@ static void toggle_resource_state(const generic_button *button, int reverse_orde
 static void market_orders(const generic_button *button)
 {
     int index = button->parameter1;
-    building *b = building_get(data.building_id);
     if (index == 0) {
-        if (affect_all_button_distribution_state() == ACCEPT_ALL) {
-            building_distribution_accept_all_goods(b);
-        } else {
-            building_distribution_unaccept_all_goods(b);
-        }
+        game_command_issue(GAME_COMMAND_SET_DISTRIBUTION_ALL, data.building_id,
+            affect_all_button_distribution_state() == ACCEPT_ALL);
     }
     window_invalidate();
+}
+
+static void toggle_storage_permission(int permission)
+{
+    // get_permission() tells whether it is allowed, so the allowed one gets blocked
+    building *b = building_get(data.building_id);
+    game_command_issue(GAME_COMMAND_SET_STORAGE_PERMISSION, data.building_id,
+        GAME_COMMAND_PAIR(permission, building_storage_get_permission(permission, b)));
 }
 
 static void storage_toggle_permissions(const generic_button *button)
 {
     int index = button->parameter1;
-    building *b = building_get(data.building_id);
-    building_storage_toggle_permission(index, b);
+    toggle_storage_permission(index);
     window_invalidate();
 }
 
 static void toggle_mantain(int param1, int param2)
 {
-    building *b = building_get(data.building_id);
-    building_storage_toggle_permission(BUILDING_STORAGE_PERMISSION_WORKER, b);
+    toggle_storage_permission(BUILDING_STORAGE_PERMISSION_WORKER);
     window_invalidate();
 }
 
@@ -1619,7 +1625,11 @@ static void toggle_partial_resource_state(const generic_button *button, int reve
     } else {
         resource = city_resource_get_potential_foods()->items[index + scrollbar.scroll_position - 1];
     }
-    building_storage_cycle_partial_resource_state(b->storage_id, resource, reverse_order);
+    const resource_storage_entry *entry = &building_storage_get(b->storage_id)->resource_state[resource];
+    if (entry->state != BUILDING_STORAGE_STATE_NOT_ACCEPTING) { // not accepting is always the maximum
+        game_command_issue(GAME_COMMAND_SET_STORAGE_QUANTITY, data.building_id,
+            GAME_COMMAND_PAIR(resource, building_storage_next_quantity(entry->quantity, reverse_order)));
+    }
     window_invalidate();
 }
 
@@ -1637,7 +1647,8 @@ static void button_stockpiling(const generic_button *button)
 {
     building *b = building_get(data.building_id);
     if (building_is_primary_product_producer(b->type)) {
-        building_stockpiling_toggle(b);
+        game_command_issue(GAME_COMMAND_SET_BUILDING_STOCKPILING, data.building_id,
+            !b->data.industry.is_stockpiling);
     }
     window_invalidate();
 }
@@ -1646,26 +1657,20 @@ static void dock_toggle_route(const generic_button *button)
 {
     int route_id = button->parameter1;
     int can_trade = building_dock_can_trade_with_route(route_id, data.building_id);
-    building_dock_set_can_trade_with_route(route_id, data.building_id, !can_trade);
+    game_command_issue(GAME_COMMAND_SET_DOCK_ROUTE, data.building_id, GAME_COMMAND_PAIR(route_id, !can_trade));
     window_invalidate();
 }
 
 static void storage_empty_all(const generic_button *button)
 {
-    int storage_id = building_get(data.building_id)->storage_id;
-    building_storage_toggle_empty_all(storage_id);
+    game_command_issue(GAME_COMMAND_SET_STORAGE_EMPTY_ALL, data.building_id,
+        !building_storage_get_empty_all(data.building_id));
     window_invalidate();
 }
 
 static void storage_toggle_all_states(int param1, int param2)
 {
-
-    int storage_id = building_get(data.building_id)->storage_id;
-    if (param1 == 0) {
-        building_storage_accept_all(storage_id);
-    } else {
-        building_storage_accept_none(storage_id);
-    }
+    game_command_issue(GAME_COMMAND_SET_STORAGE_ALL_STATES, data.building_id, param1 == 0);
     window_invalidate();
 }
 

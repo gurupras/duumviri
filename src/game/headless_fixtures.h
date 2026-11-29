@@ -3,8 +3,9 @@
 
 /**
  * Sets up a loaded city so that the commands which need something rare apply: trade policies,
- * requests from the emperor and troops for a distant battle. Each command is then executed,
- * and so is one that has to be refused. The city is changed directly to set this up.
+ * requests from the emperor and troops for a distant battle. Then executes those commands and
+ * the building orders, along with ones that have to be refused. The city is changed directly
+ * to set this up.
  * @param print whether to print what each command did
  * @return 1 if every command was applied or refused as expected, 0 otherwise
  */
