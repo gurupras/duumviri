@@ -748,15 +748,15 @@ int sidebar_extra_get_tooltip(tooltip_context *c)
 static void button_game_speed(int is_down, int param2)
 {
     if (is_down) {
-        setting_decrease_game_speed();
+        game_command_issue_speed_step(0);
     } else {
-        setting_increase_game_speed();
+        game_command_issue_speed_step(1);
     }
 }
 
 static void button_toggle_play_paused(int param1, int param2)
 {
-    game_state_toggle_paused();
+    game_command_issue_toggle_pause();
 }
 
 

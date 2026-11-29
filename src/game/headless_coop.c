@@ -57,6 +57,15 @@ static void issue_random_command(void)
         game_command_issue(GAME_COMMAND_SET_MAP_ORIENTATION, next_input(4) * 2, 0);
         return;
     }
+    // nor for pause and speed, which only take a few values
+    if (!next_input(COMMANDS_PER_TURN)) {
+        if (next_input(2)) {
+            game_command_issue_toggle_pause();
+        } else {
+            game_command_issue_speed_step(next_input(2));
+        }
+        return;
+    }
     game_command_type type = next_input(GAME_COMMAND_MAX);
     int first = next_input(4) ? next_input(12) : next_input(120) - 2;
     int second = next_input(4) ? next_input(3) : next_input(105) - 2;
@@ -237,6 +246,7 @@ static void change_own_rules(void)
     config_set(CONFIG_GP_CH_GLOBAL_LABOUR, !config_get(CONFIG_GP_CH_GLOBAL_LABOUR));
     config_set(CONFIG_GP_CH_FIXED_WORKERS, !config_get(CONFIG_GP_CH_FIXED_WORKERS));
     config_set(CONFIG_UI_PAVED_ROADS_NEAR_GRANNARIES, !config_get(CONFIG_UI_PAVED_ROADS_NEAR_GRANNARIES));
+    config_set(CONFIG_GP_CH_DEFAULT_GAME_SPEED, !config_get(CONFIG_GP_CH_DEFAULT_GAME_SPEED));
 }
 
 static int run_guest(const headless_coop_options *options)

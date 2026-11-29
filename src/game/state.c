@@ -43,11 +43,6 @@ void game_state_unpause(void)
     data.paused = 0;
 }
 
-void game_state_toggle_paused(void)
-{
-    data.paused = data.paused ? 0 : 1;
-}
-
 int game_state_overlay(void)
 {
     return data.current_overlay;

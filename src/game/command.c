@@ -37,6 +37,9 @@
 #include "game/campaign.h"
 #include "game/orientation.h"
 #include "game/resource.h"
+#include "game/settings.h"
+#include "game/speed.h"
+#include "game/state.h"
 #include "graphics/window.h"
 #include "map/grid.h"
 #include "scenario/property.h"
@@ -810,6 +813,27 @@ static int continue_governing(int months)
     return 1;
 }
 
+static int set_paused(int paused)
+{
+    if (paused != 0 && paused != 1) {
+        return 0;
+    }
+    if (paused) {
+        game_state_pause();
+    } else {
+        game_state_unpause();
+    }
+    return 1;
+}
+
+static int set_speed(int speed)
+{
+    if (speed != game_speed_get_speed(game_speed_get_index(speed))) {
+        return 0;
+    }
+    return setting_set_game_speed(speed);
+}
+
 int game_command_is_host_only(game_command_type type)
 {
     return type == GAME_COMMAND_ACCEPT_VICTORY || type == GAME_COMMAND_CONTINUE_GOVERNING;
@@ -929,6 +953,10 @@ int game_command_execute(const game_command *command)
             return accept_victory();
         case GAME_COMMAND_CONTINUE_GOVERNING:
             return continue_governing(arg0);
+        case GAME_COMMAND_SET_PAUSED:
+            return set_paused(arg0);
+        case GAME_COMMAND_SET_SPEED:
+            return set_speed(arg0);
         default:
             return 0;
     }
@@ -947,6 +975,19 @@ void game_command_issue(game_command_type type, int arg0, int arg1)
 {
     game_command command = { type, { arg0, arg1 } };
     issue(&command);
+}
+
+void game_command_issue_toggle_pause(void)
+{
+    game_command_issue(GAME_COMMAND_SET_PAUSED, !game_state_is_paused(), 0);
+}
+
+void game_command_issue_speed_step(int faster)
+{
+    int index = game_speed_get_index(setting_game_speed()) + (faster ? 1 : -1);
+    if (index >= 0 && index < TOTAL_GAME_SPEEDS) {
+        game_command_issue(GAME_COMMAND_SET_SPEED, game_speed_get_speed(index), 0);
+    }
 }
 
 void game_command_issue_build(const building_construction_order *order)

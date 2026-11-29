@@ -725,7 +725,7 @@ static void cycle_legion(void)
 
 static void toggle_pause(void)
 {
-    game_state_toggle_paused();
+    game_command_issue_toggle_pause();
     city_warning_clear_all();
 }
 
@@ -744,10 +744,10 @@ static void handle_hotkeys(const hotkeys *h)
         toggle_pause();
     }
     if (h->decrease_game_speed) {
-        setting_decrease_game_speed();
+        game_command_issue_speed_step(0);
     }
     if (h->increase_game_speed) {
-        setting_increase_game_speed();
+        game_command_issue_speed_step(1);
     }
     if (h->show_overlay) {
         show_overlay(h->show_overlay);
