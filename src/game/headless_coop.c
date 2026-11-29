@@ -1,5 +1,7 @@
 #include "headless_coop.h"
 
+#include "building/building.h"
+#include "building/construction.h"
 #include "city/view.h"
 #include "core/config.h"
 #include "core/random.h"
@@ -11,6 +13,7 @@
 #include "game/system.h"
 #include "game/tick.h"
 #include "graphics/window.h"
+#include "map/grid.h"
 #include "net/coop.h"
 #include "window/city.h"
 
@@ -19,9 +22,19 @@
 
 #define FRAMES_PER_COMMAND 3
 #define FRAMES_PER_DRAW 20
+#define FRAMES_PER_DRAG_MOVE 11
+#define DRAG_LENGTH 9
 #define IDLE_LIMIT_MILLIS 60000
 
 static unsigned int input_seed;
+static unsigned int drags;
+static int drag_x;
+static int drag_y;
+
+static const building_type DRAG_TOOLS[] = {
+    BUILDING_ROAD, BUILDING_AQUEDUCT, BUILDING_WALL, BUILDING_DRAGGABLE_RESERVOIR,
+    BUILDING_HOUSE_VACANT_LOT, BUILDING_CLEAR_LAND, BUILDING_PLAZA, BUILDING_GARDENS
+};
 
 static int next_input(int limit)
 {
@@ -38,6 +51,42 @@ static void issue_random_command(void)
     game_command_issue(type, first, second);
 }
 
+// Starts a drag somewhere on the map, moves it, and now and then gives it up. A drag is never
+// released, as building is not yet a command
+static void move_random_drag(void)
+{
+    if (building_construction_in_progress() && next_input(8)) {
+        int x = drag_x + next_input(5) - 2;
+        int y = drag_y + next_input(5) - 2;
+        if (map_grid_is_inside(x, y, 1)) {
+            drag_x = x;
+            drag_y = y;
+            building_construction_update(x, y, map_grid_offset(x, y));
+        }
+        return;
+    }
+    if (building_construction_in_progress()) {
+        building_construction_cancel();
+        return;
+    }
+    // half the drags start next to a building, where there is something to get in the way
+    building *b = building_get(next_input(building_count() > 1 ? building_count() : 1));
+    int x = next_input(GRID_SIZE);
+    int y = next_input(GRID_SIZE);
+    if (b->state == BUILDING_STATE_IN_USE && next_input(2)) {
+        x = b->x + next_input(DRAG_LENGTH) - DRAG_LENGTH / 2;
+        y = b->y + next_input(DRAG_LENGTH) - DRAG_LENGTH / 2;
+    }
+    if (!map_grid_is_inside(x, y, 1)) {
+        return;
+    }
+    building_construction_set_type(DRAG_TOOLS[next_input(sizeof(DRAG_TOOLS) / sizeof(DRAG_TOOLS[0]))], 0);
+    building_construction_start(x, y, map_grid_offset(x, y));
+    drag_x = x;
+    drag_y = y;
+    drags += building_construction_in_progress();
+}
+
 static void wait_a_moment(void)
 {
     time_millis start = system_get_ticks();
@@ -49,6 +98,9 @@ static void frame(int number)
     time_set_millis(system_get_ticks());
     if (coop_get_status() == COOP_PLAYING && number % FRAMES_PER_COMMAND == 0) {
         issue_random_command();
+    }
+    if (coop_get_status() == COOP_PLAYING && number % FRAMES_PER_DRAG_MOVE == 0) {
+        move_random_drag();
     }
     if (number % FRAMES_PER_DRAW == 0) {
         game_animation_update();
@@ -113,8 +165,8 @@ static int run_host(const headless_coop_options *options)
     unsigned int expected = (unsigned int) options->steps / options->hash_interval;
     int ok = !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
         coop_matched_count() >= expected;
-    printf("coop: host ran %u steps, %u comparisons matched, %s\n", coop_step_count(), coop_matched_count(),
-        ok ? "states match" : coop_states_differ() ? "STATES DIFFER" : "BROKE OFF");
+    printf("coop: host ran %u steps and %u drags, %u comparisons matched, %s\n", coop_step_count(), drags,
+        coop_matched_count(), ok ? "states match" : coop_states_differ() ? "STATES DIFFER" : "BROKE OFF");
     coop_close();
     return ok ? 0 : 1;
 }
@@ -144,7 +196,8 @@ static int run_guest(const headless_coop_options *options)
             }
         }
     }
-    printf("coop: guest %s after %u steps\n", joined ? "left" : "never joined", coop_step_count());
+    printf("coop: guest %s after %u steps and %u drags\n", joined ? "left" : "never joined", coop_step_count(),
+        drags);
     coop_close();
     return joined ? 0 : 2;
 }

@@ -122,10 +122,10 @@ back a state hash every 25 steps.
 
 Not there yet: after a mismatch or a lost connection the game just ends (the host plays on, the
 guest is on its own); only the game version is compared, not assets or data; building is not a
-command, and a guest's direct changes to the city are not blocked; the host's windows still stop
-time; campaign files are not shared.
+command, and a guest's direct changes to the city are not blocked (releasing a drag still builds on
+one machine only); campaign files are not shared.
 
-**Build previews** (`src/building/construction.*`; the network code does not use this yet) A
+**Build previews** (`src/building/construction.*`) A
 preview writes into the live map: terrain, building ids, the aqueduct and bridge grids and their
 backups, property bitfields and routing grids.
 
@@ -134,7 +134,9 @@ backups, property bitfields and routing grids.
   pause stops it. Speed is still each machine's own setting; the host's decides.
 - `building_construction_lift_preview()` restores the map from a copy taken when the drag started.
   `building_construction_redraw_preview()` continues the drag on the city as it is then. Ticks,
-  commands, state hashes and snapshots must happen in between.
+  commands, state hashes and snapshots must happen in between. The network code switches sharing on
+  when the city is first sent or loaded and off when the other player goes, lifts before a step,
+  redraws when `coop_run()` is done, and cancels a drag before loading.
 - Lift or cancel the drag before loading a city, or the old city's map is written over the new one.
 - A shared drag is never cancelled through undo, which restored too little: roads and walls the
   other player built meanwhile disappeared, and the saved aqueduct backup, bridge backup and
@@ -179,7 +181,8 @@ the windows with commands discarded, and fails if any of them changes the state.
 hover.
 
 Adding `--host` or `--join` to `--headless` plays a test game between two processes: both issue
-random commands and draw the city now and then, the guest scrolls around, and the host stops after
+random commands, start, move and give up build drags, and draw the city now and then, the guest
+scrolls around, and the host stops after
 `--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
 joins. The host exits with 1 if the states ever differ.
 
