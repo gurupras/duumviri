@@ -5,6 +5,7 @@
 #include "core/calc.h"
 #include "core/image_group.h"
 #include "empire/city.h"
+#include "game/command.h"
 #include "graphics/arrow_button.h"
 #include "graphics/generic_button.h"
 #include "graphics/graphics.h"
@@ -269,17 +270,18 @@ static void button_ok(int param1, int param2)
 static void button_trade_up_down(int trade_type, int is_down)
 {
     if (trade_type == TRADE_STATUS_IMPORT) {
-        city_resource_change_import_over(data.resource, is_down ? -1 : 1);
+        game_command_issue(GAME_COMMAND_SET_IMPORT_OVER, data.resource,
+            calc_bound(city_resource_import_over(data.resource) + (is_down ? -1 : 1), 0, 100));
     } else if (trade_type == TRADE_STATUS_EXPORT) {
-        city_resource_change_export_over(data.resource, is_down ? -1 : 1);
+        game_command_issue(GAME_COMMAND_SET_EXPORT_OVER, data.resource,
+            calc_bound(city_resource_export_over(data.resource) + (is_down ? -1 : 1), 0, 100));
     }
 }
 
 static void button_toggle_industry(const generic_button *button)
 {
-    if (building_count_total(resource_get_data(data.resource)->industry) > 0) {
-        city_resource_toggle_mothballed(data.resource);
-    }
+    game_command_issue(GAME_COMMAND_SET_INDUSTRY_MOTHBALLED, data.resource,
+        !city_resource_is_mothballed(data.resource));
 }
 
 static void button_toggle_trade(const generic_button *button)
@@ -293,14 +295,16 @@ static void button_toggle_trade(const generic_button *button)
         window_empire_show();
         return;
     }
-    city_resource_cycle_trade_status(data.resource, status);
+    // a direction that has become impossible can only be switched off
+    int possible = status == TRADE_STATUS_IMPORT ?
+        empire_can_import_resource(data.resource) : empire_can_export_resource(data.resource);
+    game_command_issue(status == TRADE_STATUS_IMPORT ? GAME_COMMAND_SET_IMPORTING : GAME_COMMAND_SET_EXPORTING,
+        data.resource, possible && !(city_resource_trade_status(data.resource) & status));
 }
 
 static void button_toggle_stockpile(const generic_button *button)
 {
-    if (resource_is_storable(data.resource)) {
-        city_resource_toggle_stockpiled(data.resource);
-    }
+    game_command_issue(GAME_COMMAND_SET_STOCKPILED, data.resource, !city_resource_is_stockpiled(data.resource));
 }
 
 static void get_tooltip(tooltip_context *c)

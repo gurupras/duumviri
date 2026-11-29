@@ -473,6 +473,21 @@ static int generate_trader(int city_id, empire_city *city)
     return 0;
 }
 
+int empire_city_has_route_resources(int city_id)
+{
+    const full_empire_object *full = empire_object_get_full(array_item(cities, city_id)->empire_object_id);
+    for (resource_type r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+        int amount_stored = city_resource_count_warehouses_amount(r);
+        if (resource_is_food(r)) {
+            amount_stored += city_resource_count_food_on_granaries(r) / RESOURCE_ONE_LOAD;
+        }
+        if (amount_stored < full->route_resource_cost[r]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 void empire_city_open_trade(int city_id, int apply_cost)
 {
     empire_city *city = array_item(cities, city_id);

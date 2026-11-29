@@ -11,6 +11,7 @@
 #include "core/string.h"
 #include "empire/city.h"
 #include "figure/formation_legion.h"
+#include "game/command.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
 #include "graphics/image.h"
@@ -208,7 +209,7 @@ static void confirm_send_goods(int accepted, int checked)
     if (accepted) {
         scenario_request_dispatch(selected_request_id);
         if (!checked && city_resource_is_stockpiled(selected_resource)) {
-            city_resource_toggle_stockpiled(selected_resource);
+            game_command_issue(GAME_COMMAND_SET_STOCKPILED, selected_resource, 0);
         }
     }
 }

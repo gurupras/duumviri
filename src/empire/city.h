@@ -31,6 +31,11 @@ empire_city *empire_city_get_new(void);
 
 void empire_city_remove(int city_id);
 
+/**
+ * Whether storage holds the goods that opening the trade route with a city consumes
+ */
+int empire_city_has_route_resources(int city_id);
+
 int empire_city_get_route_id(int city_id);
 
 int empire_city_get_id_by_name(const uint8_t *city_name);

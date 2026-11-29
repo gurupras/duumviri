@@ -23,6 +23,14 @@ typedef enum {
     GAME_COMMAND_REFRESH_ADVISOR, // advisor_type: recalculates what only that advisor reports
     GAME_COMMAND_SORT_MESSAGES, // newest first, as the message list shows them
     GAME_COMMAND_CHECK_DEPOT_ORDER, // depot building id: completes the order and drops storages that refuse it
+    GAME_COMMAND_SET_STOCKPILED, // resource, 0 or 1
+    GAME_COMMAND_SET_INDUSTRY_MOTHBALLED, // resource, 0 or 1
+    GAME_COMMAND_SET_IMPORTING, // resource, 0 or 1
+    GAME_COMMAND_SET_EXPORTING, // resource, 0 or 1
+    GAME_COMMAND_SET_IMPORT_OVER, // resource, amount kept in store by importing, 0 to 100
+    GAME_COMMAND_SET_EXPORT_OVER, // resource, amount kept in store when exporting, 0 to 100
+    GAME_COMMAND_SET_TRADE_POLICY, // trade_policy_type, trade_policy; costs money
+    GAME_COMMAND_OPEN_TRADE_ROUTE, // empire city id; costs money and maybe goods
     GAME_COMMAND_MAX
 } game_command_type;
 

@@ -2,6 +2,7 @@
 
 #include "building/building.h"
 #include "city/constants.h"
+#include "city/trade_policy.h"
 #include "city/view.h"
 #include "core/config.h"
 #include "core/random.h"
@@ -10,6 +11,7 @@
 #include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
+#include "game/resource.h"
 #include "game/settings.h"
 #include "game/tick.h"
 #include "graphics/renderer.h"
@@ -56,6 +58,23 @@ static const game_command SCRIPT[] = {
     { GAME_COMMAND_REFRESH_CITY_FIGURES },
     { GAME_COMMAND_REFRESH_ADVISOR, { ADVISOR_HOUSING } },
     { GAME_COMMAND_SORT_MESSAGES },
+    { GAME_COMMAND_SET_STOCKPILED, { RESOURCE_WHEAT, 1 } },
+    { GAME_COMMAND_SET_INDUSTRY_MOTHBALLED, { RESOURCE_TIMBER, 1 } },
+    { GAME_COMMAND_SET_IMPORTING, { RESOURCE_OLIVES, 1 } },
+    { GAME_COMMAND_SET_EXPORTING, { RESOURCE_TIMBER, 1 } },
+    { GAME_COMMAND_SET_IMPORT_OVER, { RESOURCE_OLIVES, 8 } },
+    { GAME_COMMAND_SET_EXPORT_OVER, { RESOURCE_TIMBER, 4 } },
+    { GAME_COMMAND_SET_TRADE_POLICY, { LAND_TRADE_POLICY, TRADE_POLICY_1 } },
+    { GAME_COMMAND_OPEN_TRADE_ROUTE, { 1 } },
+    { GAME_COMMAND_OPEN_TRADE_ROUTE, { 2 } },
+    { GAME_COMMAND_OPEN_TRADE_ROUTE, { 3 } },
+    // routes opened above may allow trade that was refused before
+    { GAME_COMMAND_SET_IMPORTING, { RESOURCE_TIMBER, 1 } },
+    { GAME_COMMAND_SET_IMPORTING, { RESOURCE_IRON, 1 } },
+    { GAME_COMMAND_SET_EXPORTING, { RESOURCE_WHEAT, 1 } },
+    { GAME_COMMAND_SET_EXPORTING, { RESOURCE_CLAY, 1 } },
+    { GAME_COMMAND_SET_STOCKPILED, { RESOURCE_WHEAT, 0 } },
+    { GAME_COMMAND_SET_INDUSTRY_MOTHBALLED, { RESOURCE_TIMBER, 0 } },
 };
 
 static const game_command INVALID[] = {
@@ -82,6 +101,22 @@ static const game_command INVALID[] = {
     { GAME_COMMAND_CHECK_DEPOT_ORDER, { -1 } },
     { GAME_COMMAND_CHECK_DEPOT_ORDER, { 0 } },
     { GAME_COMMAND_CHECK_DEPOT_ORDER, { 1000000 } },
+    { GAME_COMMAND_SET_STOCKPILED, { RESOURCE_NONE, 1 } },
+    { GAME_COMMAND_SET_STOCKPILED, { RESOURCE_MAX, 1 } },
+    { GAME_COMMAND_SET_STOCKPILED, { RESOURCE_WHEAT, 2 } },
+    { GAME_COMMAND_SET_INDUSTRY_MOTHBALLED, { -1, 1 } },
+    { GAME_COMMAND_SET_INDUSTRY_MOTHBALLED, { RESOURCE_TIMBER, -1 } },
+    { GAME_COMMAND_SET_IMPORTING, { RESOURCE_MAX, 0 } },
+    { GAME_COMMAND_SET_EXPORTING, { RESOURCE_TIMBER, 2 } },
+    { GAME_COMMAND_SET_IMPORT_OVER, { RESOURCE_TIMBER, -1 } },
+    { GAME_COMMAND_SET_IMPORT_OVER, { -1, 5 } },
+    { GAME_COMMAND_SET_EXPORT_OVER, { RESOURCE_TIMBER, 101 } },
+    { GAME_COMMAND_SET_TRADE_POLICY, { -1, TRADE_POLICY_1 } },
+    { GAME_COMMAND_SET_TRADE_POLICY, { 2, TRADE_POLICY_1 } },
+    { GAME_COMMAND_SET_TRADE_POLICY, { LAND_TRADE_POLICY, NO_POLICY } },
+    { GAME_COMMAND_SET_TRADE_POLICY, { SEA_TRADE_POLICY, 4 } },
+    { GAME_COMMAND_OPEN_TRADE_ROUTE, { -1 } },
+    { GAME_COMMAND_OPEN_TRADE_ROUTE, { 1000000 } },
 };
 
 #define ARRAY_COUNT(array) ((int) (sizeof(array) / sizeof((array)[0])))

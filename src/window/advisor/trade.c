@@ -10,6 +10,7 @@
 #include "core/lang.h"
 #include "core/string.h"
 #include "empire/city.h"
+#include "game/command.h"
 #include "game/resource.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
@@ -281,9 +282,8 @@ static void apply_policy(int selected_policy)
     if (selected_policy == NO_POLICY) {
         return;
     }
-    city_trade_policy_set(data.policy_type, selected_policy);
+    game_command_issue(GAME_COMMAND_SET_TRADE_POLICY, data.policy_type, selected_policy);
     sound_speech_play_file(policy_options[data.policy_type].wav_file);
-    city_finance_process_sundry(TRADE_POLICY_COST);
 }
 
 static void show_policy(trade_policy_type policy_type)

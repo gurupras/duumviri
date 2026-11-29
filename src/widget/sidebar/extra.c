@@ -15,6 +15,7 @@
 #include "core/lang.h"
 #include "core/string.h"
 #include "figure/formation_legion.h"
+#include "game/command.h"
 #include "game/resource.h"
 #include "game/settings.h"
 #include "game/state.h"
@@ -775,7 +776,7 @@ static void confirm_send_goods(int accepted, int checked)
     if (accepted) {
         scenario_request_dispatch(data.selected_request_id);
         if (!checked && city_resource_is_stockpiled(data.selected_resource)) {
-            city_resource_toggle_stockpiled(data.selected_resource);
+            game_command_issue(GAME_COMMAND_SET_STOCKPILED, data.selected_resource, 0);
         }
     }
 }
@@ -807,7 +808,7 @@ static void button_handle_request(const generic_button *button)
                 window_popup_dialog_show(POPUP_DIALOG_SEND_TROOPS, confirm_send_troops, 2);
                 break;
             case CITY_REQUEST_STATUS_NOT_ENOUGH_RESOURCES:
-                city_resource_toggle_stockpiled(r->resource);
+                game_command_issue(GAME_COMMAND_SET_STOCKPILED, r->resource, !city_resource_is_stockpiled(r->resource));
                 break;
             default:
                 data.selected_resource = r->resource;

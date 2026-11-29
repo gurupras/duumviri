@@ -96,6 +96,10 @@ the command carries the final values.
   needs recalculated is a command (city figures, one advisor's figures, message order, depot order).
   Drawing no longer writes: house evolution text, figure speech, warehouse totals, road access,
   resource availability and the trade ledger work on local values.
+- Done: trade. Stockpiling, industry mothballing, importing, exporting and the amounts kept, trade
+  policies and opening a trade route. A command refuses a policy already in force and a route
+  already open, so two players making the same choice pay once. The windows play their sound or
+  show their confirmation without waiting for the result.
 - Left: everything else listed above, and UI writes behind clicks and hover.
 
 **View state** The empire map's scroll and selection sit in the save but differ per player, so the

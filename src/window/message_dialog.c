@@ -11,6 +11,7 @@
 #include "editor/editor.h"
 #include "empire/city.h"
 #include "figure/formation.h"
+#include "game/command.h"
 #include "game/settings.h"
 #include "widget/complex_button.h"
 #include "graphics/graphics.h"
@@ -143,7 +144,7 @@ static void button_dispatch_request(complex_button *button)
     const scenario_request *req = scenario_request_get(request_id);
     complex_button_dispatch_request.is_hidden = 1;
     if (city_resource_is_stockpiled(req->resource)) {
-        city_resource_toggle_stockpiled(req->resource);
+        game_command_issue(GAME_COMMAND_SET_STOCKPILED, req->resource, 0);
     }
     button_close(0, 0);
 }

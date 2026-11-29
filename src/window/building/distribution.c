@@ -24,6 +24,7 @@
 #include "empire/object.h"
 #include "empire/trade_route.h"
 #include "figure/figure.h"
+#include "game/command.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
 #include "graphics/graphics.h"
@@ -1774,9 +1775,8 @@ static void apply_policy_land(int selected_policy)
     if (selected_policy == NO_POLICY) {
         return;
     }
-    city_trade_policy_set(LAND_TRADE_POLICY, selected_policy);
+    game_command_issue(GAME_COMMAND_SET_TRADE_POLICY, LAND_TRADE_POLICY, selected_policy);
     sound_speech_play_file(land_trade_policy.wav_file);
-    city_finance_process_sundry(TRADE_POLICY_COST);
 }
 
 static void button_caravanserai_policy(const generic_button *button)
@@ -1882,9 +1882,8 @@ static void apply_policy_sea(int selected_policy)
     if (selected_policy == NO_POLICY) {
         return;
     }
-    city_trade_policy_set(SEA_TRADE_POLICY, selected_policy);
+    game_command_issue(GAME_COMMAND_SET_TRADE_POLICY, SEA_TRADE_POLICY, selected_policy);
     sound_speech_play_file(sea_trade_policy.wav_file);
-    city_finance_process_sundry(TRADE_POLICY_COST);
 }
 
 static void button_lighthouse_policy(const generic_button *button)

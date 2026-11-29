@@ -1,7 +1,10 @@
 #include "command.h"
 
 #include "building/building.h"
+#include "building/count.h"
 #include "building/house_population.h"
+#include "building/menu.h"
+#include "building/monument.h"
 #include "building/storage.h"
 #include "city/constants.h"
 #include "city/culture.h"
@@ -15,13 +18,17 @@
 #include "city/migration.h"
 #include "city/ratings.h"
 #include "city/resource.h"
+#include "city/trade_policy.h"
 #include "city/victory.h"
+#include "empire/city.h"
 #include "figure/formation.h"
+#include "game/resource.h"
 
 #define LABOR_CATEGORIES 9
 #define SALARY_RANKS 11
 #define MAX_TAX_PERCENTAGE 25
 #define MAX_WAGES 100
+#define MAX_TRADE_THRESHOLD 100
 
 static void (*issue_handler)(const game_command *command);
 
@@ -159,6 +166,93 @@ static int check_depot_order(int building_id)
     return 1;
 }
 
+static int is_storable_resource(int resource)
+{
+    return is_between(resource, RESOURCE_MIN, RESOURCE_MAX - 1) && resource_is_storable(resource);
+}
+
+static int set_stockpiled(int resource, int stockpiled)
+{
+    if (!is_storable_resource(resource) || !is_between(stockpiled, 0, 1)) {
+        return 0;
+    }
+    if (city_resource_is_stockpiled(resource) != stockpiled) {
+        city_resource_toggle_stockpiled(resource);
+    }
+    return 1;
+}
+
+static int set_industry_mothballed(int resource, int mothballed)
+{
+    if (!is_between(resource, RESOURCE_MIN, RESOURCE_MAX - 1) || !is_between(mothballed, 0, 1) ||
+        building_count_total(resource_get_data(resource)->industry) <= 0) {
+        return 0;
+    }
+    if (city_resource_is_mothballed(resource) != mothballed) {
+        city_resource_toggle_mothballed(resource);
+    }
+    return 1;
+}
+
+static int set_trading(int resource, resource_trade_status direction, int enabled)
+{
+    if (!is_storable_resource(resource) || !is_between(enabled, 0, 1)) {
+        return 0;
+    }
+    int possible = direction == TRADE_STATUS_IMPORT ?
+        empire_can_import_resource(resource) : empire_can_export_resource(resource);
+    if (enabled && !possible) {
+        return 0;
+    }
+    if (((city_resource_trade_status(resource) & direction) != 0) != enabled) {
+        // also clears a direction that is no longer possible
+        city_resource_cycle_trade_status(resource, direction);
+    }
+    return 1;
+}
+
+static int set_trade_threshold(int resource, resource_trade_status direction, int amount)
+{
+    if (!is_storable_resource(resource) || !is_between(amount, 0, MAX_TRADE_THRESHOLD)) {
+        return 0;
+    }
+    if (direction == TRADE_STATUS_IMPORT) {
+        city_resource_change_import_over(resource, amount - city_resource_import_over(resource));
+    } else {
+        city_resource_change_export_over(resource, amount - city_resource_export_over(resource));
+    }
+    return 1;
+}
+
+static int set_trade_policy(int type, int policy)
+{
+    if (!is_between(type, LAND_TRADE_POLICY, SEA_TRADE_POLICY) ||
+        !is_between(policy, TRADE_POLICY_1, TRADE_POLICY_3) ||
+        // choosing the policy already in force would only charge for it again
+        policy == (int) city_trade_policy_get(type) ||
+        !building_monument_working(type == LAND_TRADE_POLICY ? BUILDING_CARAVANSERAI : BUILDING_LIGHTHOUSE)) {
+        return 0;
+    }
+    city_trade_policy_set(type, policy);
+    city_finance_process_sundry(TRADE_POLICY_COST);
+    return 1;
+}
+
+static int open_trade_route(int city_id)
+{
+    if (city_id < 0 || city_id >= empire_city_get_array_size()) {
+        return 0;
+    }
+    const empire_city *city = empire_city_get(city_id);
+    if (!city->in_use || city->type != EMPIRE_CITY_TRADE || city->is_open ||
+        !empire_city_has_route_resources(city_id)) {
+        return 0;
+    }
+    empire_city_open_trade(city_id, 1);
+    building_menu_update();
+    return 1;
+}
+
 int game_command_execute(const game_command *command)
 {
     int arg0 = command->args[0];
@@ -186,6 +280,22 @@ int game_command_execute(const game_command *command)
             return sort_messages();
         case GAME_COMMAND_CHECK_DEPOT_ORDER:
             return check_depot_order(arg0);
+        case GAME_COMMAND_SET_STOCKPILED:
+            return set_stockpiled(arg0, arg1);
+        case GAME_COMMAND_SET_INDUSTRY_MOTHBALLED:
+            return set_industry_mothballed(arg0, arg1);
+        case GAME_COMMAND_SET_IMPORTING:
+            return set_trading(arg0, TRADE_STATUS_IMPORT, arg1);
+        case GAME_COMMAND_SET_EXPORTING:
+            return set_trading(arg0, TRADE_STATUS_EXPORT, arg1);
+        case GAME_COMMAND_SET_IMPORT_OVER:
+            return set_trade_threshold(arg0, TRADE_STATUS_IMPORT, arg1);
+        case GAME_COMMAND_SET_EXPORT_OVER:
+            return set_trade_threshold(arg0, TRADE_STATUS_EXPORT, arg1);
+        case GAME_COMMAND_SET_TRADE_POLICY:
+            return set_trade_policy(arg0, arg1);
+        case GAME_COMMAND_OPEN_TRADE_ROUTE:
+            return open_trade_route(arg0);
         default:
             return 0;
     }
