@@ -27,7 +27,7 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 4
+#define PROTOCOL_VERSION 5
 // before the saved game: random seed, hash interval, the host's rules
 #define SNAPSHOT_HEADER_SIZE (12 + GAME_RULES_SIZE)
 #define VERSION_LENGTH 64

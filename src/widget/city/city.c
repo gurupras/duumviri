@@ -18,7 +18,6 @@
 #include "figure/roamer_preview.h"
 #include "game/command.h"
 #include "game/cheats.h"
-#include "game/command.h"
 #include "game/settings.h"
 #include "game/state.h"
 #include "graphics/button.h"
