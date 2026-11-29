@@ -3,6 +3,7 @@
 #include "assets/assets.h"
 #include "city/victory.h"
 #include "game/campaign.h"
+#include "game/command.h"
 #include "graphics/generic_button.h"
 #include "graphics/graphics.h"
 #include "graphics/image.h"
@@ -26,6 +27,7 @@ static generic_button victory_buttons[] = {
 };
 
 static unsigned int focus_button_id = 0;
+static int shown_for_a_decision;
 
 static void draw_background(void)
 {
@@ -88,6 +90,12 @@ static void draw_foreground(void)
 
 static void handle_input(const mouse *m, const hotkeys *h)
 {
+    // the other player of a co-op game has decided
+    if (shown_for_a_decision && !city_victory_awaits_decision()) {
+        window_city_show();
+        sound_music_update(1);
+        return;
+    }
     int num_buttons;
     if (scenario_campaign_rank() >= 2 || !game_campaign_is_original()) {
         num_buttons = 3;
@@ -99,15 +107,15 @@ static void handle_input(const mouse *m, const hotkeys *h)
 
 static void button_accept(const generic_button *button)
 {
+    game_command_issue(GAME_COMMAND_ACCEPT_VICTORY, 0, 0);
     window_city_show();
 }
 
 static void button_continue_governing(const generic_button *button)
 {
     int months = button->parameter1;
-    city_victory_continue_governing(months);
+    game_command_issue(GAME_COMMAND_CONTINUE_GOVERNING, months, 0);
     window_city_show();
-    city_victory_reset();
     sound_music_update(1);
 }
 
@@ -119,5 +127,6 @@ void window_victory_dialog_show(void)
         draw_foreground,
         handle_input
     };
+    shown_for_a_decision = city_victory_awaits_decision();
     window_show(&window);
 }

@@ -15,6 +15,15 @@ void city_victory_force_lose(void);
 
 int city_victory_state(void);
 
+/** Whether the city was won and the player has yet to accept or to continue governing */
+int city_victory_awaits_decision(void);
+
+/** Accepts the victory: the mission ends with the next tick */
+void city_victory_accept(void);
+
+/** Whether the city stands still: a victory is to be decided on, or the mission is over */
+int city_victory_holds_city(void);
+
 void city_victory_check(void);
 
 void city_victory_update_months_to_govern(void);

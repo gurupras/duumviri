@@ -783,11 +783,7 @@ static void set_order_source(const generic_button *button)
     if (!building_id) {
         return;
     }
-    building *b = building_get(depot_building_id);
-    b->data.depot.current_order.src_storage_id = building_id;
-    if (b->data.depot.current_order.dst_storage_id == building_id) {
-        b->data.depot.current_order.dst_storage_id = 0;
-    }
+    game_command_issue(GAME_COMMAND_SET_DEPOT_SOURCE, depot_building_id, building_id);
     window_building_info_depot_return_to_main_window();
 }
 
@@ -798,11 +794,7 @@ static void set_order_destination(const generic_button *button)
     if (depot_building_id == -1 || !building_id) { //ineligible storage hack
         return;
     }
-    building *b = building_get(depot_building_id);
-    b->data.depot.current_order.dst_storage_id = building_id;
-    if (b->data.depot.current_order.src_storage_id == building_id) {
-        b->data.depot.current_order.src_storage_id = 0;
-    }
+    game_command_issue(GAME_COMMAND_SET_DEPOT_DESTINATION, depot_building_id, building_id);
     window_building_info_depot_return_to_main_window();
 }
 
@@ -829,9 +821,7 @@ static void copy_settings(const generic_button *button)
 
 static void paste_settings(const generic_button *button)
 {
-    building *b = building_get(data.depot_building_id);
-    building_data_transfer_paste(b, 0);
-    game_command_issue(GAME_COMMAND_CHECK_DEPOT_ORDER, data.depot_building_id, 0);
+    game_command_issue_paste(data.depot_building_id);
     calculate_available_storages(data.depot_building_id);
     setup_buttons_for_selected_depot();
     window_invalidate();
@@ -1000,9 +990,7 @@ static void set_order_resource(const generic_button *button)
     int depot_building_id = button->parameter1;
     resource_type resource_id = button->parameter2;
     if (resource_id >= RESOURCE_MIN && resource_id < RESOURCE_MAX && resource_is_storable(resource_id)) {
-        building *b = building_get(depot_building_id);
-        b->data.depot.current_order.resource_type = resource_id;
-        game_command_issue(GAME_COMMAND_CHECK_DEPOT_ORDER, depot_building_id, 0);
+        game_command_issue(GAME_COMMAND_SET_DEPOT_RESOURCE, depot_building_id, resource_id);
         calculate_available_storages(depot_building_id);
         window_building_info_depot_return_to_main_window();
     }
@@ -1055,21 +1043,13 @@ void window_building_draw_depot_select_resource_foreground(building_info_context
 
 static void order_clear_source(const generic_button *button)
 {
-    building *b = building_get(data.depot_building_id);
-    if (!b || b->type != BUILDING_DEPOT) {
-        return;
-    }
-    b->data.depot.current_order.src_storage_id = 0;
+    game_command_issue(GAME_COMMAND_SET_DEPOT_SOURCE, data.depot_building_id, 0);
     window_request_refresh();
 }
 
 static void order_clear_destination(const generic_button *button)
 {
-    building *b = building_get(data.depot_building_id);
-    if (!b || b->type != BUILDING_DEPOT) {
-        return;
-    }
-    b->data.depot.current_order.dst_storage_id = 0;
+    game_command_issue(GAME_COMMAND_SET_DEPOT_DESTINATION, data.depot_building_id, 0);
     window_request_refresh();
 }
 

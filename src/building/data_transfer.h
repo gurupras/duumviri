@@ -3,6 +3,11 @@
 
 #include "building/building.h"
 
+#include <stdint.h>
+
+// Room for the settings of any building, packed
+#define BUILDING_DATA_TRANSFER_WORDS 6
+
 typedef enum {
     DATA_TYPE_NOT_SUPPORTED,
     DATA_TYPE_WAREHOUSE,
@@ -25,6 +30,18 @@ int building_data_transfer_copy(building *b, int supress_warnings);
 int building_data_transfer_paste(building *b, int supress_warnings);
 
 int building_data_transfer_possible(building *b, int supress_warnings);
+
+/**
+ * Packs the copied settings, so that they can be sent to the other player
+ * @param words BUILDING_DATA_TRANSFER_WORDS words
+ */
+void building_data_transfer_pack(int32_t *words);
+
+/**
+ * Pastes packed settings, leaving the player's own copied settings alone
+ * @return 1 if they were pasted, 0 if they do not suit the building, which is then left unchanged
+ */
+int building_data_transfer_apply_packed(building *b, const int32_t *words);
 
 building_data_type building_data_transfer_data_type_from_building_type(building_type type);
 

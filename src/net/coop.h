@@ -10,7 +10,8 @@
  * The host decides when a tick runs and which commands come before it, and sends each such step
  * to the guest. Both load the same snapshot of the city when the guest joins and then apply the
  * same steps, so only the commands travel. The guest reports a hash of its state, which the host
- * compares with its own. If they differ, the host sends its city again and both reload it.
+ * compares with its own. If they differ, the host sends its city again and both reload it. It
+ * does the same when the host loads a game or starts another mission.
  */
 
 typedef enum {
@@ -42,6 +43,18 @@ void coop_set_hash_interval(int steps);
 void coop_close(void);
 
 coop_status coop_get_status(void);
+
+/**
+ * To be called before the city is replaced by loading a game or starting a scenario. A host
+ * then stops the shared city and sends the new one once it is looking at the map. Does nothing
+ * for a guest, or without a co-op game.
+ */
+void coop_city_replaced(void);
+
+/**
+ * @return 1 for the player who joined, while connected
+ */
+int coop_is_guest(void);
 
 /**
  * Handles the network and, in a co-op game, runs the simulation

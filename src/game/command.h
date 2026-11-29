@@ -58,6 +58,15 @@ typedef enum {
     GAME_COMMAND_RETURN_LEGION_TO_STANDARD, // legion formation id, or 0 for every legion that can
     GAME_COMMAND_SET_LEGION_LAYOUT, // legion formation id, formation layout
     GAME_COMMAND_BUILD, // game_command_build_arg: builds, clears or repairs what a player dragged out
+    GAME_COMMAND_SET_MAP_ORIENTATION, // direction at the top of the screen: 0, 2, 4 or 6
+    GAME_COMMAND_PASTE_BUILDING_SETTINGS, // building id, then the packed settings
+    GAME_COMMAND_SET_DEPOT_RESOURCE, // depot id, resource
+    GAME_COMMAND_SET_DEPOT_SOURCE, // depot id, warehouse or granary id, or 0 for none
+    GAME_COMMAND_SET_DEPOT_DESTINATION, // depot id, warehouse or granary id, or 0 for none
+    GAME_COMMAND_SET_DEPOT_CONDITION, // depot id, order_condition_type
+    GAME_COMMAND_SET_DEPOT_THRESHOLD, // depot id, amount in steps of 4
+    GAME_COMMAND_ACCEPT_VICTORY, // the mission ends
+    GAME_COMMAND_CONTINUE_GOVERNING, // months: 24 or 60
     GAME_COMMAND_MAX
 } game_command_type;
 
@@ -93,6 +102,11 @@ typedef struct {
 int game_command_execute(const game_command *command);
 
 /**
+ * Whether only the host of a co-op game may give this command, as it decides about the mission
+ */
+int game_command_is_host_only(game_command_type type);
+
+/**
  * Hands over a command the local player has made. It is applied right away. The caller must
  * not rely on it having been applied: in a co-op game it will be applied at a later tick.
  */
@@ -100,6 +114,12 @@ void game_command_issue(game_command_type type, int arg0, int arg1);
 
 /** Issues the build command for an order, in the same way as game_command_issue() */
 void game_command_issue_build(const building_construction_order *order);
+
+/**
+ * Issues the command that pastes the settings this player copied, if they suit the building,
+ * and tells the player whether they do
+ */
+void game_command_issue_paste(int building_id);
 
 /**
  * Makes game_command_issue() pass commands to the handler instead of applying them.

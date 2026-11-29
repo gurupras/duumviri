@@ -25,6 +25,7 @@
 #define FRAMES_PER_DRAW 20
 #define FRAMES_PER_DRAG_MOVE 11
 #define DRAG_LENGTH 9
+#define COMMANDS_PER_TURN 25
 #define IDLE_LIMIT_MILLIS 60000
 #define REJOIN_DELAY_MILLIS 200
 
@@ -33,6 +34,9 @@ static unsigned int drags;
 static unsigned int builds;
 static int drag_x;
 static int drag_y;
+static int orientation;
+static unsigned int turns;
+static unsigned int turns_in_drag;
 
 static const building_type DRAG_TOOLS[] = {
     BUILDING_ROAD, BUILDING_AQUEDUCT, BUILDING_WALL, BUILDING_DRAGGABLE_RESERVOIR,
@@ -48,6 +52,11 @@ static int next_input(int limit)
 // Arbitrary arguments in and just outside the ranges the commands accept; many are refused
 static void issue_random_command(void)
 {
+    // few random arguments turn the map, so ask for that outright now and then
+    if (!next_input(COMMANDS_PER_TURN)) {
+        game_command_issue(GAME_COMMAND_SET_MAP_ORIENTATION, next_input(4) * 2, 0);
+        return;
+    }
     game_command_type type = next_input(GAME_COMMAND_MAX);
     int first = next_input(4) ? next_input(12) : next_input(120) - 2;
     int second = next_input(4) ? next_input(3) : next_input(105) - 2;
@@ -113,6 +122,11 @@ static void wait_a_moment(void)
 static void frame(int number)
 {
     time_set_millis(system_get_ticks());
+    if (orientation != city_view_orientation()) {
+        orientation = city_view_orientation();
+        turns++;
+        turns_in_drag += building_construction_in_progress();
+    }
     if (coop_get_status() == COOP_PLAYING && number % FRAMES_PER_COMMAND == 0) {
         issue_random_command();
     }
@@ -146,25 +160,39 @@ static int run_host(const headless_coop_options *options)
     fflush(stdout);
     int joined = 0;
     int left = 0;
+    int replaced = 0;
+    int reloading = 0;
     unsigned int last_step = 0;
     time_millis last_progress = system_get_ticks();
     for (int number = 0; coop_step_count() < (unsigned int) options->steps || !joined ||
-        (options->rejoin_step && !left); number++) {
+        (options->rejoin_step && !left) || (options->new_city_step && !replaced); number++) {
         frame(number);
+        if (options->new_city_step && !replaced && coop_get_status() == COOP_PLAYING &&
+            coop_step_count() >= (unsigned int) options->new_city_step) {
+            if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
+                break;
+            }
+            window_city_show();
+            replaced = 1;
+            reloading = 1;
+        }
         if (coop_get_status() != COOP_PLAYING && !window_is(WINDOW_CITY)) {
             // the city is only sent from the map, so close whatever popped up
             window_city_show();
         }
         if (!coop_run(1)) {
             // alone again, the city goes on
-            if (joined) {
+            // as in the game, it waits while this player drags
+            if (joined && !building_construction_in_progress()) {
                 game_tick_run();
             }
             wait_a_moment();
         }
         coop_status status = coop_get_status();
         joined |= status == COOP_PLAYING;
-        left |= joined && status == COOP_WAITING;
+        // the host also waits while the guest loads the city that replaced the shared one
+        reloading &= status != COOP_PLAYING;
+        left |= joined && !reloading && status == COOP_WAITING;
         if (coop_states_differ() || (left && !options->rejoin_step)) {
             break;
         }
@@ -189,10 +217,12 @@ static int run_host(const headless_coop_options *options)
     unsigned int expected = (unsigned int) options->steps / options->hash_interval;
     int ok = !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
         coop_matched_count() >= expected && (!options->rejoin_step || left) &&
+        (!options->new_city_step || replaced) &&
         // a repair nobody asked for means the cities drifted apart by themselves
         coop_repair_count() == (options->desync_step ? 1u : 0u);
-    printf("coop: host ran %u steps, %u drags and %u builds, %u comparisons matched, %u repairs, %s\n",
-        coop_step_count(), drags, builds, coop_matched_count(), coop_repair_count(),
+    printf("coop: host ran %u steps, %u drags, %u builds and %u turns (%u in a drag), "
+        "%u comparisons matched, %u repairs, %s\n",
+        coop_step_count(), drags, builds, turns, turns_in_drag, coop_matched_count(), coop_repair_count(),
         ok ? "states match" : coop_states_differ() || coop_repair_count() ? "STATES DIFFER" : "BROKE OFF");
     coop_close();
     return ok ? 0 : 1;
@@ -253,8 +283,8 @@ static int run_guest(const headless_coop_options *options)
             }
         }
     }
-    printf("coop: guest %s after %u steps, %u drags and %u builds\n", joined ? "left" : "never joined",
-        coop_step_count(), drags, builds);
+    printf("coop: guest %s after %u steps, %u drags, %u builds and %u turns (%u in a drag)\n",
+        joined ? "left" : "never joined", coop_step_count(), drags, builds, turns, turns_in_drag);
     coop_close();
     return joined ? 0 : 2;
 }

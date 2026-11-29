@@ -77,9 +77,8 @@ host that carries on while a guest loads fresh would diverge.
 **UI writes to remove or turn into commands**
 A hover or drag preview no longer moves sheep and zebras aside in a shared city (it did so in one
 copy only); the build command does it. Left: animation fields written by drawing, mission briefing
-loading the scenario while drawing, campaign queries that set the emperor rank, and depot order
-button handlers. Showing a message popup marks the message read through a command; the queue of
-waiting popups is each player's own.
+loading the scenario while drawing, and campaign queries that set the emperor rank. Showing a message
+popup marks the message read through a command; the queue of waiting popups is each player's own.
 
 **Commands (roughly 100, against 35 in the fork)**
 Construction about 10, building settings 33, military 15, trade 13, imperial requests 6,
@@ -115,10 +114,14 @@ the command carries the final values.
   carries the wanted value, never a toggle. A pair of small values shares the second argument.
 - Done: the sidebar's next problem area no longer reorders the message list, and the rating a
   player is reading about is no longer written to the city.
-- Left: everything else listed above. Found by input fuzzing and still changing the city directly:
-  map rotation (keys and sidebar). Not reached or not covered by the fuzzer: construction through
-  the interface, pasting copied building settings, cart depot orders, cheat keys, and the campaign
-  and mission windows.
+- Done: map rotation (keys and sidebar). See below.
+- Done: cart depot orders, one command per field, and pasting copied building settings. What was
+  copied stays with the player who copied it: the paste command carries the settings, packed into
+  its arguments, and is refused if they do not suit the building. Pasted depot orders lose a source
+  or destination that no longer takes the goods.
+- Left: everything else listed above. Not reached or not covered by the fuzzer: construction through
+  the interface, cheat keys, and the campaign and mission windows.
+- Done: accepting a victory and going on to govern (see "Campaign").
 
 **View state** The empire map's scroll and selection, the city view's scroll position and bookmarks,
 the population graph shown, the animation frames that drawing advances and the copy of them taken
@@ -135,7 +138,7 @@ When a hash differs, the host stops the city, saves it again once it is looking 
 reload it, as at joining. The rules stay, the guest keeps its view, and commands that arrive
 meanwhile are applied afterwards. After three such repairs in a row, each less than 2000 steps after
 the last, the host ends the connection. After a lost connection the host plays on, and the guest can
-join again.
+join again. As in a solo game, the city then waits while a player has a drag in progress.
 
 Not there yet: players are not told about a repair or a lost connection (only the log); a
 connection that dies without closing is only noticed while an answer is due, so until then the guest
@@ -191,14 +194,33 @@ issues a command instead of placing directly.
 - The tile numbers assume both machines view the city from the same side (shared rotation).
 
 **Map rotation**
-Rotating rewrites map data and game logic reads the orientation, so both machines rotate on the
-same tick. Each keeps its own scroll and zoom. The build preview is lifted first, and a drag in
-progress must survive or cancel cleanly. A guest joining takes the host's orientation.
+Rotating rewrites map data and game logic reads the orientation, so it is a command and both
+machines rotate on the same step. The command names the direction to put at the top: if both players
+turn the same way at once, the map turns once, and so does it on a second key press made before the
+first has been applied. Each player keeps their own scroll and zoom, around the tile in the middle
+of their screen. The network code lifts the build preview around each step, so the other player's
+turn leaves a drag in progress. The rotation keys still do nothing during one's own drag. A guest
+joining takes the host's orientation.
 
 **Campaign**
 Synchronise campaign start and rank, province choice, briefing start, victory accept or continue,
 defeat and restart. Progress lives outside saves (`c3.inf` savings, `campaign_player_data.xml`).
 The guest needs the same campaign files.
+
+- Accepting a victory and going on to govern for two or five years are commands, which only the host
+  may give (`game_command_is_host_only()`; the host drops them if the guest sends one). From the victory
+  until the decision, and once the mission is over, ticks do nothing, because a shared city's clock
+  runs in any window. The other player's dialog closes when the decision is applied. This state is
+  not saved: both machines reach it by the same ticks, and loading a city leaves it.
+- Starting rank, province choice and briefing start need no command: they happen between two
+  cities, on the host, and reach the guest with the new city. Reviewing the briefing no longer
+  processes the scenario's events again.
+- Loading a game or starting a scenario on the host tells the connection first
+  (`coop_city_replaced()`): the shared city stops at once, commands given in it are dropped, and the
+  host sends the new city when it is next looking at the map. This is not counted as a repair, the
+  host's rules stay, and the guest looks where the host does.
+- Not there yet: the guest's mission windows still act on its own campaign, as do restarting a
+  mission and loading a game (`coop_is_guest()` is for keeping them from it).
 
 **Testing** `augustus --headless SAVE DATA_DIR` runs a save twice and compares a hash of every
 saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second process loading FILE can
@@ -209,15 +231,17 @@ hover. `--fuzz N` does: it feeds each window N random hovers, clicks, drags, scr
 commands discarded, and reports the input after which the state differs (`--fuzz-seed`,
 `--fuzz-window NAME`, `--fuzz-trace`). It skips construction. `--fixtures` first gives the loaded
 city what the rarer commands need (trade policy buildings, requests, a distant battle, a
-warehouse) and checks that those and the building and legion orders are applied or refused.
+warehouse, a cart depot) and checks that those, the building, depot and legion orders, pasted
+settings and map rotation are applied or refused.
 
 Adding `--host` or `--join` to `--headless` plays a test game between two processes: both issue
-random commands, start, move, release and give up build drags, and draw the city now and then,
-the guest scrolls around, and the host stops after
+random commands (map turns more often than the rest), start, move, release and give up build drags,
+and draw the city now and then, the guest scrolls around, and the host stops after
 `--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
 joins. The host exits with 1 if the cities ever differ. Given to both, `--desync STEP` makes the
 guest run an extra tick, which must be repaired exactly once, and `--rejoin STEP` makes it leave
-and join again.
+and join again. `--new-city STEP` on the host loads SAVE again at that step, after which both must
+play the given number of steps in the new city.
 
 `--previews` first places drags of many building tools both directly and as build commands, with
 the executing side holding another tool's preview, and compares the saved city and passability grids.

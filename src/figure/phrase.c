@@ -526,11 +526,21 @@ static int phrase_based_on_figure_state(figure *f)
         case FIGURE_BARKEEP:
         case FIGURE_BARKEEP_SUPPLIER:
             return barkeep_phrase(f);
-        case FIGURE_TRADE_CARAVAN_DONKEY:
-            while (f->type == FIGURE_TRADE_CARAVAN_DONKEY && f->leading_figure_id) {
-                f = figure_get(f->leading_figure_id);
+        case FIGURE_TRADE_CARAVAN_DONKEY: {
+            const figure *leader = f;
+            while (leader->type == FIGURE_TRADE_CARAVAN_DONKEY && leader->leading_figure_id) {
+                leader = figure_get(leader->leading_figure_id);
             }
-            return f->type == FIGURE_TRADE_CARAVAN ? trade_caravan_phrase(f) : NO_PHRASE;
+            if (leader->type != FIGURE_TRADE_CARAVAN) {
+                return NO_PHRASE;
+            }
+            // the donkey speaks for its caravan, which must stay as it is too
+            figure caravan = *leader;
+            caravan.phrase_sequence_exact = f->phrase_sequence_exact;
+            int phrase_id = trade_caravan_phrase(&caravan);
+            f->phrase_sequence_exact = caravan.phrase_sequence_exact;
+            return phrase_id;
+        }
         case FIGURE_TRADE_SHIP:
             return trade_ship_phrase(f);
         case FIGURE_BEGGAR:

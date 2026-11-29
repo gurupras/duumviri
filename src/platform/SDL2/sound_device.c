@@ -695,6 +695,9 @@ void sound_device_use_custom_music_player(int bitdepth, int num_channels, int ra
     Mix_QuerySpec(&device_rate, &device_format, &device_channels);
     custom_music.format = format;
 
+    // the old stream is about to be freed, so the audio thread must stop reading it first
+    Mix_HookMusic(0, 0);
+
     int result = create_custom_audio_stream(
         format, num_channels, rate,
         device_format, device_channels, device_rate

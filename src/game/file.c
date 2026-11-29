@@ -66,6 +66,7 @@
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "net/coop.h"
 #include "platform/file_manager.h"
 #include "scenario/criteria.h"
 #include "scenario/custom_messages.h"
@@ -390,6 +391,7 @@ int game_file_start_scenario_from_buffer(uint8_t *data, int length, int is_save_
 {
     buffer buf;
     buffer_init(&buf, data, length);
+    coop_city_replaced();
     int mission = scenario_campaign_mission();
     int rank = scenario_campaign_rank();
     map_bookmarks_clear();
@@ -450,6 +452,7 @@ int game_file_start_scenario_from_buffer(uint8_t *data, int length, int is_save_
 
 int game_file_start_scenario_by_name(const uint8_t *scenario_name)
 {
+    coop_city_replaced();
     if (start_scenario(scenario_name, get_scenario_filename(scenario_name, "map", 0))) {
         return 1;
     }
@@ -464,6 +467,7 @@ int game_file_start_scenario_by_name(const uint8_t *scenario_name)
 
 int game_file_load_saved_game(const char *filename)
 {
+    coop_city_replaced();
     game_campaign_suspend();
     int result = game_file_io_read_saved_game(filename, 0);
     if (result != FILE_LOAD_SUCCESS) {

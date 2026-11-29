@@ -14,13 +14,13 @@
 #include "city/view.h"
 #include "city/warning.h"
 #include "core/config.h"
+#include "core/direction.h"
 #include "core/string.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
 #include "figure/roamer_preview.h"
 #include "game/command.h"
 #include "game/file.h"
-#include "game/orientation.h"
 #include "game/settings.h"
 #include "game/state.h"
 #include "game/time.h"
@@ -772,20 +772,19 @@ static void handle_hotkeys(const hotkeys *h)
     }
     if (h->rotate_map_left) {
         if (!building_construction_in_progress()) {
-            game_orientation_rotate_left();
-            window_invalidate();
+            game_command_issue(GAME_COMMAND_SET_MAP_ORIENTATION,
+                (city_view_orientation() + DIR_2_RIGHT) % DIR_8_NONE, 0);
         }
     }
     if (h->rotate_map_right) {
         if (!building_construction_in_progress()) {
-            game_orientation_rotate_right();
-            window_invalidate();
+            game_command_issue(GAME_COMMAND_SET_MAP_ORIENTATION,
+                (city_view_orientation() + DIR_6_LEFT) % DIR_8_NONE, 0);
         }
     }
     if (h->rotate_map_north) {
         if (!building_construction_in_progress()) {
-            game_orientation_rotate_north();
-            window_invalidate();
+            game_command_issue(GAME_COMMAND_SET_MAP_ORIENTATION, DIR_0_TOP, 0);
         }
     }
     if (h->go_to_bookmark) {
@@ -887,7 +886,7 @@ static void handle_hotkeys(const hotkeys *h)
         int building_id = map_building_at(widget_city_current_grid_offset());
         if (building_id) {
             building *b = building_main(building_get(building_id));
-            building_data_transfer_paste(b, 0);
+            game_command_issue_paste(b->id);
         }
     }
     if (h->show_empire_map) {

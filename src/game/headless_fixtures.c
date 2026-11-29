@@ -2,6 +2,7 @@
 
 #include "building/building.h"
 #include "building/construction_building.h"
+#include "building/data_transfer.h"
 #include "building/image.h"
 #include "building/monument.h"
 #include "building/properties.h"
@@ -11,20 +12,29 @@
 #include "city/military.h"
 #include "city/resource.h"
 #include "city/trade_policy.h"
+#include "city/victory.h"
+#include "city/view.h"
+#include "core/direction.h"
 #include "figure/figure.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
+#include "game/campaign.h"
 #include "game/command.h"
 #include "game/resource.h"
+#include "game/tick.h"
+#include "game/time.h"
 #include "map/building_tiles.h"
 #include "map/grid.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "scenario/data.h"
 #include "scenario/distant_battle.h"
+#include "scenario/property.h"
 #include "scenario/request.h"
+#include "window/city.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #define REQUESTED_MONEY 100
 #define REQUESTED_LOADS 2
@@ -364,6 +374,184 @@ static void set_up_legion_orders(void)
     expect("every legion to its standard", GAME_COMMAND_RETURN_LEGION_TO_STANDARD, 0, 0, 1);
 }
 
+static void expect_paste(const char *what, int building_id, int applies)
+{
+    game_command command = { GAME_COMMAND_PASTE_BUILDING_SETTINGS, { building_id } };
+    building_data_transfer_pack(&command.args[1]);
+    int applied = game_command_execute(&command);
+    if (data.print) {
+        printf("FIXTURE %s: %s\n", what, applied ? "applied" : "refused");
+    }
+    if (applied != applies) {
+        fprintf(stderr, "headless: fixture '%s' should have been %s\n", what, applies ? "applied" : "refused");
+        data.failed = 1;
+    }
+}
+
+static int add_depot(void)
+{
+    int x, y;
+    if (!find_clear_area(building_properties_for_type(BUILDING_DEPOT)->size, 0, IN_THE_WAY, &x, &y)) {
+        return 0;
+    }
+    return place_building(BUILDING_DEPOT, x, y)->id;
+}
+
+// Runs after the storage orders, which leave a warehouse that gets pottery
+static void set_up_depot_orders(void)
+{
+    const building *b = building_first_of_type(BUILDING_WAREHOUSE);
+    int warehouse = b ? b->id : 0;
+    int id = add_depot();
+    require("no depot for orders", id && warehouse);
+    if (!id || !warehouse) {
+        return;
+    }
+    const order *current = &building_get(id)->data.depot.current_order;
+
+    expect("depot order for a warehouse", GAME_COMMAND_SET_DEPOT_RESOURCE, warehouse, RESOURCE_POTTERY, 0);
+    expect("depot moving nothing", GAME_COMMAND_SET_DEPOT_RESOURCE, id, RESOURCE_NONE, 0);
+    expect("depot moving pottery", GAME_COMMAND_SET_DEPOT_RESOURCE, id, RESOURCE_POTTERY, 1);
+    expect("depot as its own source", GAME_COMMAND_SET_DEPOT_SOURCE, id, id, 0);
+    expect("missing source", GAME_COMMAND_SET_DEPOT_SOURCE, id, building_count(), 0);
+    expect("depot source", GAME_COMMAND_SET_DEPOT_SOURCE, id, warehouse, 1);
+    require("source not stored", current->src_storage_id == (unsigned int) warehouse);
+    expect("depot destination", GAME_COMMAND_SET_DEPOT_DESTINATION, id, warehouse, 1);
+    require("both ends at one building", !current->src_storage_id &&
+        current->dst_storage_id == (unsigned int) warehouse);
+    expect("unknown condition", GAME_COMMAND_SET_DEPOT_CONDITION, id,
+        ORDER_CONDITION_DESTINATION_HAS_LESS_THAN + 1, 0);
+    expect("depot condition", GAME_COMMAND_SET_DEPOT_CONDITION, id, ORDER_CONDITION_SOURCE_HAS_MORE_THAN, 1);
+    expect("uneven threshold", GAME_COMMAND_SET_DEPOT_THRESHOLD, id, 5, 0);
+    expect("threshold too high", GAME_COMMAND_SET_DEPOT_THRESHOLD, id, 36, 0);
+    expect("depot threshold", GAME_COMMAND_SET_DEPOT_THRESHOLD, id, 12, 1);
+
+    order copied = *current;
+    require("depot orders not copied", building_data_transfer_copy(building_get(id), 1));
+    expect("clear destination", GAME_COMMAND_SET_DEPOT_DESTINATION, id, 0, 1);
+    expect("change threshold", GAME_COMMAND_SET_DEPOT_THRESHOLD, id, 0, 1);
+    expect_paste("depot orders onto a warehouse", warehouse, 0);
+    expect_paste("paste depot orders", id, 1);
+    require("depot orders not pasted", current->resource_type == copied.resource_type &&
+        current->src_storage_id == copied.src_storage_id && current->dst_storage_id == copied.dst_storage_id &&
+        current->condition.condition_type == copied.condition.condition_type &&
+        current->condition.threshold == copied.condition.threshold);
+}
+
+static void check_pasted_storage_orders(void)
+{
+    building *b = building_first_of_type(BUILDING_WAREHOUSE);
+    if (!b) {
+        return;
+    }
+    int id = b->id;
+    building_storage copied = *building_storage_get(b->storage_id);
+    require("storage orders not copied", building_data_transfer_copy(b, 1));
+    expect("accept nothing before pasting", GAME_COMMAND_SET_STORAGE_ALL_STATES, id, 0, 1);
+    expect("block nobody", GAME_COMMAND_SET_STORAGE_PERMISSION, id,
+        GAME_COMMAND_PAIR(BUILDING_STORAGE_PERMISSION_TRADERS, 0), 1);
+    expect_paste("paste onto no building", 0, 0);
+    expect("paste of nothing", GAME_COMMAND_PASTE_BUILDING_SETTINGS, id, 0, 0);
+    expect_paste("paste storage orders", id, 1);
+    const building_storage *pasted = building_storage_get(building_get(id)->storage_id);
+    int same = pasted->empty_all == copied.empty_all && pasted->permissions == copied.permissions;
+    for (int r = 0; r < RESOURCE_MAX; r++) {
+        same &= pasted->resource_state[r].state == copied.resource_state[r].state &&
+            pasted->resource_state[r].quantity == copied.resource_state[r].quantity;
+    }
+    require("storage orders not pasted", same);
+}
+
+// Pastes each building's settings onto the one before of its kind, which must then copy the same.
+// Depot orders lose what no longer fits, so they are checked apart.
+static void check_pasting_every_kind(void)
+{
+    int previous[BUILDING_TYPE_MAX] = { 0 };
+    int pasted[DATA_TYPE_RAW_RESOURCE_PRODUCER + 1] = { 0 };
+    for (int id = 1; id < building_count(); id++) {
+        building *b = building_get(id);
+        building_data_type kind = building_data_transfer_data_type_from_building_type(b->type);
+        if (kind == DATA_TYPE_NOT_SUPPORTED || kind == DATA_TYPE_DEPOT || b->state != BUILDING_STATE_IN_USE ||
+            !building_data_transfer_copy(b, 1)) {
+            continue;
+        }
+        int target = previous[b->type] ? previous[b->type] : id;
+        previous[b->type] = id;
+        game_command command = { GAME_COMMAND_PASTE_BUILDING_SETTINGS, { target } };
+        building_data_transfer_pack(&command.args[1]);
+        int32_t copied[BUILDING_DATA_TRANSFER_WORDS];
+        if (!game_command_execute(&command) || !building_data_transfer_copy(building_get(target), 1)) {
+            continue; // not a building that takes orders
+        }
+        building_data_transfer_pack(copied);
+        require("settings changed on the way", !memcmp(copied, &command.args[1], sizeof(copied)));
+        pasted[kind]++;
+    }
+    if (data.print) {
+        for (int kind = DATA_TYPE_NOT_SUPPORTED + 1; kind <= DATA_TYPE_RAW_RESOURCE_PRODUCER; kind++) {
+            printf("FIXTURE settings of kind %d pasted: %d\n", kind, pasted[kind]);
+        }
+    }
+}
+
+// The run keeps the map turned around
+static void set_up_rotation(void)
+{
+    int orientation = city_view_orientation();
+    int turned = (orientation + DIR_2_RIGHT) % DIR_8_NONE;
+    expect("turn to where the map is", GAME_COMMAND_SET_MAP_ORIENTATION, orientation, 0, 0);
+    expect("turn to a diagonal", GAME_COMMAND_SET_MAP_ORIENTATION, DIR_1_TOP_RIGHT, 0, 0);
+    expect("turn too far", GAME_COMMAND_SET_MAP_ORIENTATION, DIR_8_NONE, 0, 0);
+    expect("negative turn", GAME_COMMAND_SET_MAP_ORIENTATION, -DIR_2_RIGHT, 0, 0);
+    expect("turn left", GAME_COMMAND_SET_MAP_ORIENTATION, turned, 0, 1);
+    require("map not turned", city_view_orientation() == turned);
+    expect("turn back", GAME_COMMAND_SET_MAP_ORIENTATION, orientation, 0, 1);
+    require("map not turned back", city_view_orientation() == orientation);
+    turned = (orientation + DIR_4_BOTTOM) % DIR_8_NONE;
+    expect("turn around", GAME_COMMAND_SET_MAP_ORIENTATION, turned, 0, 1);
+    require("map not turned around", city_view_orientation() == turned);
+}
+
+static void win_the_city(void)
+{
+    city_victory_force_win();
+    city_victory_check();
+}
+
+static void require_standing_still(const char *what)
+{
+    int tick = game_time_tick();
+    int day = game_time_day();
+    game_tick_run();
+    require(what, city_victory_holds_city() && game_time_tick() == tick && game_time_day() == day);
+}
+
+// The run goes on governing the city after the victory
+static void set_up_victory(void)
+{
+    int may_continue = !game_campaign_is_original() || scenario_campaign_rank() >= 2;
+    expect("accept without a victory", GAME_COMMAND_ACCEPT_VICTORY, 0, 0, 0);
+    expect("go on governing without a victory", GAME_COMMAND_CONTINUE_GOVERNING, 24, 0, 0);
+    win_the_city();
+    require("no victory to decide on", city_victory_awaits_decision());
+    require_standing_still("city ran on before the decision");
+    expect("govern for another time", GAME_COMMAND_CONTINUE_GOVERNING, 12, 0, 0);
+    expect("go on governing", GAME_COMMAND_CONTINUE_GOVERNING, 24, 0, may_continue);
+    if (may_continue) {
+        require("not governing on", city_victory_has_won() && !city_victory_holds_city());
+        expect("go on governing twice", GAME_COMMAND_CONTINUE_GOVERNING, 24, 0, 0);
+        win_the_city();
+    }
+    expect("accept the victory", GAME_COMMAND_ACCEPT_VICTORY, 0, 0, 1);
+    require("victory not accepted", !city_victory_holds_city());
+    expect("accept twice", GAME_COMMAND_ACCEPT_VICTORY, 0, 0, 0);
+    expect("go on governing after accepting", GAME_COMMAND_CONTINUE_GOVERNING, 60, 0, 0);
+    city_victory_check();
+    require_standing_still("city ran on after the mission");
+    city_victory_reset();
+    window_city_show();
+}
+
 int game_headless_fixtures_apply(int print)
 {
     data.print = print;
@@ -378,6 +566,11 @@ int game_headless_fixtures_apply(int print)
     set_up_storage_orders();
     set_up_distribution_orders();
     check_refused_orders();
+    check_pasted_storage_orders();
+    set_up_depot_orders();
+    check_pasting_every_kind();
+    set_up_rotation();
+    set_up_victory();
     fflush(stdout);
     return !data.failed;
 }
