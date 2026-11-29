@@ -6,6 +6,7 @@
 #include "core/random.h"
 #include "core/time.h"
 #include "game/animation.h"
+#include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
 #include "game/settings.h"
@@ -25,6 +26,44 @@ typedef struct {
     uint64_t piece[SAVEGAME_MAX_HASHED_PIECES];
     int line[SAVEGAME_MAX_HASHED_PIECES];
 } state_sample;
+
+// Choices a governor might make. Some are refused by some cities, for example for lack of money.
+static const game_command SCRIPT[] = {
+    { GAME_COMMAND_SET_TAX_RATE, { 9 } },
+    { GAME_COMMAND_SET_WAGES, { 38 } },
+    { GAME_COMMAND_SET_LABOR_PRIORITY, { 1, 1 } },
+    { GAME_COMMAND_SET_SALARY_RANK, { 0 } },
+    { GAME_COMMAND_DONATE_TO_CITY, { 100 } },
+    { GAME_COMMAND_SEND_GIFT, { 0 } },
+    { GAME_COMMAND_HOLD_FESTIVAL, { 2, 1 } },
+    { GAME_COMMAND_SET_LABOR_PRIORITY, { 4, 1 } },
+    { GAME_COMMAND_SET_TAX_RATE, { 6 } },
+    { GAME_COMMAND_SET_LABOR_PRIORITY, { 1, 0 } },
+};
+
+static const game_command INVALID[] = {
+    { -1 },
+    { GAME_COMMAND_MAX },
+    { GAME_COMMAND_SET_TAX_RATE, { -1 } },
+    { GAME_COMMAND_SET_TAX_RATE, { 26 } },
+    { GAME_COMMAND_SET_WAGES, { -1 } },
+    { GAME_COMMAND_SET_WAGES, { 101 } },
+    { GAME_COMMAND_SET_LABOR_PRIORITY, { -1, 1 } },
+    { GAME_COMMAND_SET_LABOR_PRIORITY, { 9, 1 } },
+    { GAME_COMMAND_SET_LABOR_PRIORITY, { 0, -1 } },
+    { GAME_COMMAND_SET_LABOR_PRIORITY, { 0, 10 } },
+    { GAME_COMMAND_SET_SALARY_RANK, { -1 } },
+    { GAME_COMMAND_SET_SALARY_RANK, { 11 } },
+    { GAME_COMMAND_DONATE_TO_CITY, { -1 } },
+    { GAME_COMMAND_SEND_GIFT, { -1 } },
+    { GAME_COMMAND_SEND_GIFT, { 3 } },
+    { GAME_COMMAND_HOLD_FESTIVAL, { -1, 1 } },
+    { GAME_COMMAND_HOLD_FESTIVAL, { 5, 1 } },
+    { GAME_COMMAND_HOLD_FESTIVAL, { 0, 0 } },
+    { GAME_COMMAND_HOLD_FESTIVAL, { 0, 4 } },
+};
+
+#define ARRAY_COUNT(array) ((int) (sizeof(array) / sizeof((array)[0])))
 
 // A clock that advances irregularly, so that simulation code reading it shows up as a difference
 static unsigned int next_clock_step(unsigned int *seed)
@@ -50,8 +89,48 @@ static void run_tick(time_millis *now, unsigned int *clock_seed)
     game_tick_run();
 }
 
+static void take_sample(state_sample *sample)
+{
+    sample->num_pieces = game_file_io_hash_state(sample->piece, sample->line);
+}
+
+static int is_same_state(const state_sample *a, const state_sample *b)
+{
+    return a->num_pieces == b->num_pieces && !memcmp(a->piece, b->piece, sizeof(uint64_t) * a->num_pieces);
+}
+
+static void run_script(int tick, int print)
+{
+    int step = tick / HEADLESS_COMMAND_INTERVAL;
+    if (tick % HEADLESS_COMMAND_INTERVAL == 0 && step < ARRAY_COUNT(SCRIPT)) {
+        int applied = game_command_execute(&SCRIPT[step]);
+        if (print) {
+            printf("COMMAND %d %d %s\n", tick, (int) SCRIPT[step].type, applied ? "applied" : "refused");
+        }
+    }
+}
+
+static int check_invalid_commands(const headless_options *options)
+{
+    if (!load(options, options->save_file)) {
+        return 2;
+    }
+    static state_sample before, after;
+    take_sample(&before);
+    for (int i = 0; i < ARRAY_COUNT(INVALID); i++) {
+        int applied = game_command_execute(&INVALID[i]);
+        take_sample(&after);
+        if (applied || !is_same_state(&before, &after)) {
+            printf("headless: invalid command %d was not refused cleanly\n", i);
+            return 1;
+        }
+    }
+    printf("headless: %d invalid commands refused\n", ARRAY_COUNT(INVALID));
+    return 0;
+}
+
 static int run_once(const headless_options *options, unsigned int clock_seed,
-    state_sample *samples, int num_samples)
+    state_sample *samples, int num_samples, int print_commands)
 {
     if (!load(options, options->save_file)) {
         return 0;
@@ -69,10 +148,13 @@ static int run_once(const headless_options *options, unsigned int clock_seed,
     int sample = 0;
     for (int tick = 0; tick <= options->ticks; tick++) {
         if (tick % options->hash_interval == 0 && sample < num_samples) {
-            samples[sample].num_pieces = game_file_io_hash_state(samples[sample].piece, samples[sample].line);
+            take_sample(&samples[sample]);
             sample++;
         }
         if (tick < options->ticks) {
+            if (options->commands) {
+                run_script(tick, print_commands);
+            }
             run_tick(&now, &clock_seed);
         }
     }
@@ -170,8 +252,7 @@ static uint64_t combined_hash(const state_sample *sample)
 static int compare_samples(const state_sample *a, const state_sample *b, int num_samples, int interval)
 {
     for (int s = 0; s < num_samples; s++) {
-        if (a[s].num_pieces == b[s].num_pieces &&
-            !memcmp(a[s].piece, b[s].piece, sizeof(uint64_t) * a[s].num_pieces)) {
+        if (is_same_state(&a[s], &b[s])) {
             continue;
         }
         printf("DIFF at tick %d, pieces created at file_io.c lines:", s * interval);
@@ -204,13 +285,21 @@ int game_headless_run(const headless_options *options)
         return run_capture(options);
     }
 
+    if (options->commands) {
+        int invalid_result = check_invalid_commands(options);
+        if (invalid_result) {
+            fflush(stdout);
+            return invalid_result;
+        }
+    }
+
     int num_samples = options->ticks / options->hash_interval + 1;
     state_sample *first = calloc(num_samples, sizeof(state_sample));
     state_sample *second = calloc(num_samples, sizeof(state_sample));
     int result = 2;
     if (first && second &&
-        run_once(options, options->clock_seed, first, num_samples) &&
-        run_once(options, options->clock_seed + 1, second, num_samples)) {
+        run_once(options, options->clock_seed, first, num_samples, 1) &&
+        run_once(options, options->clock_seed + 1, second, num_samples, 0)) {
         for (int s = 0; s < num_samples; s++) {
             for (int i = 0; options->print_pieces && i < first[s].num_pieces; i++) {
                 printf("PIECE %d %d %016" PRIx64 "\n", s * options->hash_interval, first[s].line[i], first[s].piece[i]);

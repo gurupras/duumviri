@@ -4,6 +4,7 @@
 #include "city/finance.h"
 #include "core/calc.h"
 #include "core/lang.h"
+#include "game/command.h"
 #include "graphics/arrow_button.h"
 #include "graphics/graphics.h"
 #include "graphics/image.h"
@@ -144,9 +145,7 @@ static int handle_mouse(const mouse *m)
 
 static void button_change_taxes(int is_down, int param2)
 {
-    city_finance_change_tax_percentage(is_down ? -1 : 1);
-    city_finance_estimate_taxes();
-    city_finance_calculate_totals();
+    game_command_issue(GAME_COMMAND_SET_TAX_RATE, city_finance_tax_percentage() + (is_down ? -1 : 1), 0);
     window_invalidate();
 }
 

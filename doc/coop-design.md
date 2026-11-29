@@ -84,6 +84,17 @@ Construction about 10, building settings 33, military 15, trade 13, imperial req
 governance 16, messages 7, plus campaign steps, map rotation, pause, speed and cheats.
 Building rotation, clipboard and other placement inputs travel inside the command.
 
+**Command layer** (`src/game/command.*`, in progress) A command is a type and integer arguments.
+`game_command_execute()` checks every argument and leaves the city unchanged when it refuses.
+Windows call `game_command_issue()`, which applies the command at once; stage 3 queues it instead,
+so a window must not rely on the result. What a player is still choosing stays in the window, and
+the command carries the final values.
+
+- Done: tax rate, wages, labor priority, salary, donation, gift, festival. Gift costs are computed
+  when needed, so drawing no longer stores them. The saved donation amount, gift and festival choice
+  now change only when confirmed; cancelling forgets the choice.
+- Left: everything else listed above, and the UI writes.
+
 **Map rotation**
 Rotating rewrites map data and game logic reads the orientation, so both machines rotate on the
 same tick. Each keeps its own scroll and zoom. The build preview is lifted first, and a drag in
@@ -96,7 +107,8 @@ The guest needs the same campaign files.
 
 **Testing** `augustus --headless SAVE DATA_DIR` runs a save twice and compares a hash of every
 saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second process loading FILE can
-be compared with it.
+be compared with it. `--commands` also issues a fixed list of player commands during each run, after
+checking that commands with out of range arguments change nothing.
 
 **Saving to memory** does not exist (loading from memory does).
 

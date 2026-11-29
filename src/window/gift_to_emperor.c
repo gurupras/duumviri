@@ -1,6 +1,7 @@
 #include "gift_to_emperor.h"
 
 #include "city/emperor.h"
+#include "game/command.h"
 #include "game/resource.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
@@ -27,9 +28,15 @@ static generic_button buttons[] = {
 
 static unsigned int focus_button_id;
 
+static int selected_gift;
+
 static void init(void)
 {
-    city_emperor_init_selected_gift();
+    // start from the last gift sent, or the largest smaller one that can be afforded
+    selected_gift = city_emperor_selected_gift_size();
+    while (selected_gift > GIFT_MODEST && !city_emperor_can_send_gift(selected_gift)) {
+        selected_gift--;
+    }
 }
 
 static void draw_background(void)
@@ -52,7 +59,6 @@ static void draw_background(void)
 static void draw_foreground(void)
 {
     graphics_in_dialog();
-    int current_gift = city_emperor_selected_gift_size();
     inner_panel_draw(112, 208, 28, 5);
 
     if (city_emperor_can_send_gift(GIFT_MODEST)) {
@@ -60,8 +66,8 @@ static void draw_foreground(void)
         lang_text_draw(52, 63, 128, 218, FONT_NORMAL_WHITE);
         font_t font = focus_button_id == 1 ? FONT_NORMAL_RED : FONT_NORMAL_WHITE;
         int width = lang_text_draw(52, 51 + gift->id, 224, 218, font);
-        text_draw_money(gift->cost, 224 + width, 218, font);
-        if (current_gift == GIFT_MODEST) {
+        text_draw_money(city_emperor_gift_cost(GIFT_MODEST), 224 + width, 218, font);
+        if (selected_gift == GIFT_MODEST) {
             button_border_draw(120, 211, 428, 24, 1);
         }
     } else {
@@ -72,8 +78,8 @@ static void draw_foreground(void)
         lang_text_draw(52, 64, 128, 238, FONT_NORMAL_WHITE);
         font_t font = focus_button_id == 2 ? FONT_NORMAL_RED : FONT_NORMAL_WHITE;
         int width = lang_text_draw(52, 55 + gift->id, 224, 238, font);
-        text_draw_money(gift->cost, 224 + width, 238, font);
-        if (current_gift == GIFT_GENEROUS) {
+        text_draw_money(city_emperor_gift_cost(GIFT_GENEROUS), 224 + width, 238, font);
+        if (selected_gift == GIFT_GENEROUS) {
             button_border_draw(120, 231, 428, 24, 1);
         }
     }
@@ -82,14 +88,14 @@ static void draw_foreground(void)
         lang_text_draw(52, 65, 128, 258, FONT_NORMAL_WHITE);
         font_t font = focus_button_id == 3 ? FONT_NORMAL_RED : FONT_NORMAL_WHITE;
         int width = lang_text_draw(52, 59 + gift->id, 224, 258, font);
-        text_draw_money(gift->cost, 224 + width, 258, font);
-        if (current_gift == GIFT_LAVISH) {
+        text_draw_money(city_emperor_gift_cost(GIFT_LAVISH), 224 + width, 258, font);
+        if (selected_gift == GIFT_LAVISH) {
             button_border_draw(120, 251, 428, 24, 1);
         }
     }
     // can give at least one type
     if (city_emperor_can_send_gift(GIFT_MODEST)) {
-        lang_text_draw_centered(52, 66 + city_emperor_selected_gift_size(), 118, 341, 260, FONT_NORMAL_BLACK);
+        lang_text_draw_centered(52, 66 + selected_gift, 118, 341, 260, FONT_NORMAL_BLACK);
         button_border_draw(118, 336, 260, 20, focus_button_id == 4);
     }
     button_border_draw(400, 336, 160, 20, focus_button_id == 5);
@@ -110,7 +116,9 @@ static void handle_input(const mouse *m, const hotkeys *h)
 static void button_set_gift(const generic_button *button)
 {
     int gift_id = button->parameter1;
-    if (city_emperor_set_gift_size(gift_id - 1)) {
+    int size = gift_id - 1;
+    if (city_emperor_gift_cost(size) <= city_emperor_personal_savings()) {
+        selected_gift = size;
         window_invalidate();
     }
 }
@@ -118,7 +126,7 @@ static void button_set_gift(const generic_button *button)
 static void button_send_gift(const generic_button *button)
 {
     if (city_emperor_can_send_gift(GIFT_MODEST)) {
-        city_emperor_send_gift();
+        game_command_issue(GAME_COMMAND_SEND_GIFT, selected_gift, 0);
         window_advisors_show();
     }
 }

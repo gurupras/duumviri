@@ -1,6 +1,8 @@
 #ifndef GAME_HEADLESS_H
 #define GAME_HEADLESS_H
 
+#define HEADLESS_COMMAND_INTERVAL 100
+
 typedef struct {
     const char *save_file;
     int ticks;
@@ -12,6 +14,7 @@ typedef struct {
     int print_pieces; // also print the hash of every piece of the saved game
     const char *capture_file; // optional: draw the city into this file instead of comparing runs
     int capture_interval;
+    int commands; // also play a fixed list of player commands
 } headless_options;
 
 /**
@@ -26,10 +29,14 @@ typedef struct {
  * With a snapshot file, each run first plays snapshot_at ticks, saves to that file and loads
  * it. The hashes can then be compared with those of a new process loading the snapshot.
  *
+ * With commands, each run also issues a fixed list of player commands, one every
+ * HEADLESS_COMMAND_INTERVAL ticks, and prints whether each was applied. Before that, commands
+ * with out of range arguments are checked to be refused without changing the state.
+ *
  * With a capture file, nothing is compared: the save runs once and the city is drawn into the
  * file as raw ARGB8888 frames, one every capture_interval ticks.
  *
- * @return 0 if both runs matched, 1 if they differed, 2 if the run could not be done
+ * @return 0 if the checks passed, 1 if one failed, 2 if the run could not be done
  */
 int game_headless_run(const headless_options *options);
 

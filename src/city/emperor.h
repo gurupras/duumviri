@@ -17,19 +17,17 @@ void city_emperor_init_scenario(int rank);
 
 void city_emperor_update(void);
 
-void city_emperor_init_selected_gift(void);
 
-void city_emperor_calculate_gift_costs(void);
 
-int city_emperor_set_gift_size(int size);
 
 int city_emperor_selected_gift_size(void);
 
+int city_emperor_gift_cost(int size);
 int city_emperor_can_send_gift(int size);
 
 const emperor_gift *city_emperor_get_gift(int size);
 
-void city_emperor_send_gift(void);
+int city_emperor_send_gift(int size);
 
 int city_emperor_months_since_gift(void);
 
@@ -52,10 +50,10 @@ int city_emperor_salary_amount(void);
 
 int city_emperor_personal_savings(void);
 void city_emperor_add_personal_savings(int amount);
+/** @brief savings that are not tied up in a bet */
+int city_emperor_spendable_savings(void);
 
-void city_emperor_init_donation_amount(void);
 void city_emperor_set_donation_amount(int amount);
-void city_emperor_change_donation_amount(int change);
 void city_emperor_donate_savings_to_city(void);
 int city_emperor_donate_amount(void);
 

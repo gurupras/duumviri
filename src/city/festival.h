@@ -22,10 +22,8 @@ int city_festival_grand_wine(void);
 int city_festival_out_of_wine(void);
 
 int city_festival_selected_god(void);
-void city_festival_select_god(int god_id);
 
 int city_festival_selected_size(void);
-int city_festival_select_size(int size);
 
 int city_festival_selected_game_id(void);
 int city_festival_games_active(void);
@@ -35,7 +33,7 @@ int city_festival_games_remaining_duration(void);
 int city_festival_games_planning_time(void);
 int city_festival_games_cooldown(void);
 
-void city_festival_schedule(void);
+void city_festival_schedule(int god, int size);
 
 void city_festival_update(void);
 void city_festival_calculate_costs(void);

@@ -6,6 +6,7 @@
 #include "city/finance.h"
 #include "city/gods.h"
 #include "core/image_group.h"
+#include "game/command.h"
 #include "game/resource.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
@@ -45,6 +46,17 @@ static generic_button buttons_gods_size[] = {
 
 static unsigned int focus_button_id;
 static unsigned int focus_image_button_id;
+static int selected_god;
+static int selected_size;
+
+// A grand festival needs wine, which can run out while the player is choosing
+static int shown_size(void)
+{
+    if (selected_size == FESTIVAL_GRAND && city_festival_out_of_wine()) {
+        return FESTIVAL_LARGE;
+    }
+    return selected_size;
+}
 
 static void draw_buttons(void)
 {
@@ -93,9 +105,9 @@ static void draw_background(void)
     graphics_in_dialog();
 
     outer_panel_draw(48, 48, 34, 20);
-    lang_text_draw_centered(58, 25 + city_festival_selected_god(), 48, 60, 544, FONT_LARGE_BLACK);
+    lang_text_draw_centered(58, 25 + selected_god, 48, 60, 544, FONT_LARGE_BLACK);
     for (int god = 0; god < MAX_GODS; god++) {
-        if (god == city_festival_selected_god()) {
+        if (god == selected_god) {
             button_border_draw(100 * god + 75, 91, 91, 101, 1);
             image_draw(image_group(GROUP_PANEL_WINDOWS) + god + 21, 100 * god + 80, 96, COLOR_MASK_NONE, SCALE_NONE);
         } else {
@@ -105,7 +117,7 @@ static void draw_background(void)
     draw_buttons();
 
     if (!city_finance_out_of_money()) {
-        lang_text_draw_centered(58, 30 + city_festival_selected_size(), 28, 322, 544, FONT_NORMAL_BLACK);
+        lang_text_draw_centered(58, 30 + shown_size(), 28, 322, 544, FONT_NORMAL_BLACK);
     } else {
         lang_text_draw_centered(CUSTOM_TRANSLATION, TR_OUT_OF_MONEY, 28, 322, 544, FONT_NORMAL_BLACK);
     }
@@ -150,7 +162,7 @@ static void handle_input(const mouse *m, const hotkeys *h)
 static void button_god(const generic_button *button)
 {
     int god = button->parameter1;
-    city_festival_select_god(god);
+    selected_god = god;
     window_invalidate();
 }
 
@@ -158,7 +170,8 @@ static void button_size(const generic_button *button)
 {
     int size = button->parameter1;
     if (!city_finance_out_of_money()) {
-        if (city_festival_select_size(size)) {
+        if (size != FESTIVAL_GRAND || !city_festival_out_of_wine()) {
+            selected_size = size;
             window_invalidate();
         }
     }
@@ -179,7 +192,7 @@ static void button_hold_festival(int param1, int param2)
     if (city_finance_out_of_money()) {
         return;
     }
-    city_festival_schedule();
+    game_command_issue(GAME_COMMAND_HOLD_FESTIVAL, selected_god, shown_size());
     window_advisors_show();
 }
 
@@ -215,5 +228,7 @@ void window_hold_festival_show(void)
         handle_input,
         get_tooltip
     };
+    selected_god = city_festival_selected_god();
+    selected_size = city_festival_selected_size();
     window_show(&window);
 }

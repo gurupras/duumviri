@@ -99,8 +99,6 @@ static void draw_request(int index, const scenario_request *request)
 
 static int draw_background(void)
 {
-    city_emperor_calculate_gift_costs();
-
     outer_panel_draw(0, 0, 40, ADVISOR_HEIGHT);
     image_draw(image_group(GROUP_ADVISOR_ICONS) + 2, 10, 10, COLOR_MASK_NONE, SCALE_NONE);
 

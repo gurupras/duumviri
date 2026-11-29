@@ -84,6 +84,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->headless_pieces = 0;
     output_args->headless_capture = 0;
     output_args->headless_capture_interval = 0;
+    output_args->headless_commands = 0;
 
     for (int i = 1; i < argc; i++) {
         // we ignore "-psn" arguments, this is needed to launch the app
@@ -143,6 +144,8 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->headless_snapshot = argv[++i];
         } else if (strcmp(argv[i], "--pieces") == 0) {
             output_args->headless_pieces = 1;
+        } else if (strcmp(argv[i], "--commands") == 0) {
+            output_args->headless_commands = 1;
         } else if (strcmp(argv[i], "--capture") == 0 && i + 2 < argc) {
             output_args->headless_capture_interval = strtol(argv[++i], 0, 10);
             output_args->headless_capture = argv[++i];
@@ -194,7 +197,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         print_log("--software-cursor");
         print_log("          Uses a software cursor instead of the default hardware cursor");
         print_log("--headless SAVE [--ticks N] [--hash-interval N] [--clock-seed N] [--game-seed N]");
-        print_log("          [--snapshot TICK FILE] [--pieces]\n          [--capture INTERVAL FILE]");
+        print_log("          [--snapshot TICK FILE] [--pieces]\n          [--commands] [--capture INTERVAL FILE]");
         print_log("          Runs a saved game (absolute path) twice without a window and compares the results,\n          or with --capture draws it into FILE. Requires DATA_DIR");
         print_log("The last argument, if present, is interpreted as data directory for the Caesar 3 installation");
     }

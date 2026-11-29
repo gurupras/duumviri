@@ -2,6 +2,7 @@
 
 #include "city/emperor.h"
 #include "core/calc.h"
+#include "game/command.h"
 #include "game/resource.h"
 #include "graphics/arrow_button.h"
 #include "graphics/button.h"
@@ -38,6 +39,7 @@ static arrow_button arrow_buttons[] = {
 static struct {
     unsigned int focus_button_id;
     unsigned int focus_arrow_button_id;
+    int amount;
 } data;
 
 static void draw_background(void)
@@ -67,7 +69,7 @@ static void draw_background(void)
     arrow_buttons[0].x_offset = button_start;
     arrow_buttons[1].x_offset = arrow_buttons[0].x_offset + arrow_buttons[0].size;
 
-    text_draw_number(city_emperor_donate_amount(), '@', " ", button_start + 76, 248, FONT_NORMAL_WHITE, 0);
+    text_draw_number(data.amount, '@', " ", button_start + 76, 248, FONT_NORMAL_WHITE, 0);
 
     lang_text_draw_centered(13, 4, 336, 288, 160, FONT_NORMAL_BLACK);
     lang_text_draw_centered(52, 18, 144, 288, 160, FONT_NORMAL_BLACK);
@@ -108,6 +110,11 @@ static void handle_input(const mouse *m, const hotkeys *h)
     }
 }
 
+static void set_amount(int amount)
+{
+    data.amount = calc_bound(amount, 0, city_emperor_spendable_savings());
+}
+
 static void button_increase_amount(const generic_button *button)
 {
     int amount_id = button->parameter1;
@@ -120,16 +127,13 @@ static void button_increase_amount(const generic_button *button)
         case 4: amount = 1000000; break;
         default: return;
     }
-    if (amount_id == 0) {
-        city_emperor_set_donation_amount(amount);
-    }
-    city_emperor_change_donation_amount(amount);
+    set_amount(amount_id == 0 ? 0 : data.amount + amount);
     window_invalidate();
 }
 
 static void button_donate(const generic_button *button)
 {
-    city_emperor_donate_savings_to_city();
+    game_command_issue(GAME_COMMAND_DONATE_TO_CITY, data.amount, 0);
     window_advisors_show();
 }
 
@@ -140,7 +144,7 @@ static void button_cancel(const generic_button *button)
 
 static void arrow_button_amount(int is_down, int param2)
 {
-    city_emperor_change_donation_amount(is_down ? -10 : 10);
+    set_amount(data.amount + (is_down ? -10 : 10));
     window_invalidate();
 }
 
@@ -170,6 +174,10 @@ void window_donate_to_city_show(void)
         handle_input,
         get_tooltip
     };
-    city_emperor_init_donation_amount();
+    int spendable = city_emperor_spendable_savings();
+    data.amount = city_emperor_donate_amount();
+    if (data.amount > spendable) {
+        data.amount = spendable;
+    }
     window_show(&window);
 }

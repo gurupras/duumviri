@@ -3,6 +3,7 @@
 #include "city/finance.h"
 #include "city/labor.h"
 #include "core/calc.h"
+#include "game/command.h"
 #include "graphics/arrow_button.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
@@ -108,9 +109,7 @@ static int handle_mouse(const mouse *m)
 
 static void arrow_button_wages(int is_down, int param2)
 {
-    city_labor_change_wages(is_down ? -1 : 1);
-    city_finance_estimate_wages();
-    city_finance_calculate_totals();
+    game_command_issue(GAME_COMMAND_SET_WAGES, city_labor_wages() + (is_down ? -1 : 1), 0);
     window_invalidate();
 }
 

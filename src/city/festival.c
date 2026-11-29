@@ -60,11 +60,6 @@ int city_festival_selected_god(void)
     return city_data.festival.selected.god;
 }
 
-void city_festival_select_god(int god_id)
-{
-    city_data.festival.selected.god = god_id;
-}
-
 int city_festival_selected_size(void)
 {
     return city_data.festival.selected.size;
@@ -122,17 +117,10 @@ int city_festival_games_cooldown(void)
     return 0; //calc_bound(36 - city_data.games.months_since_last, 0, 36);
 }
 
-int city_festival_select_size(int size)
+void city_festival_schedule(int god, int size)
 {
-    if (size == FESTIVAL_GRAND && city_data.festival.not_enough_wine) {
-        return 0;
-    }
+    city_data.festival.selected.god = god;
     city_data.festival.selected.size = size;
-    return 1;
-}
-
-void city_festival_schedule(void)
-{
     city_data.festival.planned.god = city_data.festival.selected.god;
     city_data.festival.planned.size = city_data.festival.selected.size;
     int cost;

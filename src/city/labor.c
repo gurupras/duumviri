@@ -182,10 +182,9 @@ int city_labor_wages(void)
     return city_data.labor.wages;
 }
 
-void city_labor_change_wages(int amount)
+void city_labor_set_wages(int wages)
 {
-    city_data.labor.wages += amount;
-    city_data.labor.wages = calc_bound(city_data.labor.wages, 0, 100);
+    city_data.labor.wages = calc_bound(wages, 0, 100);
 }
 
 int city_labor_wages_rome(void)

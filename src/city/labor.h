@@ -17,7 +17,7 @@ int city_labor_workers_employed(void);
 int city_labor_workers_unemployed(void);
 
 int city_labor_wages(void);
-void city_labor_change_wages(int amount);
+void city_labor_set_wages(int wages);
 
 int city_labor_wages_rome(void);
 int city_labor_raise_wages_rome(void);

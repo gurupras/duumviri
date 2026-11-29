@@ -516,7 +516,6 @@ static int draw_health_panel(int offset, int box_width, font_t font)
 
 static color_t get_savings_color_mask(void)
 {
-    city_emperor_calculate_gift_costs(); //update gift costs before checking affordability
     if (city_emperor_can_send_gift(GIFT_LAVISH)) {
         return COLOR_FONT_GREEN;
     }

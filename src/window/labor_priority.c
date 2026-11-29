@@ -1,6 +1,7 @@
 #include "labor_priority.h"
 
 #include "city/labor.h"
+#include "game/command.h"
 #include "graphics/generic_button.h"
 #include "graphics/graphics.h"
 #include "graphics/lang_text.h"
@@ -112,7 +113,7 @@ static void handle_input(const mouse *m, const hotkeys *h)
 static void button_set_priority(const generic_button *button)
 {
     int new_priority = button->parameter1;
-    city_labor_set_priority(data.category, new_priority);
+    game_command_issue(GAME_COMMAND_SET_LABOR_PRIORITY, data.category, new_priority);
     window_go_back();
 }
 

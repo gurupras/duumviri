@@ -178,26 +178,6 @@ void city_emperor_update(void)
     process_caesar_invasion();
 }
 
-void city_emperor_init_selected_gift(void)
-{
-    if (city_data.emperor.selected_gift_size == GIFT_LAVISH && !city_emperor_can_send_gift(GIFT_LAVISH)) {
-        city_data.emperor.selected_gift_size = GIFT_GENEROUS;
-    }
-    if (city_data.emperor.selected_gift_size == GIFT_GENEROUS && !city_emperor_can_send_gift(GIFT_GENEROUS)) {
-        city_data.emperor.selected_gift_size = GIFT_MODEST;
-    }
-}
-
-int city_emperor_set_gift_size(int size)
-{
-    if (city_data.emperor.gifts[size].cost <= city_data.emperor.personal_savings) {
-        city_data.emperor.selected_gift_size = size;
-        return 1;
-    } else {
-        return 0;
-    }
-}
-
 int city_emperor_selected_gift_size(void)
 {
     return city_data.emperor.selected_gift_size;
@@ -208,30 +188,33 @@ const emperor_gift *city_emperor_get_gift(int size)
     return &city_data.emperor.gifts[size];
 }
 
+int city_emperor_gift_cost(int size)
+{
+    return city_data.emperor.personal_savings / GIFT_DATA[size].savings_divisor +
+        calc_adjust_with_percentage(GIFT_DATA[size].base, city_data.emperor.caesar_salary);
+}
+
 int city_emperor_can_send_gift(int size)
 {
-    return city_data.emperor.gifts[size].cost <= city_data.emperor.personal_savings - city_data.games.bet_amount;
+    return city_emperor_gift_cost(size) <= city_emperor_spendable_savings();
 }
 
-void city_emperor_calculate_gift_costs(void)
+static void store_gift_costs(void)
 {
-    int savings = city_data.emperor.personal_savings;
-    city_data.emperor.gifts[GIFT_MODEST].cost = savings / GIFT_DATA[GIFT_MODEST].savings_divisor + calc_adjust_with_percentage(GIFT_DATA[GIFT_MODEST].base, city_data.emperor.caesar_salary);
-    city_data.emperor.gifts[GIFT_GENEROUS].cost = savings / GIFT_DATA[GIFT_GENEROUS].savings_divisor + calc_adjust_with_percentage(GIFT_DATA[GIFT_GENEROUS].base, city_data.emperor.caesar_salary);
-    city_data.emperor.gifts[GIFT_LAVISH].cost = savings / GIFT_DATA[GIFT_LAVISH].savings_divisor + calc_adjust_with_percentage(GIFT_DATA[GIFT_LAVISH].base, city_data.emperor.caesar_salary);
-}
-
-void city_emperor_send_gift(void)
-{
-    int size = city_data.emperor.selected_gift_size;
-    if (size < GIFT_MODEST || size > GIFT_LAVISH) {
-        return;
+    for (int size = GIFT_MODEST; size <= GIFT_LAVISH; size++) {
+        city_data.emperor.gifts[size].cost = city_emperor_gift_cost(size);
     }
+}
+
+int city_emperor_send_gift(int size)
+{
+    if (size < GIFT_MODEST || size > GIFT_LAVISH || !city_emperor_can_send_gift(GIFT_MODEST) ||
+        city_emperor_gift_cost(size) > city_data.emperor.personal_savings) {
+        return 0;
+    }
+    store_gift_costs();
+    city_data.emperor.selected_gift_size = size;
     int cost = city_data.emperor.gifts[size].cost;
-
-    if (cost > city_data.emperor.personal_savings) {
-        return;
-    }
 
     if (city_data.emperor.gift_overdose_penalty <= 0) {
         city_data.emperor.gift_overdose_penalty = 1;
@@ -279,6 +262,7 @@ void city_emperor_send_gift(void)
     }
 
     city_data.emperor.personal_savings -= cost;
+    return 1;
 }
 
 int city_emperor_months_since_gift(void)
@@ -378,26 +362,19 @@ void city_emperor_add_personal_savings(int amount)
     }
 }
 
+int city_emperor_spendable_savings(void)
+{
+    return city_data.emperor.personal_savings - city_data.games.bet_amount;
+}
+
 int city_emperor_rank(void)
 {
     return city_data.emperor.player_rank;
 }
 
-void city_emperor_init_donation_amount(void)
-{
-    if (city_data.emperor.donate_amount > city_data.emperor.personal_savings - city_data.games.bet_amount) {
-        city_data.emperor.donate_amount = city_data.emperor.personal_savings - city_data.games.bet_amount;
-    }
-}
-
 void city_emperor_set_donation_amount(int amount)
 {
-    city_data.emperor.donate_amount = calc_bound(amount, 0, city_data.emperor.personal_savings - city_data.games.bet_amount);
-}
-
-void city_emperor_change_donation_amount(int change)
-{
-    city_emperor_set_donation_amount(city_data.emperor.donate_amount + change);
+    city_data.emperor.donate_amount = calc_bound(amount, 0, city_emperor_spendable_savings());
 }
 
 void city_emperor_donate_savings_to_city(void)
@@ -432,5 +409,5 @@ void city_emperor_force_attack(int size)
 
 void city_emperor_decrement_personal_savings(int amount)
 {
-    city_data.emperor.personal_savings -= calc_bound(amount, 0, city_data.emperor.personal_savings - city_data.games.bet_amount);
+    city_data.emperor.personal_savings -= calc_bound(amount, 0, city_emperor_spendable_savings());
 }
