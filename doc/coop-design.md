@@ -151,7 +151,7 @@ When a hash differs, the host stops the city, saves it again once it is looking 
 reload it, as at joining. The rules stay, the guest keeps its view, and commands that arrive
 meanwhile are applied afterwards. After three such repairs in a row, each less than 2000 steps after
 the last, the host ends the connection. After a lost connection the host plays on, and the guest can
-join again.
+join again. As in a solo game, the city then waits while a player has a drag in progress.
 
 Not there yet: players are not told about a repair or a lost connection (only the log); a
 connection that dies without closing is only noticed while an answer is due, so until then the guest
@@ -163,7 +163,7 @@ guest's direct changes to the city are not blocked; campaign files are not share
 interface options the city logic reads (paved roads near granaries, deleting old messages) travel
 with each snapshot. Both machines use them, host included, until the connection ends. Each player's
 own settings are kept, and are what the options window shows, changes and saves; changes take effect
-in single player. The autosave options and starting speed stay local. Changing rules during a shared
+in single player. The autosave options stay local. Changing rules during a shared
 game needs a command and is not done.
 
 **Build previews** (`src/building/construction.*`) A
@@ -172,7 +172,8 @@ backups, property bitfields and routing grids.
 
 - `building_construction_set_shared(1)` also turns undo off, which would otherwise decide which
   building slots are free, and lets time run in any window and during drags and scrolling. Only
-  pause stops it. Speed is still each machine's own setting; the host's decides.
+  pause stops it. Either player can pause or change the speed, with commands. Both travel with each
+  snapshot, as loading a city would reset them, and the checksum covers them.
 - `building_construction_lift_preview()` restores the map from a copy taken when the drag started.
   `building_construction_redraw_preview()` continues the drag on the city as it is then. Ticks,
   commands, state hashes and snapshots must happen in between. The network code switches sharing on
@@ -221,16 +222,19 @@ defeat and restart. Progress lives outside saves (`c3.inf` savings, `campaign_pl
 The guest needs the same campaign files.
 
 - Accepting a victory and going on to govern for two or five years are commands, which only the host
-  may give (`game_command_is_host_only()`; the connection does not check it yet). From the victory
+  may give (`game_command_is_host_only()`; the host drops them if the guest sends one). From the victory
   until the decision, and once the mission is over, ticks do nothing, because a shared city's clock
   runs in any window. The other player's dialog closes when the decision is applied. This state is
   not saved: both machines reach it by the same ticks, and loading a city leaves it.
 - Starting rank, province choice and briefing start need no command: they happen between two
   cities, on the host, and reach the guest with the new city. Reviewing the briefing no longer
   processes the scenario's events again.
-- Not there yet: the connection does not know that the host has left the city, so it only notices a
-  new one by the differing hash; the guest's mission windows still act on its own campaign, as do
-  restarting a mission and loading a game.
+- Loading a game or starting a scenario on the host tells the connection first
+  (`coop_city_replaced()`): the shared city stops at once, commands given in it are dropped, and the
+  host sends the new city when it is next looking at the map. This is not counted as a repair, the
+  host's rules stay, and the guest looks where the host does.
+- Not there yet: the guest's mission windows still act on its own campaign, as do restarting a
+  mission and loading a game (`coop_is_guest()` is for keeping them from it).
 
 **Testing** `augustus --headless SAVE DATA_DIR` runs a save twice and compares a hash of every
 saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second process loading FILE can
@@ -250,7 +254,8 @@ and draw the city now and then, the guest scrolls around, and the host stops aft
 `--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
 joins. The host exits with 1 if the cities ever differ. Given to both, `--desync STEP` makes the
 guest run an extra tick, which must be repaired exactly once, and `--rejoin STEP` makes it leave
-and join again.
+and join again. `--new-city STEP` on the host loads SAVE again at that step, after which both must
+play the given number of steps in the new city.
 
 `--previews` first places drags of many building tools both directly and as build commands, with
 the executing side holding another tool's preview, and compares the saved city and passability grids.

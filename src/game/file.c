@@ -66,6 +66,7 @@
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "net/coop.h"
 #include "platform/file_manager.h"
 #include "scenario/criteria.h"
 #include "scenario/custom_messages.h"
@@ -393,11 +394,14 @@ int game_file_start_scenario_from_buffer(uint8_t *data, int length, int is_save_
 {
     buffer buf;
     buffer_init(&buf, data, length);
+    coop_city_replaced();
     int mission = scenario_campaign_mission();
     int rank = scenario_campaign_rank();
     map_bookmarks_clear();
 
     if (is_save_game) {
+        // converting an old save gives out building ids, which must not depend on what the last city could undo
+        game_undo_disable();
         if (game_file_io_read_save_game_from_buffer(&buf) != FILE_LOAD_SUCCESS) {
             return 0;
         }
@@ -453,6 +457,7 @@ int game_file_start_scenario_from_buffer(uint8_t *data, int length, int is_save_
 
 int game_file_start_scenario_by_name(const uint8_t *scenario_name)
 {
+    coop_city_replaced();
     if (start_scenario(scenario_name, get_scenario_filename(scenario_name, "map", 0))) {
         return 1;
     }
@@ -467,7 +472,10 @@ int game_file_start_scenario_by_name(const uint8_t *scenario_name)
 
 int game_file_load_saved_game(const char *filename)
 {
+    coop_city_replaced();
     game_campaign_suspend();
+    // converting an old save gives out building ids, which must not depend on what the last city could undo
+    game_undo_disable();
     int result = game_file_io_read_saved_game(filename, 0);
     if (result != FILE_LOAD_SUCCESS) {
         game_campaign_restore();

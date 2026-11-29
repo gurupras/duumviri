@@ -67,6 +67,8 @@ typedef enum {
     GAME_COMMAND_SET_DEPOT_THRESHOLD, // depot id, amount in steps of 4
     GAME_COMMAND_ACCEPT_VICTORY, // the mission ends
     GAME_COMMAND_CONTINUE_GOVERNING, // months: 24 or 60
+    GAME_COMMAND_SET_PAUSED, // 0 or 1
+    GAME_COMMAND_SET_SPEED, // one of game_speeds, in percent
     GAME_COMMAND_CHEAT, // game_cheat_type, then its values
     GAME_COMMAND_MAX
 } game_command_type;
@@ -112,6 +114,12 @@ int game_command_is_host_only(game_command_type type);
  * not rely on it having been applied: in a co-op game it will be applied at a later tick.
  */
 void game_command_issue(game_command_type type, int arg0, int arg1);
+
+/** Pauses the city, or lets it run again */
+void game_command_issue_toggle_pause(void);
+
+/** Moves the game speed one step up or down */
+void game_command_issue_speed_step(int faster);
 
 /** Issues the build command for an order, in the same way as game_command_issue() */
 void game_command_issue_build(const building_construction_order *order);

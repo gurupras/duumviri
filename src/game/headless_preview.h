@@ -15,6 +15,10 @@
  * be the same after every tick. Each drag is also played without lifting the preview, to show how
  * often that would have been noticed.
  *
+ * Before that it also checks building where animals rest, and makes drags with the mouse through the
+ * city window, answering the confirmation dialog both ways: a shared city must not change before the
+ * command arrives, and then has to end up like a lone player's.
+ *
  * @return 0 if the checks passed, 1 if one failed, 2 if the run could not be done
  */
 int game_headless_preview_run(const headless_options *options);

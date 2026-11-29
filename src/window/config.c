@@ -8,6 +8,7 @@
 #include "core/log.h"
 #include "core/string.h"
 #include "game/game.h"
+#include "game/command.h"
 #include "game/settings.h"
 #include "game/system.h"
 #include "game/speed.h"
@@ -698,7 +699,7 @@ static int config_change_game_speed(int key)
 {
     config_change_basic(key);
     int target_speed = game_speed_get_speed(data.config_values[key].new_value);
-    setting_set_game_speed(target_speed);
+    game_command_issue(GAME_COMMAND_SET_SPEED, target_speed, 0);
     return 1;
 }
 
