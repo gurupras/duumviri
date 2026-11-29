@@ -4,7 +4,9 @@
 #include "game/headless.h"
 
 /**
- * Tests that a player's drag previews leave no trace on a shared city.
+ * Tests building in a shared city: that a drag issued as a build command changes the city exactly
+ * like the same drag placed directly, that bad or refused commands leave no trace, and that a
+ * player's drag previews leave no trace either.
  *
  * For many building tools, plays the same ticks twice: once with nobody previewing anything, and
  * once while a player hovers over the map and holds a drag, lifting the preview before every tick
