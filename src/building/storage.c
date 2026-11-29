@@ -299,33 +299,18 @@ resource_type building_storage_get_highest_quantity_resource(building *b)
     return highest_resource;
 }
 
-void building_storage_cycle_resource_state(int storage_id, resource_type resource_id, int reverse_order)
+building_storage_state building_storage_next_state(building_storage_state state, int reverse_order)
 {
-    resource_storage_entry *entry = &array_item(storages, storage_id)->storage.resource_state[resource_id];
-    int num_states = BUILDING_STORAGE_STATE_MAX;
-    int ordered[BUILDING_STORAGE_STATE_MAX] = { BUILDING_STORAGE_STATE_NOT_ACCEPTING, BUILDING_STORAGE_STATE_ACCEPTING,
-        BUILDING_STORAGE_STATE_GETTING, BUILDING_STORAGE_STATE_MAINTAINING };
-    int idx = 0;    // find current state's index in ordered[]
-    for (int i = 0; i < num_states; i++) {
-        if (ordered[i] == entry->state) {
-            idx = i;
-            break;
-        }
+    int step = reverse_order ? BUILDING_STORAGE_STATE_MAX - 1 : 1;
+    if ((unsigned int) state >= BUILDING_STORAGE_STATE_MAX) {
+        state = BUILDING_STORAGE_STATE_NOT_ACCEPTING;
     }
-    // step forward/backward with wrap
-    if (reverse_order) {
-        idx = (idx - 1 + num_states) % num_states;
-    } else {
-        idx = (idx + 1) % num_states;
-    }
-    entry->state = ordered[idx];
+    return (state + step) % BUILDING_STORAGE_STATE_MAX;
 }
 
-
-void building_storage_toggle_permission(building_storage_permission_states p, building *b)
+void building_storage_set_resource_state(int storage_id, resource_type resource_id, building_storage_state state)
 {
-    int permission_bit = 1 << p;
-    array_item(storages, b->storage_id)->storage.permissions ^= permission_bit;
+    array_item(storages, storage_id)->storage.resource_state[resource_id].state = state;
 }
 
 int building_storage_get_permission(building_storage_permission_states p, building *b)
@@ -347,22 +332,15 @@ void building_storage_set_permission(building_storage_permission_states p, build
     }
 }
 
-void building_storage_cycle_partial_resource_state(int storage_id, resource_type resource_id, int reverse_order)
+building_storage_quantity building_storage_next_quantity(building_storage_quantity quantity, int reverse_order)
 {
-    resource_storage_entry *entry = &array_item(storages, storage_id)->storage.resource_state[resource_id];
-
-    if (entry->state == BUILDING_STORAGE_STATE_NOT_ACCEPTING) {
-        return; // not accepting is always MAX
-    }
-
     int step = config_get(CONFIG_GP_STORAGE_INCREMENT_4) ? 4 : 8;
 
-    int current = entry->quantity;
+    int current = quantity;
 
     // If current quantity is out of bounds, reset it.
     if (current > BUILDING_STORAGE_QUANTITY_MAX || current < step) {
-        entry->quantity = BUILDING_STORAGE_QUANTITY_MAX;
-        return;
+        return BUILDING_STORAGE_QUANTITY_MAX;
     }
 
     if (reverse_order) {
@@ -377,7 +355,13 @@ void building_storage_cycle_partial_resource_state(int storage_id, resource_type
         }
     }
 
-    entry->quantity = (building_storage_quantity) current;
+    return (building_storage_quantity) current;
+}
+
+void building_storage_set_resource_quantity(int storage_id, resource_type resource_id,
+    building_storage_quantity quantity)
+{
+    array_item(storages, storage_id)->storage.resource_state[resource_id].quantity = quantity;
 }
 
 int building_storage_accepts_storage(building *b, resource_type resource, int *understaffed)

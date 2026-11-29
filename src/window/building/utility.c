@@ -8,6 +8,7 @@
 #include "city/finance.h"
 #include "core/dir.h"
 #include "core/image.h"
+#include "game/command.h"
 #include "graphics/button.h"
 #include "widget/complex_button.h"
 #include "graphics/generic_button.h"
@@ -542,21 +543,16 @@ static void button_toggle_figure_state(const generic_button *button)
     int index = button->parameter1;
     building *b = building_get(data.building_id);
     if (building_type_is_roadblock(b->type)) {
-        building_roadblock_set_permission(index, b);
+        game_command_issue(GAME_COMMAND_SET_ROADBLOCK_PERMISSION, data.building_id,
+            GAME_COMMAND_PAIR(index, !building_roadblock_get_permission(index, b)));
     }
     window_invalidate();
 }
 
 static void button_roadblock_orders(const generic_button *button)
 {
-    building *b = building_get(data.building_id);
-    if (affect_all_button_state() == REJECT_ALL) {
-        building_roadblock_accept_none(b);
-    } else {
-        building_roadblock_accept_all(b);
-    }
+    game_command_issue(GAME_COMMAND_SET_ROADBLOCK_ALL, data.building_id, affect_all_button_state() == ACCEPT_ALL);
     window_invalidate();
-
 }
 
 static void button_go_to_orders(const generic_button *button)

@@ -613,6 +613,29 @@ static int has_problem_area(const city_message *msg, lang_message_type lang_msg_
     return 0;
 }
 
+static int is_problem_message(const city_message *msg)
+{
+    if (!msg->message_type || msg->year < game_time_year() - 1) {
+        return 0;
+    }
+    return has_problem_area(msg, lang_get_message(city_message_get_text_id(msg->message_type))->message_type);
+}
+
+// The newest problem message older than the given one, or the newest of all if that is 0.
+// The messages are not reordered, because looking for a problem must not change the city.
+static const city_message *next_problem_message(const city_message *previous)
+{
+    const city_message *next = 0;
+    for (int i = 0; i < MAX_MESSAGES; i++) {
+        const city_message *msg = &data.messages[i];
+        if (is_problem_message(msg) && (!previous || msg->sequence < previous->sequence) &&
+            (!next || msg->sequence > next->sequence)) {
+            next = msg;
+        }
+    }
+    return next;
+}
+
 int city_message_next_problem_area_grid_offset(void)
 {
     time_millis now = time_get_millis();
@@ -621,16 +644,10 @@ int city_message_next_problem_area_grid_offset(void)
     }
     data.problem_last_click_time = now;
 
-    city_message_sort_and_compact();
     data.problem_count = 0;
-    for (int i = 0; i < 999; i++) {
-        city_message *msg = &data.messages[i];
-        if (msg->message_type && msg->year >= game_time_year() - 1) {
-            const lang_message *lang_msg = lang_get_message(city_message_get_text_id(msg->message_type));
-            lang_message_type lang_msg_type = lang_msg->message_type;
-            if (has_problem_area(msg, lang_msg_type)) {
-                data.problem_count++;
-            }
+    for (int i = 0; i < MAX_MESSAGES; i++) {
+        if (is_problem_message(&data.messages[i])) {
+            data.problem_count++;
         }
     }
     if (data.problem_count <= 0) {
@@ -640,30 +657,19 @@ int city_message_next_problem_area_grid_offset(void)
     if (data.problem_index >= data.problem_count) {
         data.problem_index = 0;
     }
-    int index = 0;
-    int current_year = game_time_year();
-    for (int i = 0; i < 999; i++) {
-        city_message *msg = &data.messages[i];
-        if (msg->message_type && msg->year >= current_year - 1) {
-            int text_id = city_message_get_text_id(msg->message_type);
-            lang_message_type lang_msg_type = lang_get_message(text_id)->message_type;
-            if (has_problem_area(msg, lang_msg_type)) {
-                index++;
-                if (data.problem_index < index) {
-                    data.problem_index++;
-                    int grid_offset = msg->param2;
-                    if (lang_msg_type == MESSAGE_TYPE_INVASION) {
-                        int formation_grid_offset = formation_grid_offset_for_invasion(msg->param1);
-                        if (formation_grid_offset) {
-                            grid_offset = formation_grid_offset;
-                        }
-                    }
-                    return grid_offset;
-                }
-            }
+    const city_message *msg = next_problem_message(0);
+    for (int i = 0; i < data.problem_index; i++) {
+        msg = next_problem_message(msg);
+    }
+    data.problem_index++;
+    int grid_offset = msg->param2;
+    if (lang_get_message(city_message_get_text_id(msg->message_type))->message_type == MESSAGE_TYPE_INVASION) {
+        int formation_grid_offset = formation_grid_offset_for_invasion(msg->param1);
+        if (formation_grid_offset) {
+            grid_offset = formation_grid_offset;
         }
     }
-    return 0;
+    return grid_offset;
 }
 
 void city_message_save_state(buffer *messages, buffer *extra, buffer *counts, buffer *delays, buffer *population)

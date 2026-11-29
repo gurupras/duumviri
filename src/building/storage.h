@@ -182,19 +182,29 @@ resource_type building_storage_get_highest_quantity_resource(building *b);
 int building_storage_summary_tooltip(building *b, char *tooltip_text, int max_length, storage_summary_style style);
 
 /**
- * Cycles the resource state for the storage
- * @param storage_id Storage id
- * @param resource_id Resource id
- * @param reverse_order If 1, cycles in reverse order
+ * The state after the given one when the player steps through them
+ * @param state Current state
+ * @param reverse_order If 1, steps backwards
  */
-void building_storage_cycle_resource_state(int storage_id, resource_type resource_id, int reverse_order);
+building_storage_state building_storage_next_state(building_storage_state state, int reverse_order);
 
 /**
- * Cycles the quantity for the storage (used to be partial_state)
- * @param storage_id Storage id
- * @param resource_id Resource id
+ * Sets the storage state of a resource
  */
-void building_storage_cycle_partial_resource_state(int storage_id, resource_type resource_id, int reverse_order);
+void building_storage_set_resource_state(int storage_id, resource_type resource_id, building_storage_state state);
+
+/**
+ * The quantity after the given one when the player steps through them (used to be partial_state)
+ * @param quantity Current quantity
+ * @param reverse_order If 1, steps backwards
+ */
+building_storage_quantity building_storage_next_quantity(building_storage_quantity quantity, int reverse_order);
+
+/**
+ * Sets the storage quantity of a resource
+ */
+void building_storage_set_resource_quantity(int storage_id, resource_type resource_id,
+    building_storage_quantity quantity);
 
 /**
  * Sets all goods to 'not accepting'
@@ -283,7 +293,6 @@ int building_storage_get_storage_state_quantity(building *b, resource_type resou
  */
 int building_storage_get_amount(building *b, resource_type resource);
 
-void building_storage_toggle_permission(building_storage_permission_states p, building *b);
 int building_storage_get_permission(building_storage_permission_states p, building *b);
 void building_storage_set_permission(building_storage_permission_states p, building *b, int enable);
 building_storage_permission_states building_storage_get_permission_from_building_type(building_type type);

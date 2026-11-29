@@ -26,6 +26,11 @@ typedef struct {
     int headless_previews;
     const char *coop_host;
     const char *coop_join;
+    int headless_fixtures;
+    int headless_fuzz_events;
+    int headless_fuzz_seed;
+    const char *headless_fuzz_window;
+    int headless_fuzz_trace;
 } augustus_args;
 
 int platform_parse_arguments(int argc, char **argv, augustus_args *output_args);

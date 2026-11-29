@@ -1260,7 +1260,8 @@ static void button_mothball(int param1, int param2)
     building *b = building_get(context.building_id);
     int workers_needed = model_get_building(b->type)->laborers;
     if (workers_needed) {
-        building_mothball_toggle(b);
+        game_command_issue(GAME_COMMAND_SET_BUILDING_MOTHBALLED, context.building_id,
+            b->state != BUILDING_STATE_MOTHBALLED);
         window_invalidate();
     }
 }
@@ -1268,7 +1269,8 @@ static void button_mothball(int param1, int param2)
 static void button_monument_construction(const generic_button *button)
 {
     building *b = building_get(context.building_id);
-    building_monument_toggle_construction_halted(b);
+    game_command_issue(GAME_COMMAND_SET_BUILDING_MOTHBALLED, context.building_id,
+        b->state != BUILDING_STATE_MOTHBALLED);
     window_invalidate();
 }
 

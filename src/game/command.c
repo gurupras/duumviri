@@ -1,10 +1,15 @@
 #include "command.h"
 
+#include "building/barracks.h"
 #include "building/building.h"
 #include "building/count.h"
+#include "building/distribution.h"
+#include "building/dock.h"
 #include "building/house_population.h"
 #include "building/menu.h"
 #include "building/monument.h"
+#include "building/properties.h"
+#include "building/roadblock.h"
 #include "building/storage.h"
 #include "city/constants.h"
 #include "city/culture.h"
@@ -334,6 +339,308 @@ static int delete_messages(int set)
     return 1;
 }
 
+// Returns the building if it exists and takes orders, which includes one just placed or mothballed
+static building *ordered_building(int building_id)
+{
+    if (building_id <= 0 || building_id >= building_count()) {
+        return 0;
+    }
+    building *b = building_get(building_id);
+    if (b->state != BUILDING_STATE_IN_USE && b->state != BUILDING_STATE_CREATED &&
+        b->state != BUILDING_STATE_MOTHBALLED) {
+        return 0;
+    }
+    return b;
+}
+
+static int set_building_mothballed(int building_id, int mothballed)
+{
+    building *b = ordered_building(building_id);
+    if (!b || !is_between(mothballed, 0, 1) || b->state == BUILDING_STATE_CREATED) {
+        return 0;
+    }
+    if (building_monument_is_unfinished_monument(b)) {
+        // halting construction keeps the workers
+        if ((b->state == BUILDING_STATE_MOTHBALLED) != mothballed) {
+            building_monument_toggle_construction_halted(b);
+        }
+    } else if (model_get_building(b->type)->laborers) {
+        building_mothball_set(b, mothballed);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static building *storage_building(int building_id)
+{
+    building *b = ordered_building(building_id);
+    if (!b || (b->type != BUILDING_WAREHOUSE && b->type != BUILDING_GRANARY) || !b->storage_id) {
+        return 0;
+    }
+    return b;
+}
+
+static int set_storage_state(int building_id, int resource, int state)
+{
+    building *b = storage_building(building_id);
+    if (!b || !is_storable_resource(resource) || !is_between(state, 0, BUILDING_STORAGE_STATE_MAX - 1)) {
+        return 0;
+    }
+    building_storage_set_resource_state(b->storage_id, resource, state);
+    return 1;
+}
+
+static int set_storage_all_states(int building_id, int accept)
+{
+    building *b = storage_building(building_id);
+    if (!b || !is_between(accept, 0, 1)) {
+        return 0;
+    }
+    if (accept) {
+        building_storage_accept_all(b->storage_id);
+    } else {
+        building_storage_accept_none(b->storage_id);
+    }
+    return 1;
+}
+
+static int set_storage_quantity(int building_id, int resource, int quantity)
+{
+    building *b = storage_building(building_id);
+    if (!b || !is_storable_resource(resource) || quantity % BUILDING_STORAGE_QUANTITY_4 ||
+        !is_between(quantity, BUILDING_STORAGE_QUANTITY_4, BUILDING_STORAGE_QUANTITY_MAX)) {
+        return 0;
+    }
+    building_storage_set_resource_quantity(b->storage_id, resource, quantity);
+    return 1;
+}
+
+static int set_storage_permission(int building_id, int permission, int blocked)
+{
+    building *b = storage_building(building_id);
+    if (!b || !is_between(permission, BUILDING_STORAGE_PERMISSION_MARKET, BUILDING_STORAGE_PERMISSION_CAESAR) ||
+        !is_between(blocked, 0, 1)) {
+        return 0;
+    }
+    building_storage_set_permission(permission, b, blocked);
+    return 1;
+}
+
+static int set_storage_empty_all(int building_id, int empty_all)
+{
+    building *b = storage_building(building_id);
+    if (!b || !is_between(empty_all, 0, 1)) {
+        return 0;
+    }
+    if (building_storage_get_empty_all(building_id) != empty_all) {
+        building_storage_toggle_empty_all(b->storage_id);
+    }
+    return 1;
+}
+
+static building *distributing_building(int building_id)
+{
+    building *b = ordered_building(building_id);
+    if (!b || (!building_type_is_distributor(b->type) && !building_has_supplier_inventory(b->type))) {
+        return 0;
+    }
+    return b;
+}
+
+static int set_distribution_good(int building_id, int resource, int accepted)
+{
+    building *b = distributing_building(building_id);
+    if (!b || !is_between(resource, RESOURCE_MIN, RESOURCE_MAX - 1) || !is_between(accepted, 0, 1)) {
+        return 0;
+    }
+    if ((b->accepted_goods[resource] != 0) != accepted) {
+        building_distribution_toggle_good_accepted(b, resource);
+    }
+    return 1;
+}
+
+static int set_distribution_all(int building_id, int accepted)
+{
+    building *b = distributing_building(building_id);
+    if (!b || !is_between(accepted, 0, 1)) {
+        return 0;
+    }
+    if (accepted) {
+        building_distribution_accept_all_goods(b);
+    } else {
+        building_distribution_unaccept_all_goods(b);
+    }
+    return 1;
+}
+
+static int set_building_stockpiling(int building_id, int stockpiling)
+{
+    building *b = ordered_building(building_id);
+    if (!b || !building_is_primary_product_producer(b->type) || !is_between(stockpiling, 0, 1)) {
+        return 0;
+    }
+    if (b->data.industry.is_stockpiling != stockpiling) {
+        building_stockpiling_toggle(b);
+    }
+    return 1;
+}
+
+static building *roadblock(int building_id)
+{
+    building *b = ordered_building(building_id);
+    return b && building_type_is_roadblock(b->type) ? b : 0;
+}
+
+static int set_roadblock_permission(int building_id, int permission, int allowed)
+{
+    building *b = roadblock(building_id);
+    if (!b || !is_between(permission, PERMISSION_MAINTENANCE, PERMISSION_WATCHMAN) || !is_between(allowed, 0, 1)) {
+        return 0;
+    }
+    if ((building_roadblock_get_permission(permission, b) != 0) != allowed) {
+        building_roadblock_set_permission(permission, b);
+    }
+    return 1;
+}
+
+static int set_roadblock_all(int building_id, int allowed)
+{
+    building *b = roadblock(building_id);
+    if (!b || !is_between(allowed, 0, 1)) {
+        return 0;
+    }
+    if (allowed) {
+        building_roadblock_accept_all(b);
+    } else {
+        building_roadblock_accept_none(b);
+    }
+    return 1;
+}
+
+static int set_dock_route(int dock_id, int route_id, int allowed)
+{
+    building *b = ordered_building(dock_id);
+    // one bit per route
+    if (!b || b->type != BUILDING_DOCK || !is_between(route_id, 0, 31) || !is_between(allowed, 0, 1)) {
+        return 0;
+    }
+    building_dock_set_can_trade_with_route(route_id, dock_id, allowed);
+    return 1;
+}
+
+static building *barracks(int building_id)
+{
+    building *b = ordered_building(building_id);
+    return b && (b->type == BUILDING_BARRACKS || b->type == BUILDING_GRAND_TEMPLE_MARS) ? b : 0;
+}
+
+static int set_barracks_priority(int building_id, int priority)
+{
+    building *b = barracks(building_id);
+    if (!b || !is_between(priority, PRIORITY_FORT, PRIORITY_WATCHTOWER)) {
+        return 0;
+    }
+    building_barracks_set_priority(b, priority);
+    return 1;
+}
+
+static int set_barracks_delivery(int building_id, int accepted)
+{
+    building *b = barracks(building_id);
+    if (!b || !is_between(accepted, 0, 1)) {
+        return 0;
+    }
+    if ((b->accepted_goods[RESOURCE_WEAPONS] != 0) != accepted) {
+        building_barracks_toggle_delivery(b);
+    }
+    return 1;
+}
+
+// A legion that takes orders: one in the city that has not left for a distant battle
+static formation *ordered_legion(int formation_id)
+{
+    if (formation_id <= 0 || formation_id >= formation_count()) {
+        return 0;
+    }
+    formation *m = formation_get(formation_id);
+    return m->in_use && m->is_legion && !m->in_distant_battle ? m : 0;
+}
+
+static int move_legion(int formation_id, int grid_offset)
+{
+    formation *m = ordered_legion(formation_id);
+    if (!m || m->cursed_by_mars || grid_offset <= 0 || !map_grid_is_valid_offset(grid_offset)) {
+        return 0;
+    }
+    map_tile tile = {
+        .x = map_grid_offset_to_x(grid_offset),
+        .y = map_grid_offset_to_y(grid_offset),
+        .grid_offset = grid_offset
+    };
+    formation_legion_move_to(m, &tile);
+    return 1;
+}
+
+static int return_legion_home(int formation_id)
+{
+    if (!formation_id) {
+        formation_legion_return_home_all();
+        return 1;
+    }
+    formation *m = ordered_legion(formation_id);
+    if (!m) {
+        return 0;
+    }
+    formation_legion_return_home(m);
+    return 1;
+}
+
+static int return_legion_to_standard(int formation_id)
+{
+    if (!formation_id) {
+        formation_legion_return_to_position_all();
+        return 1;
+    }
+    formation *m = ordered_legion(formation_id);
+    if (!m || !formation_legion_can_return_to_position(m)) {
+        return 0;
+    }
+    formation_legion_return_to_position(m);
+    return 1;
+}
+
+static int set_legion_layout(int formation_id, int layout)
+{
+    formation *m = ordered_legion(formation_id);
+    if (!m) {
+        return 0;
+    }
+    int is_infantry = m->figure_type == FIGURE_FORT_LEGIONARY || m->figure_type == FIGURE_FORT_INFANTRY;
+    switch (layout) {
+        case FORMATION_TORTOISE:
+        case FORMATION_COLUMN:
+            if (!is_infantry) {
+                return 0;
+            }
+            break;
+        case FORMATION_SINGLE_LINE_1:
+        case FORMATION_SINGLE_LINE_2:
+            if (is_infantry) {
+                return 0;
+            }
+            break;
+        case FORMATION_DOUBLE_LINE_1:
+        case FORMATION_DOUBLE_LINE_2:
+        case FORMATION_MOP_UP:
+            break;
+        default:
+            return 0;
+    }
+    formation_legion_change_layout(m, layout);
+    return 1;
+}
+
 static int is_build_tile(int grid_offset, building_type type)
 {
     if (!map_grid_is_valid_offset(grid_offset)) {
@@ -386,6 +693,9 @@ int game_command_execute(const game_command *command)
 {
     int arg0 = command->args[0];
     int arg1 = command->args[1];
+    // for commands that take a pair as their second argument; a negative one is refused
+    int first = arg1 < 0 ? -1 : arg1 / 256;
+    int second = arg1 < 0 ? -1 : arg1 % 256;
     switch (command->type) {
         case GAME_COMMAND_SET_TAX_RATE:
             return set_tax_rate(arg0);
@@ -437,6 +747,42 @@ int game_command_execute(const game_command *command)
             return delete_message(arg0);
         case GAME_COMMAND_DELETE_MESSAGES:
             return delete_messages(arg0);
+        case GAME_COMMAND_SET_BUILDING_MOTHBALLED:
+            return set_building_mothballed(arg0, arg1);
+        case GAME_COMMAND_SET_STORAGE_STATE:
+            return set_storage_state(arg0, first, second);
+        case GAME_COMMAND_SET_STORAGE_ALL_STATES:
+            return set_storage_all_states(arg0, arg1);
+        case GAME_COMMAND_SET_STORAGE_QUANTITY:
+            return set_storage_quantity(arg0, first, second);
+        case GAME_COMMAND_SET_STORAGE_PERMISSION:
+            return set_storage_permission(arg0, first, second);
+        case GAME_COMMAND_SET_STORAGE_EMPTY_ALL:
+            return set_storage_empty_all(arg0, arg1);
+        case GAME_COMMAND_SET_DISTRIBUTION_GOOD:
+            return set_distribution_good(arg0, first, second);
+        case GAME_COMMAND_SET_DISTRIBUTION_ALL:
+            return set_distribution_all(arg0, arg1);
+        case GAME_COMMAND_SET_BUILDING_STOCKPILING:
+            return set_building_stockpiling(arg0, arg1);
+        case GAME_COMMAND_SET_ROADBLOCK_PERMISSION:
+            return set_roadblock_permission(arg0, first, second);
+        case GAME_COMMAND_SET_ROADBLOCK_ALL:
+            return set_roadblock_all(arg0, arg1);
+        case GAME_COMMAND_SET_DOCK_ROUTE:
+            return set_dock_route(arg0, first, second);
+        case GAME_COMMAND_SET_BARRACKS_PRIORITY:
+            return set_barracks_priority(arg0, arg1);
+        case GAME_COMMAND_SET_BARRACKS_DELIVERY:
+            return set_barracks_delivery(arg0, arg1);
+        case GAME_COMMAND_MOVE_LEGION:
+            return move_legion(arg0, arg1);
+        case GAME_COMMAND_RETURN_LEGION_HOME:
+            return return_legion_home(arg0);
+        case GAME_COMMAND_RETURN_LEGION_TO_STANDARD:
+            return return_legion_to_standard(arg0);
+        case GAME_COMMAND_SET_LEGION_LAYOUT:
+            return set_legion_layout(arg0, arg1);
         case GAME_COMMAND_BUILD:
             return build(command->args);
         default:
