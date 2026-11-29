@@ -1,6 +1,7 @@
 #ifndef ASSETS_H
 #define ASSETS_H
 
+#include <stdint.h>
 #include "core/image.h"
 
 #define ASSETS_IMAGE_PATH "Graphics"
@@ -185,6 +186,12 @@ typedef enum {
 } asset_font_id;
 
 void assets_init(int force_reload, color_t **main_images, int *main_image_widths);
+
+/**
+ * A number that is the same on two computers only if their pictures got the same numbers.
+ * The city keeps picture numbers, so games sharing a city must agree on them.
+ */
+uint64_t assets_fingerprint(void);
 
 int assets_load_single_group(const char *file_name, color_t **main_images, int *main_image_widths);
 

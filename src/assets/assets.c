@@ -4,6 +4,7 @@
 #include "assets/image.h"
 #include "assets/xml.h"
 #include "core/dir.h"
+#include "core/image.h"
 #include "core/log.h"
 #include "graphics/renderer.h"
 #include "core/png_read.h"
@@ -17,6 +18,50 @@ static struct {
     int asset_lookup[ASSET_MAX_KEY];
     int font_lookup[ASSET_FONT_MAX_KEY];
 } data;
+
+static uint64_t add_to_fingerprint(uint64_t hash, const void *bytes, size_t size)
+{
+    for (size_t i = 0; i < size; i++) {
+        hash = (hash ^ ((const uint8_t *) bytes)[i]) * UINT64_C(1099511628211);
+    }
+    return hash;
+}
+
+static uint64_t add_number_to_fingerprint(uint64_t hash, int number)
+{
+    // byte by byte, so that every kind of computer gets the same result
+    uint8_t bytes[4] = { number & 0xff, (number >> 8) & 0xff, (number >> 16) & 0xff, (number >> 24) & 0xff };
+    return add_to_fingerprint(hash, bytes, sizeof(bytes));
+}
+
+uint64_t assets_fingerprint(void)
+{
+    uint64_t hash = UINT64_C(14695981039346656037); // FNV-1a
+    for (int i = 0; i < IMAGE_MAX_GROUPS; i++) {
+        hash = add_number_to_fingerprint(hash, image_group(i));
+    }
+    for (int i = 0; i < group_get_total(); i++) {
+        const image_groups *group = group_get_from_id(i);
+        // pictures loaded while playing, in the last group, differ between players without harm
+        if (group->first_image_index < 0 || strcmp(group->name, ASSET_EXTERNAL_FILE_LIST) == 0) {
+            continue;
+        }
+        hash = add_to_fingerprint(hash, group->name, strlen(group->name) + 1);
+        hash = add_number_to_fingerprint(hash, group->first_image_index);
+        hash = add_number_to_fingerprint(hash, group->last_image_index);
+        for (int index = group->first_image_index; index <= group->last_image_index; index++) {
+            const asset_image *img = asset_image_get_from_id(index);
+            if (!img) {
+                continue;
+            }
+            if (img->id) {
+                hash = add_to_fingerprint(hash, img->id, strlen(img->id) + 1);
+            }
+            hash = add_number_to_fingerprint(hash, img->img.animation ? img->img.animation->num_sprites : 0);
+        }
+    }
+    return hash;
+}
 
 void assets_init(int force_reload, color_t **main_images, int *main_image_widths)
 {

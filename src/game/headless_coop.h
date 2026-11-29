@@ -9,6 +9,8 @@ typedef struct {
     int solo_ticks; // host: ticks to play before accepting the guest, from --snapshot TICK
     int hash_interval;
     unsigned int seed; // for the made-up player input
+    int desync_step; // both: the guest changes its own city at this step, which the host must repair once
+    int rejoin_step; // both: the guest leaves at this step and joins again
 } headless_coop_options;
 
 /**

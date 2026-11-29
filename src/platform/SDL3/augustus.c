@@ -775,7 +775,8 @@ static void setup(const augustus_args *args)
         headless_coop_options options = {
             args->headless_save, args->coop_host, args->coop_join,
             args->headless_ticks, args->headless_snapshot_at, args->headless_hash_interval,
-            (unsigned int) args->headless_clock_seed
+            (unsigned int) args->headless_clock_seed,
+            args->coop_desync_step, args->coop_rejoin_step
         };
         // exit without game_exit(), which would overwrite the player's settings
         exit_with_status(game_headless_coop_run(&options));

@@ -1,6 +1,8 @@
 #include "coop.h"
 
+#include "assets/assets.h"
 #include "building/construction.h"
+#include "city/view.h"
 #include "core/buffer.h"
 #include "core/dir.h"
 #include "core/log.h"
@@ -25,10 +27,12 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 2
+#define PROTOCOL_VERSION 4
 // before the saved game: random seed, hash interval, the host's rules
 #define SNAPSHOT_HEADER_SIZE (12 + GAME_RULES_SIZE)
 #define VERSION_LENGTH 64
+// magic, protocol, game version, picture numbering
+#define HELLO_SIZE (8 + VERSION_LENGTH + 8)
 #define HEADER_SIZE 5 // payload size and message type
 #define MAX_PAYLOAD_FROM_GUEST 256
 #define MAX_PAYLOAD_FROM_HOST (32 * 1024 * 1024)
@@ -39,9 +43,12 @@
 #define DEFAULT_HASH_INTERVAL 25
 #define SILENCE_TIMEOUT_MILLIS 30000
 #define WAIT_NOTICE_MILLIS 5000
+// give up when this many differences in a row each follow a new city by fewer than SETTLED_STEPS
+#define MAX_QUICK_REPAIRS 3
+#define SETTLED_STEPS 2000
 
 typedef enum {
-    MESSAGE_HELLO = 1, // guest: magic, protocol, game version
+    MESSAGE_HELLO = 1, // guest: magic, protocol, game version, picture numbering
     MESSAGE_REFUSE, // host: reason
     MESSAGE_SNAPSHOT, // host: random seed, hash interval, rules, saved game
     MESSAGE_READY, // guest: state hash after loading the snapshot
@@ -84,7 +91,11 @@ static struct {
     uint64_t hashes[MAX_STEPS_AHEAD + 1]; // host: own hashes of steps not yet reported
     uint64_t snapshot_hash;
     uint32_t matched;
-    int differ;
+    int differ; // the cities differ and there is no repairing them
+    int repairing; // host: a new city is due because the two differed
+    int quick_repairs;
+    uint32_t repairs;
+    uint8_t rules[GAME_RULES_SIZE]; // host: the rules this guest plays by
 } data = { .listener = PLATFORM_NET_INVALID, .peer = PLATFORM_NET_INVALID, .hash_interval = DEFAULT_HASH_INTERVAL };
 
 static int queue_append(byte_queue *queue, const void *bytes, size_t size)
@@ -138,6 +149,7 @@ static void drop_peer(const char *reason)
     data.peer = PLATFORM_NET_INVALID;
     queue_free(&data.in);
     queue_free(&data.out);
+    game_command_set_handler(0);
     if (data.is_host) {
         // carry on alone: what was waiting to be applied still is
         data.state = STATE_LISTENING;
@@ -151,7 +163,8 @@ static void drop_peer(const char *reason)
         data.state = STATE_OFF;
     }
     data.num_commands = 0;
-    game_command_set_handler(0);
+    data.repairing = 0;
+    data.quick_repairs = 0;
     building_construction_set_shared(0);
     game_rules_restore();
 }
@@ -269,7 +282,6 @@ static int load_snapshot(uint64_t seed)
     data.done = 0;
     data.matched = 0;
     data.differ = 0;
-    data.num_commands = 0;
     data.snapshot_hash = coop_state_hash();
     return 1;
 }
@@ -300,10 +312,15 @@ static void start_snapshot(void)
         buffer_init(&buf, payload, SNAPSHOT_HEADER_SIZE);
         write_hash(&buf, seed);
         buffer_write_u32(&buf, data.hash_interval);
-        game_rules_write(&buf);
-        // the host also keeps to these until the guest goes, even if its options change
-        buffer_set(&buf, 12);
-        game_rules_use(&buf);
+        // a repair keeps the rules; the host also keeps to them until the guest goes, even if its options change
+        if (!data.repairing) {
+            buffer rules;
+            buffer_init(&rules, data.rules, GAME_RULES_SIZE);
+            game_rules_write(&rules);
+            buffer_reset(&rules);
+            game_rules_use(&rules);
+        }
+        buffer_write_raw(&buf, data.rules, GAME_RULES_SIZE);
     }
     if (!read || !load_snapshot(seed)) {
         free(payload);
@@ -320,10 +337,17 @@ static void start_snapshot(void)
     log_info("Co-op: sent the city to the guest, bytes:", 0, (int) size);
 }
 
+static void refuse(const char *reason)
+{
+    send_message(MESSAGE_REFUSE, reason, strlen(reason));
+    flush_output();
+    drop_peer(reason);
+}
+
 static void receive_hello(buffer *buf, size_t size)
 {
     char version[VERSION_LENGTH] = { 0 };
-    if (data.state != STATE_GREETING || size != 8 + VERSION_LENGTH ||
+    if (data.state != STATE_GREETING || size != HELLO_SIZE ||
         buffer_read_u32(buf) != PROTOCOL_MAGIC || buffer_read_u32(buf) != PROTOCOL_VERSION) {
         drop_peer("not a matching co-op game");
         return;
@@ -331,10 +355,11 @@ static void receive_hello(buffer *buf, size_t size)
     buffer_read_raw(buf, version, VERSION_LENGTH);
     version[VERSION_LENGTH - 1] = 0;
     if (strcmp(version, system_version()) != 0) {
-        const char *reason = "the host runs a different version of the game";
-        send_message(MESSAGE_REFUSE, reason, strlen(reason));
-        flush_output();
-        drop_peer(reason);
+        refuse("the host runs a different version of the game");
+        return;
+    }
+    if (read_hash(buf) != assets_fingerprint()) {
+        refuse("the two games have different graphics files, check the assets folder");
         return;
     }
     // the snapshot is taken once the host is looking at the city
@@ -362,9 +387,16 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
     buffer_init(&buf, (void *) payload, SNAPSHOT_HEADER_SIZE);
     uint64_t seed = read_hash(&buf);
     uint32_t interval = buffer_read_u32(&buf);
+    // a repair must not move the guest's view to where the host is looking
+    int repair = data.state == STATE_PLAYING;
+    int camera_x, camera_y;
+    city_view_get_camera(&camera_x, &camera_y);
     if (!written || !interval || !game_rules_use(&buf) || !load_snapshot(seed)) {
         drop_peer("unable to load the city");
         return;
+    }
+    if (repair) {
+        city_view_set_camera(camera_x, camera_y);
     }
     data.hash_interval = interval;
     data.state = STATE_PLAYING;
@@ -381,6 +413,26 @@ static void states_differ(void)
     data.differ = 1;
     log_error("Co-op: the two cities differ at step", 0, (int) data.done);
     drop_peer("the cities differ");
+}
+
+// The host's city counts: the guest gets it again, the same way as when joining
+static void repair_guest(void)
+{
+    if (data.done >= SETTLED_STEPS) {
+        data.quick_repairs = 0;
+    }
+    if (data.quick_repairs == MAX_QUICK_REPAIRS) {
+        states_differ();
+        return;
+    }
+    log_error("Co-op: sending the city again, the two differ at step", 0, (int) data.done);
+    data.quick_repairs++;
+    data.repairs++;
+    data.repairing = 1;
+    data.state = STATE_LOADING;
+    data.snapshot_hash = 0;
+    // reports still on their way are about the old city and nothing more is due
+    data.done = data.step;
 }
 
 static void run_step(int run_tick, const game_command *commands, int num_commands)
@@ -441,7 +493,7 @@ static void receive_done(buffer *buf, size_t size)
     data.done = step;
     if (step % data.hash_interval == 0) {
         if (!with_hash || hash != data.hashes[step % (MAX_STEPS_AHEAD + 1)]) {
-            states_differ();
+            repair_guest();
             return;
         }
         data.matched++;
@@ -461,13 +513,16 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
                 return;
             }
             data.state = STATE_PLAYING;
-            log_info("Co-op: the guest has joined", 0, 0);
-        } else if (type == MESSAGE_COMMAND && data.state == STATE_PLAYING && size == COMMAND_SIZE) {
+            data.repairing = 0;
+            log_info("Co-op: the guest has the city", 0, 0);
+        } else if (type == MESSAGE_COMMAND && (data.state == STATE_PLAYING || data.repairing) && size == COMMAND_SIZE) {
             game_command command;
             read_command(&buf, &command);
             queue_command(&command);
         } else if (type == MESSAGE_DONE) {
-            receive_done(&buf, size);
+            if (!data.repairing) {
+                receive_done(&buf, size);
+            }
         } else {
             drop_peer("unexpected message");
         }
@@ -476,10 +531,13 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
             receive_snapshot(payload, size);
         } else if (type == MESSAGE_STEP) {
             receive_step(&buf, size);
-        } else if (type == MESSAGE_WAIT && data.state == STATE_GREETING && !size) {
+        } else if (type == MESSAGE_WAIT && (data.state == STATE_GREETING || data.state == STATE_PLAYING) && !size) {
             // receiving it was enough to show the host is there
         } else if (type == MESSAGE_REFUSE) {
-            drop_peer("the host refused: it runs a different version of the game");
+            char reason[160];
+            snprintf(reason, sizeof(reason), "the host refused: %.*s", size < 120 ? (int) size : 120,
+                (const char *) payload);
+            drop_peer(reason);
         } else {
             drop_peer("unexpected message");
         }
@@ -552,8 +610,11 @@ static void send_step(int run_tick)
     if (data.peer == PLATFORM_NET_INVALID) {
         return;
     }
+    // running the step can issue further commands, which wait for the next one
+    static game_command commands[MAX_QUEUED_COMMANDS];
+    memcpy(commands, data.commands, count * sizeof(game_command));
     data.num_commands = 0;
-    run_step(run_tick, data.commands, count);
+    run_step(run_tick, commands, count);
     if (data.step % data.hash_interval == 0) {
         data.hashes[data.step % (MAX_STEPS_AHEAD + 1)] = coop_state_hash();
     }
@@ -592,11 +653,12 @@ static int run_session(int ticks)
     if (data.state == STATE_OFF) {
         return 0;
     }
-    if (data.is_host) {
-        accept_guest();
-    }
     if (data.peer != PLATFORM_NET_INVALID) {
         handle_input(MAX_STEPS_PER_FRAME);
+    }
+    // after the input, so that a guest that left is gone before it comes back
+    if (data.is_host && data.state != STATE_OFF) {
+        accept_guest();
     }
     if (data.state == STATE_OFF) {
         return 0;
@@ -672,6 +734,8 @@ int coop_host(const char *address)
     data.is_host = 1;
     data.state = STATE_LISTENING;
     data.step = 0;
+    data.differ = 0;
+    data.repairs = 0;
     log_info("Co-op: waiting for a guest on", address, 0);
     return 1;
 }
@@ -695,12 +759,14 @@ int coop_join(const char *address)
     data.step = 0;
     data.differ = 0;
     data.last_received = data.last_sent = time_get_millis();
-    uint8_t payload[8 + VERSION_LENGTH] = { 0 };
+    uint8_t payload[HELLO_SIZE] = { 0 };
     buffer buf;
     buffer_init(&buf, payload, sizeof(payload));
     buffer_write_u32(&buf, PROTOCOL_MAGIC);
     buffer_write_u32(&buf, PROTOCOL_VERSION);
     snprintf((char *) payload + 8, VERSION_LENGTH, "%s", system_version());
+    buffer_set(&buf, 8 + VERSION_LENGTH);
+    write_hash(&buf, assets_fingerprint());
     send_message(MESSAGE_HELLO, payload, sizeof(payload));
     flush_output();
     return data.peer != PLATFORM_NET_INVALID;
@@ -727,7 +793,15 @@ coop_status coop_get_status(void)
     if (data.state == STATE_OFF) {
         return COOP_OFF;
     }
-    return data.state == STATE_PLAYING ? COOP_PLAYING : COOP_WAITING;
+    if (data.state == STATE_PLAYING) {
+        return COOP_PLAYING;
+    }
+    return data.repairing ? COOP_REPAIRING : COOP_WAITING;
+}
+
+unsigned int coop_repair_count(void)
+{
+    return data.repairs;
 }
 
 unsigned int coop_step_count(void)

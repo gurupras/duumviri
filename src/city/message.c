@@ -8,6 +8,7 @@
 #include "core/string.h"
 #include "core/time.h"
 #include "figure/formation.h"
+#include "game/command.h"
 #include "game/resource.h"
 #include "game/settings.h"
 #include "game/time.h"
@@ -155,7 +156,9 @@ static void show_message_popup(int message_id)
 {
     city_message *msg = &data.messages[message_id];
     data.consecutive_message_delay = 5;
-    msg->is_read = 1;
+    // which popups show depends on the screen a player is looking at, so in a shared city the other
+    // player has to be told
+    game_command_issue(GAME_COMMAND_MARK_MESSAGE_READ, msg->sequence, 0);
     if (msg->message_type != MESSAGE_CUSTOM_MESSAGE) {
         int text_id = city_message_get_text_id(msg->message_type);
         if (!has_video(text_id)) {

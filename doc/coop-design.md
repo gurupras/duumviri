@@ -77,8 +77,9 @@ host that carries on while a guest loads fresh would diverge.
 **UI writes to remove or turn into commands**
 A hover or drag preview no longer moves sheep and zebras aside in a shared city (it did so in one
 copy only); the build command does it. Left: animation fields written by drawing, mission briefing
-loading the scenario while drawing, campaign queries that set the emperor rank, depot order button
-handlers, and showing a message popup (it marks the message read and moves the popup queue).
+loading the scenario while drawing, campaign queries that set the emperor rank, and depot order
+button handlers. Showing a message popup marks the message read through a command; the queue of
+waiting popups is each player's own.
 
 **Commands (roughly 100, against 35 in the fork)**
 Construction about 10, building settings 33, military 15, trade 13, imperial requests 6,
@@ -130,10 +131,17 @@ city it saves a snapshot, picks a new random seed, and both load them. The host 
 (commands, then usually one tick) and runs at most 64 steps ahead of the guest. The guest sends
 back a state hash every 25 steps.
 
-Not there yet: after a mismatch or a lost connection the game just ends (the host plays on, the
-guest is on its own); only the game version is compared, not assets or data; building is not a
-command, and a guest's direct changes to the city are not blocked (releasing a drag still builds on
-one machine only); campaign files are not shared.
+When a hash differs, the host stops the city, saves it again once it is looking at the map, and both
+reload it, as at joining. The rules stay, the guest keeps its view, and commands that arrive
+meanwhile are applied afterwards. After three such repairs in a row, each less than 2000 steps after
+the last, the host ends the connection. After a lost connection the host plays on, and the guest can
+join again.
+
+Not there yet: players are not told about a repair or a lost connection (only the log); a
+connection that dies without closing is only noticed while an answer is due, so until then the guest
+cannot rejoin; the game version and the numbering of pictures
+(asset names and frame counts, original graphics groups) are compared, not other data files; a
+guest's direct changes to the city are not blocked; campaign files are not shared.
 
 **Rules** (`src/game/rules.*`) The host's difficulty, gods setting, gameplay options and the two
 interface options the city logic reads (paved roads near granaries, deleting old messages) travel
@@ -207,7 +215,9 @@ Adding `--host` or `--join` to `--headless` plays a test game between two proces
 random commands, start, move and give up build drags, and draw the city now and then, the guest
 scrolls around, and the host stops after
 `--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
-joins. The host exits with 1 if the states ever differ.
+joins. The host exits with 1 if the cities ever differ. Given to both, `--desync STEP` makes the
+guest run an extra tick, which must be repaired exactly once, and `--rejoin STEP` makes it leave
+and join again.
 
 `--previews` first places drags of many building tools both directly and as build commands, with
 the executing side holding another tool's preview, and compares the saved city and passability grids.
@@ -230,6 +240,6 @@ tick.
 | 5 | Partner cursor, independent rotation, undo, headless server | Optional |
 
 Both machines must run the same build with the same `assets` folder: a run without
-the Augustus assets diverges from one with them, so the join handshake has to compare
-them. With identical assets, gcc and clang builds on one Linux machine produced the same
+the Augustus assets diverges from one with them, so the join handshake compares
+how pictures are numbered and refuses a mismatch. With identical assets, gcc and clang builds on one Linux machine produced the same
 state on the test cities. Mixed operating systems are untested.
