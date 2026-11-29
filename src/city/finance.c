@@ -403,6 +403,7 @@ static void activate_monthly_tourism(void)
 {
     for (int i = 0; i < (int) ARRAY_SIZE(tourism_modifiers); i++) {
         building_type type = tourism_modifiers[i].type;
+        tourism_modifiers[i].count = 0;
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
             if (b->state != BUILDING_STATE_IN_USE || !b->num_workers) {
                 continue;
