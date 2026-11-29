@@ -10,6 +10,8 @@ typedef struct {
     const char *snapshot_file; // optional
     int snapshot_at;
     int print_pieces; // also print the hash of every piece of the saved game
+    const char *capture_file; // optional: draw the city into this file instead of comparing runs
+    int capture_interval;
 } headless_options;
 
 /**
@@ -23,6 +25,9 @@ typedef struct {
  *
  * With a snapshot file, each run first plays snapshot_at ticks, saves to that file and loads
  * it. The hashes can then be compared with those of a new process loading the snapshot.
+ *
+ * With a capture file, nothing is compared: the save runs once and the city is drawn into the
+ * file as raw ARGB8888 frames, one every capture_interval ticks.
  *
  * @return 0 if both runs matched, 1 if they differed, 2 if the run could not be done
  */

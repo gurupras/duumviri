@@ -19,6 +19,8 @@ typedef struct {
     const char *headless_snapshot;
     int headless_snapshot_at;
     int headless_pieces;
+    const char *headless_capture;
+    int headless_capture_interval;
 } augustus_args;
 
 int platform_parse_arguments(int argc, char **argv, augustus_args *output_args);

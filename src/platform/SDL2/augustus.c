@@ -707,7 +707,8 @@ static void setup(const augustus_args *args)
             args->headless_save, args->headless_ticks, args->headless_hash_interval,
             (unsigned int) args->headless_clock_seed,
             (unsigned int) args->headless_game_seed,
-            args->headless_snapshot, args->headless_snapshot_at, args->headless_pieces
+            args->headless_snapshot, args->headless_snapshot_at, args->headless_pieces,
+            args->headless_capture, args->headless_capture_interval
         };
         // exit without game_exit(), which would overwrite the player's settings
         exit_with_status(game_headless_run(&options));
