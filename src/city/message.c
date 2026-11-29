@@ -54,6 +54,7 @@ static struct {
 } data;
 
 static int should_play_sound = 1;
+static int popups_deferred;
 
 void city_message_init_scenario(void)
 {
@@ -194,6 +195,11 @@ void city_message_apply_sound_interval(message_category category)
     }
 }
 
+void city_message_defer_popups(int defer)
+{
+    popups_deferred = defer;
+}
+
 void city_message_post(int use_popup, int message_type, int param1, int param2)
 {
     int id = new_message_id();
@@ -228,7 +234,7 @@ void city_message_post(int use_popup, int message_type, int param1, int param2)
     if (is_invasion_message(msg->message_type) && setting_game_speed() > 70) {
         setting_set_default_game_speed();
     }
-    if ((use_popup && window_is(WINDOW_CITY)) || window_is(WINDOW_BUILDING_INFO)) {
+    if (!popups_deferred && ((use_popup && window_is(WINDOW_CITY)) || window_is(WINDOW_BUILDING_INFO))) {
         show_message_popup(id);
     } else if (use_popup) {
         // add to queue to be processed when player returns to city

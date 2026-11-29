@@ -226,6 +226,11 @@ void city_message_post_with_message_delay(message_category category, int use_pop
 
 void city_message_process_queue(void);
 
+/**
+ * While set, a posted message waits in the queue instead of popping up in the window that is open
+ */
+void city_message_defer_popups(int defer);
+
 void city_message_sort_and_compact(void);
 
 int city_message_get_text_id(city_message_type message_type);

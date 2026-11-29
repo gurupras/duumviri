@@ -304,7 +304,10 @@ static void initialize_saved_game(void)
     figure_route_clean();
     map_road_network_update();
     map_routing_update_land();
+    // a popup marks its message as read, so it must not depend on the window open before the load
+    city_message_defer_popups(1);
     building_maintenance_check_rome_access();
+    city_message_defer_popups(0);
     building_granaries_calculate_stocks();
     city_resource_determine_available(1);
     city_message_init_problem_areas();

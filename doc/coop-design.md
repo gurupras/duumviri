@@ -71,7 +71,9 @@ host that carries on while a guest loads fresh would diverge.
   tavern and arena coverage, `building/granary.c` cache, victory state, cheat flags.
   The list is not proven complete; the reload test has to confirm it. Unattended reload tests
   match after resetting what they exposed. A rare difference after a rejoin came from the first random
-  pool value surviving a load. Not addressed: `building/granary.c` cache, cheat flags.
+  pool value surviving a load. Another came from a warning posted during a load
+  popping up, and so being read, on one machine only; popups now wait until the load is done.
+  Not addressed: `building/granary.c` cache, cheat flags.
 - Scheduled and running games are lost on every load (upstream bug). Stage 3 must send them with
   the snapshot.
 
