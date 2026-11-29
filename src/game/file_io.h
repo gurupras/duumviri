@@ -4,6 +4,8 @@
 #include "core/buffer.h"
 #include "scenario/data.h"
 
+#include <stdint.h>
+
 typedef enum {
     SAVEGAME_FROM_CUSTOM_SCENARIO = 0,
     SAVEGAME_FROM_ORIGINAL_CAMPAIGN = 1,
@@ -54,5 +56,15 @@ int game_file_io_read_saved_game_info_from_buffer(buffer *buf, saved_game_info *
 int game_file_io_write_saved_game(const char *filename);
 
 int game_file_io_delete_saved_game(const char *filename);
+
+#define SAVEGAME_MAX_HASHED_PIECES 160
+
+/**
+ * Hashes the current game state, one hash per saved game piece
+ * @param piece_hashes Array of SAVEGAME_MAX_HASHED_PIECES entries to fill
+ * @param piece_lines Same size, filled with the line in file_io.c that creates each piece
+ * @return The number of entries filled
+ */
+int game_file_io_hash_state(uint64_t *piece_hashes, int *piece_lines);
 
 #endif // GAME_FILE_IO_H

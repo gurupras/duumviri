@@ -11,6 +11,14 @@ typedef struct {
     int use_software_cursor;
     int force_fullscreen;
     int display_id;
+    const char *headless_save;
+    int headless_ticks;
+    int headless_hash_interval;
+    int headless_clock_seed;
+    int headless_game_seed;
+    const char *headless_snapshot;
+    int headless_snapshot_at;
+    int headless_pieces;
 } augustus_args;
 
 int platform_parse_arguments(int argc, char **argv, augustus_args *output_args);

@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "core/time.h"
 #include "game/game.h"
+#include "game/headless.h"
 #include "game/settings.h"
 #include "game/system.h"
 #include "graphics/screen.h"
@@ -609,6 +610,11 @@ static void setup(const augustus_args *args)
     SDL_Log("Augustus version %s, %s build", system_version(), system_architecture());
     SDL_Log("Running on: %s", system_OS());
 
+    if (args->headless_save) {
+        SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+    }
+
     if (!init_sdl(args->enable_joysticks)) {
         SDL_Log("Exiting: SDL init failed");
         exit_with_status(-1);
@@ -620,7 +626,13 @@ static void setup(const augustus_args *args)
     const char *base_dir = args->data_directory;
 #endif
 
-    if (!pre_init(base_dir)) {
+    if (args->headless_save) {
+        // never show dialogs: the data directory must be given on the command line
+        if (!base_dir || !platform_file_manager_set_base_path(base_dir) || !game_pre_init()) {
+            SDL_Log("Exiting: headless mode needs a valid Caesar 3 data directory");
+            exit_with_status(2);
+        }
+    } else if (!pre_init(base_dir)) {
         SDL_Log("Exiting: game pre-init failed");
         exit_with_status(1);
     }
@@ -688,6 +700,17 @@ static void setup(const augustus_args *args)
     if (!result) {
         SDL_Log("Exiting: game init failed");
         exit_with_status(2);
+    }
+
+    if (args->headless_save) {
+        headless_options options = {
+            args->headless_save, args->headless_ticks, args->headless_hash_interval,
+            (unsigned int) args->headless_clock_seed,
+            (unsigned int) args->headless_game_seed,
+            args->headless_snapshot, args->headless_snapshot_at, args->headless_pieces
+        };
+        // exit without game_exit(), which would overwrite the player's settings
+        exit_with_status(game_headless_run(&options));
     }
 
     data.quit = 0;

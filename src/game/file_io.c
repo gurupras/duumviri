@@ -88,6 +88,7 @@ typedef struct {
     buffer buf;
     int compressed;
     int dynamic;
+    int source_line; // saved game pieces only: identifies the piece in hash comparisons
 } file_piece;
 
 typedef struct {
@@ -345,10 +346,13 @@ static buffer *create_scenario_piece(int size, int compressed)
     return &piece->buf;
 }
 
-static buffer *create_savegame_piece(int size, int compressed)
+#define create_savegame_piece(size, compressed) create_savegame_piece_at(size, compressed, __LINE__)
+
+static buffer *create_savegame_piece_at(int size, int compressed, int source_line)
 {
     file_piece *piece = &savegame_data.pieces[savegame_data.num_pieces++];
     init_file_piece(piece, size, compressed);
+    piece->source_line = source_line;
     return &piece->buf;
 }
 
@@ -2005,6 +2009,30 @@ int game_file_io_write_saved_game(const char *filename)
     clear_savegame_pieces();
     file_close(fp);
     return 1;
+}
+
+int game_file_io_hash_state(uint64_t *piece_hashes, int *piece_lines)
+{
+    resource_set_mapping(RESOURCE_CURRENT_VERSION);
+    init_savegame_data(SAVE_GAME_CURRENT_VERSION);
+    savegame_save_to_state(&savegame_data.state);
+
+    int num_pieces = savegame_data.num_pieces;
+    if (num_pieces > SAVEGAME_MAX_HASHED_PIECES) {
+        num_pieces = SAVEGAME_MAX_HASHED_PIECES;
+        log_error("Too many saved game pieces to hash:", 0, savegame_data.num_pieces);
+    }
+    for (int i = 0; i < num_pieces; i++) {
+        const buffer *buf = &savegame_data.pieces[i].buf;
+        uint64_t hash = UINT64_C(14695981039346656037); // FNV-1a
+        for (size_t byte = 0; byte < buf->size; byte++) {
+            hash = (hash ^ buf->data[byte]) * UINT64_C(1099511628211);
+        }
+        piece_hashes[i] = hash;
+        piece_lines[i] = savegame_data.pieces[i].source_line;
+    }
+    clear_savegame_pieces();
+    return num_pieces;
 }
 
 int game_file_io_delete_saved_game(const char *filename)
