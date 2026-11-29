@@ -62,14 +62,15 @@ host that carries on while a guest loads fresh would diverge.
   from the clock at each load or new scenario. The host sets the seed for all players
   (`random_set_next_game_seed()`). Graphics and music stay on `rand()`.
 - Core RNG (done): pool and current values are derived from the two saved seeds on load.
-- Wall-clock caches: `map/routing.c` (fighting data), `figuretype/migrant.c`, `building/house_evolution.c`.
+- Wall-clock reads (done): route finding (`map/routing.c`), immigrants looking for a house
+  (`figuretype/migrant.c`) and house evolution (`building/house_evolution.c`) cached or marked work
+  by the computer's clock, so two machines could choose differently. Game logic must not read it.
 - Unsaved state: most of `city_data.games`, tourism fields, `map/soldier_strength.c`,
   `scenario/invasion.c` (last army action), `scenario/earthquake.c` (delays), `building/figure.c`
   (beggar counter), `building/maintenance.c` (fire direction), `city/labor.c` (round robin),
   tavern and arena coverage, `building/granary.c` cache, victory state, cheat flags.
   The list is not proven complete; the reload test has to confirm it. Unattended reload tests
-  match after resetting what they exposed. Not addressed: `building/granary.c` cache, cheat flags,
-  the wall-clock caches above.
+  match after resetting what they exposed. Not addressed: `building/granary.c` cache, cheat flags.
 - Scheduled and running games are lost on every load (upstream bug). Stage 3 must send them with
   the snapshot.
 
