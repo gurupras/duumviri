@@ -103,6 +103,8 @@ void random_load_state(buffer *buf)
     // does not depend on what ran before it.
     uint32_t iv1 = data.iv1;
     uint32_t iv2 = data.iv2;
+    // the pool starts with the current values, which are still those of whatever ran before
+    update_current_values();
     random_generate_pool();
     data.iv1 = iv1;
     data.iv2 = iv2;

@@ -70,7 +70,8 @@ host that carries on while a guest loads fresh would diverge.
   (beggar counter), `building/maintenance.c` (fire direction), `city/labor.c` (round robin),
   tavern and arena coverage, `building/granary.c` cache, victory state, cheat flags.
   The list is not proven complete; the reload test has to confirm it. Unattended reload tests
-  match after resetting what they exposed. Not addressed: `building/granary.c` cache, cheat flags.
+  match after resetting what they exposed. A rare difference after a rejoin came from the first random
+  pool value surviving a load. Not addressed: `building/granary.c` cache, cheat flags.
 - Scheduled and running games are lost on every load (upstream bug). Stage 3 must send them with
   the snapshot.
 
