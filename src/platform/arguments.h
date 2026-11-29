@@ -24,6 +24,8 @@ typedef struct {
     int headless_commands;
     int headless_sweep;
     int headless_previews;
+    const char *coop_host;
+    const char *coop_join;
 } augustus_args;
 
 int platform_parse_arguments(int argc, char **argv, augustus_args *output_args);

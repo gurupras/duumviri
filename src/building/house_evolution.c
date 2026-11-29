@@ -581,13 +581,15 @@ void building_house_process_evolve_and_consume_goods(void)
         active_devolve_delay = DEVOLVE_DELAY;
     }
 
-    time_millis last_update = time_get_millis();
+    // marks the houses handled in this pass: evolving can move one further along the lists
+    static unsigned int pass;
+    pass++;
 
     for (building_type type = BUILDING_HOUSE_VACANT_LOT; type <= BUILDING_HOUSE_LUXURY_PALACE; type++) {
         building *next_of_type = 0; // evolve_callback changes the building type
         for (building *b = building_first_of_type(type); b; b = next_of_type) {
             next_of_type = b->next_of_type;
-            if (b->state != BUILDING_STATE_IN_USE || b->last_update == last_update) {
+            if (b->state != BUILDING_STATE_IN_USE || b->last_evolve_pass == pass) {
                 continue;
             }
             building_house_check_for_corruption(b);
@@ -598,7 +600,7 @@ void building_house_process_evolve_and_consume_goods(void)
             if (game_time_day() == 0 || (game_time_day() == 7 && b->house_size > 1)) {
                 consume_resources(b);
             }
-            b->last_update = last_update;
+            b->last_evolve_pass = pass;
         }
     }
     if (has_expanded) {

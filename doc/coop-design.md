@@ -62,14 +62,15 @@ host that carries on while a guest loads fresh would diverge.
   from the clock at each load or new scenario. The host sets the seed for all players
   (`random_set_next_game_seed()`). Graphics and music stay on `rand()`.
 - Core RNG (done): pool and current values are derived from the two saved seeds on load.
-- Wall-clock caches: `map/routing.c` (fighting data), `figuretype/migrant.c`, `building/house_evolution.c`.
+- Wall-clock reads (done): route finding (`map/routing.c`), immigrants looking for a house
+  (`figuretype/migrant.c`) and house evolution (`building/house_evolution.c`) cached or marked work
+  by the computer's clock, so two machines could choose differently. Game logic must not read it.
 - Unsaved state: most of `city_data.games`, tourism fields, `map/soldier_strength.c`,
   `scenario/invasion.c` (last army action), `scenario/earthquake.c` (delays), `building/figure.c`
   (beggar counter), `building/maintenance.c` (fire direction), `city/labor.c` (round robin),
   tavern and arena coverage, `building/granary.c` cache, victory state, cheat flags.
   The list is not proven complete; the reload test has to confirm it. Unattended reload tests
-  match after resetting what they exposed. Not addressed: `building/granary.c` cache, cheat flags,
-  the wall-clock caches above.
+  match after resetting what they exposed. Not addressed: `building/granary.c` cache, cheat flags.
 - Scheduled and running games are lost on every load (upstream bug). Stage 3 must send them with
   the snapshot.
 
@@ -106,8 +107,21 @@ the command carries the final values.
   advisor, announces that a request can be met. The message list keeps its position to itself.
 - Left: everything else listed above, and UI writes behind clicks and hover.
 
-**View state** The empire map's scroll and selection sit in the save but differ per player, so the
-state hash leaves them out. Stage 3 must keep them local when a snapshot is loaded.
+**View state** The empire map's scroll and selection, the city view's scroll position and the
+animation frames that drawing advances (including the colosseum's picture) sit in the save but
+differ per player, so the state hash leaves them out. They still have to be kept local when a
+snapshot is loaded.
+
+**Connection** (`src/net/coop.*`, `src/platform/net.*`, first version) `--host [ADDRESS:]PORT`
+waits for a guest while the host plays; `--join HOST:PORT` joins. Once the host is looking at the
+city it saves a snapshot, picks a new random seed, and both load them. The host then sends steps
+(commands, then usually one tick) and runs at most 64 steps ahead of the guest. The guest sends
+back a state hash every 25 steps.
+
+Not there yet: after a mismatch or a lost connection the game just ends (the host plays on, the
+guest is on its own); only the game version is compared, not assets or data; building is not a
+command, and a guest's direct changes to the city are not blocked; the host's windows still stop
+time; campaign files are not shared.
 
 **Map rotation**
 Rotating rewrites map data and game logic reads the orientation, so both machines rotate on the
@@ -126,6 +140,11 @@ checking that commands with out of range arguments change nothing. `--sweep` ins
 the windows with commands discarded, and fails if any of them changes the state. It does not click or
 hover.
 
+Adding `--host` or `--join` to `--headless` plays a test game between two processes: both issue
+random commands and draw the city now and then, the guest scrolls around, and the host stops after
+`--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
+joins. The host exits with 1 if the states ever differ.
+
 **Saving to memory** does not exist (loading from memory does).
 
 ## Build order
@@ -135,8 +154,11 @@ hover.
 | 0 (done) | Build on Linux; headless runner and state hash (Augustus has no test suite) | A save runs N ticks headless |
 | 1 (done, unattended runs only) | Determinism | Repeat runs and mid-run reloads match over many game years |
 | 2 | Command layer, UI writes | Single-player behaves the same; window sweep passes |
-| 3 | Host, join, snapshot, lockstep, checksum, resync, pause, shared rotation | Two instances stay in sync; guest joins mid-game |
+| 3 (in progress) | Host, join, snapshot, lockstep, checksum, resync, pause, shared rotation | Two instances stay in sync; guest joins mid-game |
 | 4 | Campaign, save and resume, disconnect and rejoin | A mission transition and a resume work with two players |
 | 5 | Partner cursor, independent rotation, undo, headless server | Optional |
 
-Both machines should run the same build. Mixed operating systems are untested.
+Both machines must run the same build with the same `assets` folder: a run without
+the Augustus assets diverges from one with them, so the join handshake has to compare
+them. With identical assets, gcc and clang builds on one Linux machine produced the same
+state on the test cities. Mixed operating systems are untested.

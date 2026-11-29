@@ -1,0 +1,72 @@
+#ifndef NET_COOP_H
+#define NET_COOP_H
+
+#include <stdint.h>
+
+/**
+ * @file
+ * Two player co-op in lockstep.
+ *
+ * The host decides when a tick runs and which commands come before it, and sends each such step
+ * to the guest. Both load the same snapshot of the city when the guest joins and then apply the
+ * same steps, so only the commands travel. The guest reports a hash of its state, which the host
+ * compares with its own.
+ */
+
+typedef enum {
+    COOP_OFF,
+    COOP_WAITING, // the host has no guest yet; the guest has no city yet
+    COOP_PLAYING,
+} coop_status;
+
+/**
+ * Starts waiting for a guest
+ * @param address "port", or "address:port" to listen on one local address only
+ * @return 1 on success
+ */
+int coop_host(const char *address);
+
+/**
+ * Connects to a host
+ * @param address "host:port"
+ * @return 1 on success
+ */
+int coop_join(const char *address);
+
+/**
+ * Sets how often the state is compared, in steps. Only the host's setting counts.
+ */
+void coop_set_hash_interval(int steps);
+
+void coop_close(void);
+
+coop_status coop_get_status(void);
+
+/**
+ * Handles the network and, in a co-op game, runs the simulation
+ * @param ticks The number of ticks that are due, which only matters on the host
+ * @return 1 if co-op took care of the simulation, 0 if the caller must run the ticks itself
+ */
+int coop_run(int ticks);
+
+/**
+ * @return The number of steps run since the guest joined
+ */
+unsigned int coop_step_count(void);
+
+/**
+ * @return The number of state comparisons that matched, on the host
+ */
+unsigned int coop_matched_count(void);
+
+/**
+ * @return Whether the host found the two states to differ
+ */
+int coop_states_differ(void);
+
+/**
+ * @return A hash of the whole city
+ */
+uint64_t coop_state_hash(void);
+
+#endif // NET_COOP_H

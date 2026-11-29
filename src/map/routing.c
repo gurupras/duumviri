@@ -3,7 +3,6 @@
 #include "building/building.h"
 #include "building/connectable.h"
 #include "core/config.h"
-#include "core/time.h"
 #include "map/building.h"
 #include "map/figure.h"
 #include "map/grid.h"
@@ -54,24 +53,13 @@ static struct {
 
 static grid_u8 water_drag;
 
-static struct {
-    grid_u8 status;
-    time_millis last_check;
-} fighting_data;
+// Which tiles hold fighting figures, filled in as one search asks about them
+static grid_u8 fighting_status;
 
 static struct {
     int through_building_id;
     int dest_building_id;
 } state;
-
-static void reset_fighting_status(void)
-{
-    time_millis current_time = time_get_millis();
-    if (current_time != fighting_data.last_check) {
-        map_grid_clear_u8(fighting_data.status.items);
-        fighting_data.last_check = current_time;
-    }
-}
 
 const map_routing_distance_grid *map_routing_get_distance_grid(void)
 {
@@ -80,7 +68,7 @@ const map_routing_distance_grid *map_routing_get_distance_grid(void)
 
 static void clear_data(void)
 {
-    reset_fighting_status();
+    map_grid_clear_u8(fighting_status.items);
     map_grid_clear_i16(distance.possible.items);
     map_grid_clear_i16(distance.determined.items);
     queue.head = 0;
@@ -554,10 +542,10 @@ static int is_fighting_friendly(figure *f)
 
 static inline int has_fighting_friendly(int grid_offset)
 {
-    if (!(fighting_data.status.items[grid_offset] & 0x80)) {
-        fighting_data.status.items[grid_offset] |= 0x80 | map_figure_foreach_until(grid_offset, is_fighting_friendly);
+    if (!(fighting_status.items[grid_offset] & 0x80)) {
+        fighting_status.items[grid_offset] |= 0x80 | map_figure_foreach_until(grid_offset, is_fighting_friendly);
     }
-    return fighting_data.status.items[grid_offset] & 1;
+    return fighting_status.items[grid_offset] & 1;
 }
 
 static int is_fighting_enemy(figure *f)
@@ -567,10 +555,10 @@ static int is_fighting_enemy(figure *f)
 
 static inline int has_fighting_enemy(int grid_offset)
 {
-    if (!(fighting_data.status.items[grid_offset] & 0x40)) {
-        fighting_data.status.items[grid_offset] |= 0x40 | (map_figure_foreach_until(grid_offset, is_fighting_enemy) << 1);
+    if (!(fighting_status.items[grid_offset] & 0x40)) {
+        fighting_status.items[grid_offset] |= 0x40 | (map_figure_foreach_until(grid_offset, is_fighting_enemy) << 1);
     }
-    return fighting_data.status.items[grid_offset] & 2;
+    return fighting_status.items[grid_offset] & 2;
 }
 
 static int routing_ignore_combat = 0;

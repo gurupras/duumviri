@@ -27,6 +27,7 @@
 #include "graphics/text.h"
 #include "graphics/video.h"
 #include "graphics/window.h"
+#include "net/coop.h"
 #include "platform/file_manager.h"
 #include "platform/prefs.h"
 #include "platform/user_path.h"
@@ -228,6 +229,9 @@ void game_run(void)
 {
     game_animation_update();
     int num_ticks = game_speed_get_elapsed_ticks();
+    if (coop_run(num_ticks)) {
+        return;
+    }
     for (int i = 0; i < num_ticks; i++) {
         game_tick_run();
         game_file_write_mission_saved_game();
@@ -257,6 +261,7 @@ void game_display_fps(int fps)
 
 void game_exit(void)
 {
+    coop_close();
     video_shutdown();
     settings_save();
     config_save();

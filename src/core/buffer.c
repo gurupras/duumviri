@@ -116,7 +116,7 @@ uint32_t buffer_read_u32(buffer *buf)
         uint8_t b1 = buf->data[buf->index++];
         uint8_t b2 = buf->data[buf->index++];
         uint8_t b3 = buf->data[buf->index++];
-        return (uint32_t) (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24));
+        return (uint32_t) b0 | ((uint32_t) b1 << 8) | ((uint32_t) b2 << 16) | ((uint32_t) b3 << 24);
     } else {
         return 0;
     }

@@ -39,7 +39,7 @@ typedef struct building {
     struct building *prev_of_type;
     struct building *next_of_type;
 
-    time_millis last_update;
+    unsigned int last_evolve_pass;
 
     unsigned char state;
     unsigned char faction_id;

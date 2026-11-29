@@ -1,0 +1,25 @@
+#ifndef GAME_HEADLESS_COOP_H
+#define GAME_HEADLESS_COOP_H
+
+typedef struct {
+    const char *save_file; // the host's city; a guest receives it
+    const char *host_address; // set for the host
+    const char *join_address; // set for the guest
+    int steps; // host: how many steps to play together
+    int solo_ticks; // host: ticks to play before accepting the guest, from --snapshot TICK
+    int hash_interval;
+    unsigned int seed; // for the made-up player input
+} headless_coop_options;
+
+/**
+ * Plays one side of a co-op game without a window, to test it with two processes.
+ *
+ * Both sides issue random commands and draw the city now and then, and the guest scrolls its
+ * view around. The host stops after the given number of steps.
+ *
+ * @return 0 if the states matched throughout, 1 if not or the game broke off, 2 if it
+ *         could not start
+ */
+int game_headless_coop_run(const headless_coop_options *options);
+
+#endif // GAME_HEADLESS_COOP_H
