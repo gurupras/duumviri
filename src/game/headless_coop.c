@@ -182,7 +182,8 @@ static int run_host(const headless_coop_options *options)
         }
         if (!coop_run(1)) {
             // alone again, the city goes on
-            if (joined) {
+            // as in the game, it waits while this player drags
+            if (joined && !building_construction_in_progress()) {
                 game_tick_run();
             }
             wait_a_moment();

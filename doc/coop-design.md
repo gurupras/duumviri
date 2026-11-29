@@ -138,7 +138,7 @@ When a hash differs, the host stops the city, saves it again once it is looking 
 reload it, as at joining. The rules stay, the guest keeps its view, and commands that arrive
 meanwhile are applied afterwards. After three such repairs in a row, each less than 2000 steps after
 the last, the host ends the connection. After a lost connection the host plays on, and the guest can
-join again.
+join again. As in a solo game, the city then waits while a player has a drag in progress.
 
 Not there yet: players are not told about a repair or a lost connection (only the log); a
 connection that dies without closing is only noticed while an answer is due, so until then the guest

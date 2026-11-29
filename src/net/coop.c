@@ -755,7 +755,13 @@ int coop_is_guest(void)
 
 int coop_run(int ticks)
 {
+    int had_peer = data.peer != PLATFORM_NET_INVALID;
     int handled = run_session(ticks);
+    // These ticks were counted for a shared city. Alone, the city waits for a drag to end, and a
+    // tick now would be undone on the map when the drag is.
+    if (had_peer && data.peer == PLATFORM_NET_INVALID) {
+        handled = 1;
+    }
     building_construction_redraw_preview();
     return handled;
 }
