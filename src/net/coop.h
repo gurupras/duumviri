@@ -10,13 +10,14 @@
  * The host decides when a tick runs and which commands come before it, and sends each such step
  * to the guest. Both load the same snapshot of the city when the guest joins and then apply the
  * same steps, so only the commands travel. The guest reports a hash of its state, which the host
- * compares with its own.
+ * compares with its own. If they differ, the host sends its city again and both reload it.
  */
 
 typedef enum {
     COOP_OFF,
     COOP_WAITING, // the host has no guest yet; the guest has no city yet
     COOP_PLAYING,
+    COOP_REPAIRING, // host: the cities differed and the guest does not have the new one yet
 } coop_status;
 
 /**
@@ -60,7 +61,12 @@ unsigned int coop_step_count(void);
 unsigned int coop_matched_count(void);
 
 /**
- * @return Whether the host found the two states to differ
+ * @return The number of times the host sent its city again because the two differed
+ */
+unsigned int coop_repair_count(void);
+
+/**
+ * @return Whether the two states differ and the host has given up repairing them
  */
 int coop_states_differ(void);
 

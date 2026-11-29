@@ -128,8 +128,15 @@ city it saves a snapshot, picks a new random seed, and both load them. The host 
 (commands, then usually one tick) and runs at most 64 steps ahead of the guest. The guest sends
 back a state hash every 25 steps.
 
-Not there yet: after a mismatch or a lost connection the game just ends (the host plays on, the
-guest is on its own); the game version and the numbering of pictures
+When a hash differs, the host stops the city, saves it again once it is looking at the map, and both
+reload it, as at joining. The rules stay, the guest keeps its view, and commands that arrive
+meanwhile are applied afterwards. After three such repairs in a row, each less than 2000 steps after
+the last, the host ends the connection. After a lost connection the host plays on, and the guest can
+join again.
+
+Not there yet: players are not told about a repair or a lost connection (only the log); a
+connection that dies without closing is only noticed while an answer is due, so until then the guest
+cannot rejoin; the game version and the numbering of pictures
 (asset names and frame counts, original graphics groups) are compared, not other data files; building is not a
 command, and a guest's direct changes to the city are not blocked (releasing a drag still builds on
 one machine only); campaign files are not shared.
@@ -188,7 +195,9 @@ Adding `--host` or `--join` to `--headless` plays a test game between two proces
 random commands, start, move and give up build drags, and draw the city now and then, the guest
 scrolls around, and the host stops after
 `--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
-joins. The host exits with 1 if the states ever differ.
+joins. The host exits with 1 if the cities ever differ. Given to both, `--desync STEP` makes the
+guest run an extra tick, which must be repaired exactly once, and `--rejoin STEP` makes it leave
+and join again.
 
 `--previews` plays drags of many building tools twice, with and without previewing, while a second
 player builds and issues commands, and compares the saved city and passability grids after every
