@@ -784,6 +784,7 @@ void building_construction_set_shared(int shared)
     preview.shared = shared;
     game_undo_set_allowed(!shared);
     game_speed_set_shared(shared);
+    figure_animal_set_nudge_allowed(!shared);
 }
 
 // Prepares the distances that routed building types follow. Returns 0 if the drag can't start here.
