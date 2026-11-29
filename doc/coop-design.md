@@ -76,8 +76,8 @@ host that carries on while a guest loads fresh would diverge.
 
 **UI writes to remove or turn into commands**
 A hover or drag preview no longer moves sheep and zebras aside in a shared city (it did so in one
-copy only); the build command should do it. Left: animation fields written by drawing, mission briefing loading
-the scenario while drawing, campaign queries that set the emperor rank, depot order button
+copy only); the build command does it. Left: animation fields written by drawing, mission briefing
+loading the scenario while drawing, campaign queries that set the emperor rank, depot order button
 handlers, and showing a message popup (it marks the message read and moves the popup queue).
 
 **Commands (roughly 100, against 35 in the fork)**
@@ -157,8 +157,10 @@ issues a command instead of placing directly.
 - It is refused if the type is not in the city's build menu or an argument is out of range, and
   returns 0 when nothing was built. A placement that fails may still have cleared vegetation and
   charged for it, as for a lone player.
-- Hovering no longer moves animals out of the way in a shared city. Trying to build on them does,
-  on both machines.
+- Hovering no longer moves animals out of the way in a shared city. A build that places nothing
+  asks the resting sheep and zebras where the building would stand to move, on both machines, so
+  building again later succeeds. The command then returns 1. Only buildings that animals can block
+  matter here: single buildings and reservoirs.
 - City warnings raised while it runs show to both players.
 - Placement reads `CONFIG_GP_*` settings (clearing trees, gates, roads under warehouses, bridges,
   wolves, grand temples, barracks), which must be the host's on both machines.
@@ -189,8 +191,8 @@ joins. The host exits with 1 if the states ever differ.
 
 `--previews` first places drags of many building tools both directly and as build commands, with
 the executing side holding another tool's preview, and compares the saved city and passability grids.
-It also checks that bad build commands, and random ones that are refused, change neither. Then it
-plays drags twice, with and without previewing, while a second player builds and issues commands,
+It also checks that bad build commands, and random ones that are refused, change neither, and
+that building over resting sheep moves them. Then it plays drags twice, with and without previewing, while a second player builds and issues commands,
 and compares the same after every tick.
 
 **Saving to memory** does not exist (loading from memory does).
