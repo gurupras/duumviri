@@ -58,6 +58,10 @@ static void issue_random_command(void)
         return;
     }
     game_command_type type = next_input(GAME_COMMAND_MAX);
+    // only the host may give these, and a cheated victory would stop the city for the rest of the run
+    if (type == GAME_COMMAND_CHEAT || game_command_is_host_only(type)) {
+        return;
+    }
     int first = next_input(4) ? next_input(12) : next_input(120) - 2;
     int second = next_input(4) ? next_input(3) : next_input(105) - 2;
     game_command_issue(type, first, second);

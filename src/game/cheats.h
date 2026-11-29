@@ -5,6 +5,42 @@
 
 #define MAX_COMMAND_SIZE 64
 
+/** The cheats that change the city, which go through GAME_COMMAND_CHEAT */
+typedef enum {
+    GAME_CHEAT_TREASURY, // a little money for an empty treasury (Alt+C)
+    GAME_CHEAT_WIN, // Alt+V
+    GAME_CHEAT_ENEMY_ARMY, // Alt+K on a message
+    GAME_CHEAT_ADD_MONEY, // amount
+    GAME_CHEAT_INVASION, // invasion type, size, invasion point (8 = any)
+    GAME_CHEAT_ADVANCE_YEAR,
+    GAME_CHEAT_BLESSING, // god, or GOD_ALL
+    GAME_CHEAT_CURSE, // god or GOD_ALL, 0 (small) or 1 (large)
+    GAME_CHEAT_KILL_ALL,
+    GAME_CHEAT_FINISH_MONUMENTS,
+    GAME_CHEAT_MONUMENT_PHASE, // phase
+    GAME_CHEAT_UNLOCK_BUILDINGS,
+    GAME_CHEAT_INCITE_RIOT,
+    GAME_CHEAT_FIREPROOF,
+    GAME_CHEAT_CLIMATE, // climate
+    GAME_CHEAT_DESTROY_BUILDING, // building id, 0 (collapse), 1 (fire), 2 (no rubble) or 3 (earthquake)
+    // these set something that saved games do not hold, so no co-op game can use them
+    GAME_CHEAT_FILL_MARKETS,
+    GAME_CHEAT_UNLOCK_LEGIONS,
+    GAME_CHEAT_NO_LEGION_CONSUMPTION,
+    GAME_CHEAT_NO_INVASIONS,
+    GAME_CHEAT_MONUMENT_RESOURCES, // building type, stage (from 1), resource, amount
+    GAME_CHEAT_MAX
+} game_cheat_type;
+
+#define GAME_CHEAT_VALUES 4
+
+/**
+ * Applies a cheat to the city, for GAME_COMMAND_CHEAT
+ * @param shared Whether the city is shared with another player
+ * @return 1 if it was applied, 0 if it was refused
+ */
+int game_cheat_execute(int cheat, const int *values, int shared);
+
 void game_cheat_activate(void);
 
 int game_cheat_tooltip_enabled(void);

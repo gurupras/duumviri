@@ -120,8 +120,14 @@ the command carries the final values.
   its arguments, and is refused if they do not suit the building. Pasted depot orders lose a source
   or destination that no longer takes the goods.
 - Left: everything else listed above. Not reached or not covered by the fuzzer: construction through
-  the interface, cheat keys, and the campaign and mission windows.
+  the interface, and the campaign and mission windows.
 - Done: accepting a victory and going on to govern (see "Campaign").
+- Done: cheats that change the city (Alt+C, Alt+V, Alt+K on a message, the console), as one command
+  that names the cheat and checks its values. Only the host may cheat. A shared city refuses the
+  cheats that set something saved games do not hold (filled markets, more legions, legions eating
+  nothing, no invasions, monument costs), ignores the first four if they were switched on before, and
+  does not open the scenario editor, which changes the city as it goes. Tooltips and the weather stay
+  with the player who asked.
 
 **View state** The empire map's scroll and selection, the city view's scroll position and bookmarks,
 the population graph shown, the animation frames that drawing advances and the copy of them taken

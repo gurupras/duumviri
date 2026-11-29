@@ -67,6 +67,7 @@ typedef enum {
     GAME_COMMAND_SET_DEPOT_THRESHOLD, // depot id, amount in steps of 4
     GAME_COMMAND_ACCEPT_VICTORY, // the mission ends
     GAME_COMMAND_CONTINUE_GOVERNING, // months: 24 or 60
+    GAME_COMMAND_CHEAT, // game_cheat_type, then its values
     GAME_COMMAND_MAX
 } game_command_type;
 
@@ -120,6 +121,12 @@ void game_command_issue_build(const building_construction_order *order);
  * and tells the player whether they do
  */
 void game_command_issue_paste(int building_id);
+
+/** Issues a cheat; values holds GAME_CHEAT_VALUES numbers, or is 0 if the cheat takes none */
+void game_command_issue_cheat(int cheat, const int *values);
+
+/** Whether commands are passed on to be applied later, as they are in a co-op game */
+int game_command_is_passed_on(void);
 
 /**
  * Makes game_command_issue() pass commands to the handler instead of applying them.

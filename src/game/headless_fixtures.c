@@ -8,6 +8,7 @@
 #include "building/properties.h"
 #include "building/storage.h"
 #include "building/warehouse.h"
+#include "city/constants.h"
 #include "city/finance.h"
 #include "city/military.h"
 #include "city/resource.h"
@@ -19,6 +20,7 @@
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
 #include "game/campaign.h"
+#include "game/cheats.h"
 #include "game/command.h"
 #include "game/resource.h"
 #include "game/tick.h"
@@ -31,6 +33,7 @@
 #include "scenario/distant_battle.h"
 #include "scenario/property.h"
 #include "scenario/request.h"
+#include "scenario/types.h"
 #include "window/city.h"
 
 #include <stdio.h>
@@ -552,6 +555,55 @@ static void set_up_victory(void)
     window_city_show();
 }
 
+static void expect_cheat(const char *what, game_cheat_type cheat, int value0, int value1, int applies)
+{
+    game_command command = { GAME_COMMAND_CHEAT, { cheat, value0, value1 } };
+    int applied = game_command_execute(&command);
+    if (data.print) {
+        printf("FIXTURE %s: %s\n", what, applied ? "applied" : "refused");
+    }
+    if (applied != applies) {
+        fprintf(stderr, "headless: fixture '%s' should have been %s\n", what, applies ? "applied" : "refused");
+        data.failed = 1;
+    }
+}
+
+static void ignore_command(const game_command *command)
+{}
+
+// Cheats that set something no saved game holds would stay set for the next run, so they are only refused here
+static void set_up_cheats(void)
+{
+    int treasury = city_finance_treasury();
+    expect_cheat("cheat money", GAME_CHEAT_ADD_MONEY, 500, 0, 1);
+    require("no money added", city_finance_treasury() == treasury + 500);
+    expect_cheat("cheat too much money", GAME_CHEAT_ADD_MONEY, INT32_MAX, 0, 0);
+    expect_cheat("no such cheat", GAME_CHEAT_MAX, 0, 0, 0);
+    expect_cheat("negative cheat", -1, 0, 0, 0);
+    expect_cheat("blessing of no god", GAME_CHEAT_BLESSING, GOD_ALL + 1, 0, 0);
+    expect_cheat("curse of no god", GAME_CHEAT_CURSE, -1, 0, 0);
+    expect_cheat("blessing", GAME_CHEAT_BLESSING, GOD_CERES, 0, 1);
+    expect_cheat("curse", GAME_CHEAT_CURSE, GOD_VENUS, 0, 1);
+    expect_cheat("invasion of nobody", GAME_CHEAT_INVASION, INVASION_TYPE_ENEMY_ARMY, 0, 0);
+    expect_cheat("destroy no building", GAME_CHEAT_DESTROY_BUILDING, 0, 0, 0);
+    expect_cheat("destroy a building beyond the last", GAME_CHEAT_DESTROY_BUILDING, building_count(), 0, 0);
+    expect_cheat("monument phase beyond any", GAME_CHEAT_MONUMENT_PHASE, 100, 0, 0);
+    expect_cheat("monument phase", GAME_CHEAT_MONUMENT_PHASE, 6, 0, 1);
+    expect_cheat("advance a year", GAME_CHEAT_ADVANCE_YEAR, 0, 0, 1);
+    expect_cheat("incite a riot", GAME_CHEAT_INCITE_RIOT, 0, 0, 1);
+    expect_cheat("fill markets", GAME_CHEAT_FILL_MARKETS, 0, 0, 1);
+    expect_cheat("cheat a victory", GAME_CHEAT_WIN, 0, 0, 1);
+    city_victory_reset();
+    game_command_set_handler(ignore_command);
+    expect_cheat("shared city: more legions", GAME_CHEAT_UNLOCK_LEGIONS, 0, 0, 0);
+    expect_cheat("shared city: legions eat nothing", GAME_CHEAT_NO_LEGION_CONSUMPTION, 0, 0, 0);
+    expect_cheat("shared city: no invasions", GAME_CHEAT_NO_INVASIONS, 0, 0, 0);
+    expect_cheat("shared city: monument resources", GAME_CHEAT_MONUMENT_RESOURCES, BUILDING_ORACLE, 1, 0);
+    game_command_set_handler(0);
+    require("cheat flags set", !game_cheat_extra_legions() && !game_cheat_disabled_invasions() &&
+        !game_cheat_disabled_legions_consumption());
+}
+
 int game_headless_fixtures_apply(int print)
 {
     data.print = print;
@@ -571,6 +623,7 @@ int game_headless_fixtures_apply(int print)
     check_pasting_every_kind();
     set_up_rotation();
     set_up_victory();
+    set_up_cheats();
     fflush(stdout);
     return !data.failed;
 }

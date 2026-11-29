@@ -536,7 +536,8 @@ void building_monuments_set_construction_phase(int phase)
             continue;
         }
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
-            building_monument_set_phase(b, phase);
+            int phases = building_monument_phases(type);
+            building_monument_set_phase(b, phase > phases ? phases : phase);
         }
     }
 }
