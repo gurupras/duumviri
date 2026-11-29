@@ -46,7 +46,7 @@
 #define BUILD_CANDIDATES 40
 #define RANDOM_COMMANDS 3000
 #define RANDOM_COMMANDS_PER_CITY 300
-#define ANIMAL_SITES 200
+#define ANIMAL_SITES 5000
 #define ANIMAL_TRIES 30
 #define TICKS_BETWEEN_TRIES 20
 #define COUNT_OF(array) ((int) (sizeof(array) / sizeof(array[0])))
@@ -739,6 +739,37 @@ static int pick_hippodrome_site(int skip, int *x, int *y)
     return 0;
 }
 
+// A resting animal is only asked to move next to the building, to a tile picked by terrain alone.
+// Next to a cliff it can be sent where it cannot walk, again and again, and between rocks and trees
+// it is not asked at all. Both happen to a lone player too
+static int can_leave_site(const animal_case *a, int x, int y)
+{
+    int size = 3;
+    if (a->type == BUILDING_DRAGGABLE_RESERVOIR) {
+        x--;
+        y--;
+    } else {
+        size = a->type == BUILDING_WAREHOUSE ? 3 : building_properties_for_type(a->type)->size;
+        building_construction_offset_start_from_orientation(&x, &y, size);
+        x += size * a->part;
+    }
+    const int *deltas = map_grid_adjacent_offsets(size);
+    int open = 0;
+    for (int i = 0; i < size * 4; i++) {
+        int tile = map_grid_offset(x, y) + deltas[i];
+        // the tiles an animal is never sent to
+        if (map_terrain_is(tile, TERRAIN_TREE | TERRAIN_ROCK | TERRAIN_WATER | TERRAIN_BUILDING |
+            TERRAIN_SHRUB | TERRAIN_MARSHLAND)) {
+            continue;
+        }
+        if (map_terrain_is(tile, TERRAIN_NOT_CLEAR)) {
+            return 0;
+        }
+        open++;
+    }
+    return open > 0;
+}
+
 static unsigned int add_resting_sheep(int x, int y)
 {
     figure *f = figure_create(FIGURE_SHEEP, x, y, DIR_0_TOP);
@@ -771,6 +802,9 @@ static int check_animals(void)
             if (!building_menu_is_enabled(a->type) ||
                 !(a->part ? pick_hippodrome_site(n, &x, &y) : pick_anchor(ON_OPEN_LAND, &x, &y))) {
                 break;
+            }
+            if (!can_leave_site(a, x, y)) {
+                continue;
             }
             building_construction_set_shared(1);
             int built;
