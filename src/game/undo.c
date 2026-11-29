@@ -36,6 +36,7 @@
 #define MAX_UNDO_TYPE_CHANGES 50
 
 static struct {
+    int disallowed;
     int available;
     int ready;
     int timeout_ticks;
@@ -54,7 +55,13 @@ static struct {
 
 int game_can_undo(void)
 {
-    return data.ready && data.available;
+    return !data.disallowed && data.ready && data.available;
+}
+
+void game_undo_set_allowed(int allowed)
+{
+    data.disallowed = !allowed;
+    data.available = 0;
 }
 
 void game_undo_disable(void)

@@ -20,6 +20,7 @@ const int game_speeds[] = { 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 5
 static struct {
     int last_check_was_valid;
     time_millis last_update;
+    int shared;
 } data;
 
 int game_speed_get_index(int speed)
@@ -45,6 +46,11 @@ int game_speed_get_speed(int index)
     return game_speeds[index];
 }
 
+void game_speed_set_shared(int shared)
+{
+    data.shared = shared;
+}
+
 int game_speed_get_elapsed_ticks(void)
 {
     int last_check_was_valid = data.last_check_was_valid;
@@ -53,7 +59,8 @@ int game_speed_get_elapsed_ticks(void)
         return 0;
     }
     int millis_per_tick = 1;
-    switch (window_get_id()) {
+    // What one player is looking at or doing must not stop time for the other
+    switch (data.shared ? WINDOW_CITY : window_get_id()) {
         default:
             return 0;
         case WINDOW_CITY:
@@ -80,10 +87,10 @@ int game_speed_get_elapsed_ticks(void)
             millis_per_tick = MILLIS_PER_TICK_PER_SPEED[7]; // 70%, nice speed for flag animations
             break;
     }
-    if (building_construction_in_progress()) {
+    if (!data.shared && building_construction_in_progress()) {
         return 0;
     }
-    if (scroll_in_progress() && !scroll_is_smooth()) {
+    if (!data.shared && scroll_in_progress() && !scroll_is_smooth()) {
         return 0;
     }
 
