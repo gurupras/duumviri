@@ -354,8 +354,12 @@ static void button_close(int param1, int param2)
 
 static void button_message(const generic_button *button)
 {
-    int index = button->parameter1;
-    int id = data.filtered_message_list[scrollbar.scroll_position + index];
+    int row = scrollbar.scroll_position + button->parameter1;
+    // the rows below the last message can be clicked too
+    if (row >= data.message_count) {
+        return;
+    }
+    int id = data.filtered_message_list[row];
     if (id < city_message_count()) {
         const city_message *msg = city_message_get(id);
         game_command_issue(GAME_COMMAND_MARK_MESSAGE_READ, msg->sequence, 0);
