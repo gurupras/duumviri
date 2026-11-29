@@ -160,11 +160,22 @@ static int run_host(const headless_coop_options *options)
     fflush(stdout);
     int joined = 0;
     int left = 0;
+    int replaced = 0;
+    int reloading = 0;
     unsigned int last_step = 0;
     time_millis last_progress = system_get_ticks();
     for (int number = 0; coop_step_count() < (unsigned int) options->steps || !joined ||
-        (options->rejoin_step && !left); number++) {
+        (options->rejoin_step && !left) || (options->new_city_step && !replaced); number++) {
         frame(number);
+        if (options->new_city_step && !replaced && coop_get_status() == COOP_PLAYING &&
+            coop_step_count() >= (unsigned int) options->new_city_step) {
+            if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
+                break;
+            }
+            window_city_show();
+            replaced = 1;
+            reloading = 1;
+        }
         if (coop_get_status() != COOP_PLAYING && !window_is(WINDOW_CITY)) {
             // the city is only sent from the map, so close whatever popped up
             window_city_show();
@@ -178,7 +189,9 @@ static int run_host(const headless_coop_options *options)
         }
         coop_status status = coop_get_status();
         joined |= status == COOP_PLAYING;
-        left |= joined && status == COOP_WAITING;
+        // the host also waits while the guest loads the city that replaced the shared one
+        reloading &= status != COOP_PLAYING;
+        left |= joined && !reloading && status == COOP_WAITING;
         if (coop_states_differ() || (left && !options->rejoin_step)) {
             break;
         }
@@ -203,6 +216,7 @@ static int run_host(const headless_coop_options *options)
     unsigned int expected = (unsigned int) options->steps / options->hash_interval;
     int ok = !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
         coop_matched_count() >= expected && (!options->rejoin_step || left) &&
+        (!options->new_city_step || replaced) &&
         // a repair nobody asked for means the cities drifted apart by themselves
         coop_repair_count() == (options->desync_step ? 1u : 0u);
     printf("coop: host ran %u steps, %u drags, %u builds and %u turns (%u in a drag), "

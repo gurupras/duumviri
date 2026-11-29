@@ -11,6 +11,7 @@ typedef struct {
     unsigned int seed; // for the made-up player input
     int desync_step; // both: the guest changes its own city at this step, which the host must repair once
     int rejoin_step; // both: the guest leaves at this step and joins again
+    int new_city_step; // host: loads the save file again at this step, which the guest must follow
 } headless_coop_options;
 
 /**

@@ -27,9 +27,9 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 6
-// before the saved game: random seed, hash interval, the host's rules
-#define SNAPSHOT_HEADER_SIZE (12 + GAME_RULES_SIZE)
+#define PROTOCOL_VERSION 7
+// before the saved game: random seed, hash interval, whether it repairs, the host's rules
+#define SNAPSHOT_HEADER_SIZE (16 + GAME_RULES_SIZE)
 #define VERSION_LENGTH 64
 // magic, protocol, game version, picture numbering
 #define HELLO_SIZE (8 + VERSION_LENGTH + 8)
@@ -50,7 +50,7 @@
 typedef enum {
     MESSAGE_HELLO = 1, // guest: magic, protocol, game version, picture numbering
     MESSAGE_REFUSE, // host: reason
-    MESSAGE_SNAPSHOT, // host: random seed, hash interval, rules, saved game
+    MESSAGE_SNAPSHOT, // host: random seed, hash interval, whether it repairs, rules, saved game
     MESSAGE_READY, // guest: state hash after loading the snapshot
     MESSAGE_COMMAND, // guest: command
     MESSAGE_STEP, // host: step number, whether a tick runs, commands to apply first
@@ -93,6 +93,10 @@ static struct {
     uint32_t matched;
     int differ; // the cities differ and there is no repairing them
     int repairing; // host: a new city is due because the two differed
+    int replaced; // host: the guest does not have the city that replaced the shared one yet
+    int unanswered_cities; // host: cities sent that the guest has not reported loading
+    int loading_snapshot;
+    int has_rules; // host: this guest has been given rules
     int quick_repairs;
     uint32_t repairs;
     uint8_t rules[GAME_RULES_SIZE]; // host: the rules this guest plays by
@@ -164,6 +168,9 @@ static void drop_peer(const char *reason)
     }
     data.num_commands = 0;
     data.repairing = 0;
+    data.replaced = 0;
+    data.unanswered_cities = 0;
+    data.has_rules = 0;
     data.quick_repairs = 0;
     building_construction_set_shared(0);
     game_rules_restore();
@@ -273,7 +280,10 @@ static int load_snapshot(uint64_t seed)
 {
     prepare_to_load();
     random_set_next_game_seed(seed);
-    if (game_file_load_saved_game(snapshot_path()) != FILE_LOAD_SUCCESS) {
+    data.loading_snapshot = 1;
+    int result = game_file_load_saved_game(snapshot_path());
+    data.loading_snapshot = 0;
+    if (result != FILE_LOAD_SUCCESS) {
         return 0;
     }
     game_undo_disable();
@@ -312,13 +322,15 @@ static void start_snapshot(void)
         buffer_init(&buf, payload, SNAPSHOT_HEADER_SIZE);
         write_hash(&buf, seed);
         buffer_write_u32(&buf, data.hash_interval);
-        // a repair keeps the rules; the host also keeps to them until the guest goes, even if its options change
-        if (!data.repairing) {
+        buffer_write_u32(&buf, data.repairing);
+        // later cities keep the rules; the host also keeps to them until the guest goes, even if its options change
+        if (!data.has_rules) {
             buffer rules;
             buffer_init(&rules, data.rules, GAME_RULES_SIZE);
             game_rules_write(&rules);
             buffer_reset(&rules);
             game_rules_use(&rules);
+            data.has_rules = 1;
         }
         buffer_write_raw(&buf, data.rules, GAME_RULES_SIZE);
     }
@@ -332,6 +344,7 @@ static void start_snapshot(void)
     // the guest has had no reason to talk until now
     data.last_received = time_get_millis();
     data.state = STATE_LOADING;
+    data.unanswered_cities++;
     // from now on, commands wait for a step
     game_command_set_handler(queue_command);
     log_info("Co-op: sent the city to the guest, bytes:", 0, (int) size);
@@ -388,7 +401,7 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
     uint64_t seed = read_hash(&buf);
     uint32_t interval = buffer_read_u32(&buf);
     // a repair must not move the guest's view to where the host is looking
-    int repair = data.state == STATE_PLAYING;
+    int repair = buffer_read_u32(&buf) && data.state == STATE_PLAYING;
     int camera_x, camera_y;
     city_view_get_camera(&camera_x, &camera_y);
     if (!written || !interval || !game_rules_use(&buf) || !load_snapshot(seed)) {
@@ -500,6 +513,37 @@ static void receive_done(buffer *buf, size_t size)
     }
 }
 
+static void receive_ready(buffer *buf)
+{
+    uint64_t hash = read_hash(buf);
+    // only the report on the last city sent counts, and only if it has not been replaced since
+    if (--data.unanswered_cities || !data.snapshot_hash) {
+        return;
+    }
+    if (hash != data.snapshot_hash) {
+        states_differ();
+        return;
+    }
+    data.state = STATE_PLAYING;
+    data.repairing = 0;
+    data.replaced = 0;
+    log_info("Co-op: the guest has the city", 0, 0);
+}
+
+static void receive_command(buffer *buf)
+{
+    game_command command;
+    read_command(buf, &command);
+    if (data.replaced) {
+        return; // it was given in the city that is gone
+    }
+    if (game_command_is_host_only(command.type)) {
+        log_error("Co-op: the guest may not give this command:", 0, command.type);
+        return;
+    }
+    queue_command(&command);
+}
+
 static void handle_message(int type, const uint8_t *payload, size_t size)
 {
     buffer buf;
@@ -507,20 +551,14 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
     if (data.is_host) {
         if (type == MESSAGE_HELLO) {
             receive_hello(&buf, size);
-        } else if (type == MESSAGE_READY && data.state == STATE_LOADING && data.snapshot_hash && size == 8) {
-            if (read_hash(&buf) != data.snapshot_hash) {
-                states_differ();
-                return;
-            }
-            data.state = STATE_PLAYING;
-            data.repairing = 0;
-            log_info("Co-op: the guest has the city", 0, 0);
-        } else if (type == MESSAGE_COMMAND && (data.state == STATE_PLAYING || data.repairing) && size == COMMAND_SIZE) {
-            game_command command;
-            read_command(&buf, &command);
-            queue_command(&command);
+        } else if (type == MESSAGE_READY && data.unanswered_cities && size == 8) {
+            receive_ready(&buf);
+        } else if (type == MESSAGE_COMMAND && size == COMMAND_SIZE &&
+            (data.state == STATE_PLAYING || data.repairing || data.replaced)) {
+            receive_command(&buf);
         } else if (type == MESSAGE_DONE) {
-            if (!data.repairing) {
+            // reports still on their way may be about a city that is being replaced
+            if (!data.repairing && !data.replaced) {
                 receive_done(&buf, size);
             }
         } else {
@@ -691,6 +729,28 @@ static int run_session(int ticks)
     }
     // without a guest, or before one has connected properly, the host plays as usual
     return !data.is_host || data.state == STATE_LOADING || data.state == STATE_PLAYING;
+}
+
+void coop_city_replaced(void)
+{
+    if (!data.is_host || data.loading_snapshot ||
+        (data.state != STATE_LOADING && data.state != STATE_PLAYING)) {
+        return;
+    }
+    // a drag or a command waiting for the next step belongs to the old city
+    prepare_to_load();
+    data.num_commands = 0;
+    data.state = STATE_LOADING;
+    data.snapshot_hash = 0;
+    data.repairing = 0;
+    data.replaced = 1;
+    data.quick_repairs = 0;
+    data.done = data.step;
+}
+
+int coop_is_guest(void)
+{
+    return !data.is_host && data.state != STATE_OFF;
 }
 
 int coop_run(int ticks)
