@@ -120,10 +120,10 @@ the command carries the final values.
   the interface, pasting copied building settings, cart depot orders, cheat keys, and the campaign
   and mission windows.
 
-**View state** The empire map's scroll and selection, the city view's scroll position and
-bookmarks, the population graph shown and the animation frames that drawing advances (including
-the colosseum's picture) sit in the save but differ per player, so the state hash leaves them out. They still have to be kept local when a
-snapshot is loaded.
+**View state** The empire map's scroll and selection, the city view's scroll position and bookmarks,
+the population graph shown, the animation frames that drawing advances and the copy of them taken
+before building (including the colosseum's picture) sit in the save but differ per player, so the
+state hash leaves them out. They still have to be kept local when a snapshot is loaded.
 
 **Connection** (`src/net/coop.*`, `src/platform/net.*`, first version) `--host [ADDRESS:]PORT`
 waits for a guest while the host plays; `--join HOST:PORT` joins. Once the host is looking at the
@@ -212,8 +212,8 @@ city what the rarer commands need (trade policy buildings, requests, a distant b
 warehouse) and checks that those and the building and legion orders are applied or refused.
 
 Adding `--host` or `--join` to `--headless` plays a test game between two processes: both issue
-random commands, start, move and give up build drags, and draw the city now and then, the guest
-scrolls around, and the host stops after
+random commands, start, move, release and give up build drags, and draw the city now and then,
+the guest scrolls around, and the host stops after
 `--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
 joins. The host exits with 1 if the cities ever differ. Given to both, `--desync STEP` makes the
 guest run an extra tick, which must be repaired exactly once, and `--rejoin STEP` makes it leave
