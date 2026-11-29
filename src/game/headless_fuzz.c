@@ -64,6 +64,7 @@ typedef struct {
     char name[48];
     start_type type;
     void (*show)(void);
+    int advisor; // the advisor a window shown by a function returns to, or 0
     int value; // advisor, grid offset or formation id
 } start_window;
 
@@ -133,26 +134,27 @@ static void show_trade_opened(void)
 static const struct {
     const char *name;
     void (*show)(void);
+    int advisor; // the advisor the window is opened from, which it returns to, or 0
 } FUNCTION_STARTS[] = {
     { "city", window_city_show },
-    { "salary", window_set_salary_show },
-    { "donation", window_donate_to_city_show },
-    { "gift", window_gift_to_emperor_show },
-    { "festival", window_hold_festival_show },
-    { "games", show_hold_games },
-    { "race bet", window_race_bet_show },
-    { "labor priority", show_labor_priority },
+    { "salary", window_set_salary_show, ADVISOR_IMPERIAL },
+    { "donation", window_donate_to_city_show, ADVISOR_IMPERIAL },
+    { "gift", window_gift_to_emperor_show, ADVISOR_IMPERIAL },
+    { "festival", window_hold_festival_show, ADVISOR_ENTERTAINMENT },
+    { "games", show_hold_games, ADVISOR_ENTERTAINMENT },
+    { "race bet", window_race_bet_show, ADVISOR_ENTERTAINMENT },
+    { "labor priority", show_labor_priority, ADVISOR_LABOR },
     { "message list", window_message_list_show },
     { "message dialog", show_message_help },
     { "overlay menu", window_overlay_menu_show },
     { "military menu", window_military_menu_show },
     { "empire map", window_empire_show },
-    { "trade prices", show_trade_prices },
-    { "trade opened", show_trade_opened },
-    { "resource settings", show_resource_settings },
-    { "food resource settings", show_food_resource_settings },
+    { "trade prices", show_trade_prices, ADVISOR_TRADE },
+    { "trade opened", show_trade_opened, ADVISOR_TRADE },
+    { "resource settings", show_resource_settings, ADVISOR_TRADE },
+    { "food resource settings", show_food_resource_settings, ADVISOR_TRADE },
     { "trade ledger", window_trade_ledger_show },
-    { "epithets", window_epithets_show },
+    { "epithets", window_epithets_show, ADVISOR_RELIGION },
     { "pause menu", window_pause_menu_show },
     { "config", show_config },
 };
@@ -188,6 +190,7 @@ static void collect_starts(void)
     for (int i = 0; i < ARRAY_COUNT(FUNCTION_STARTS); i++) {
         start_window *start = add_start(START_FUNCTION, 0, FUNCTION_STARTS[i].name, -1);
         start->show = FUNCTION_STARTS[i].show;
+        start->advisor = FUNCTION_STARTS[i].advisor;
     }
     for (int advisor = ADVISOR_LABOR; advisor <= ADVISOR_CHIEF; advisor++) {
         add_start(START_ADVISOR, advisor, "advisor", advisor);
@@ -234,6 +237,9 @@ static void show_start(const start_window *start)
     window_city_show();
     switch (start->type) {
         case START_FUNCTION:
+            if (start->advisor) {
+                window_advisors_show_advisor(start->advisor);
+            }
             start->show();
             break;
         case START_ADVISOR:
