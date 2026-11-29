@@ -120,15 +120,14 @@ static void schedule_request_again(scenario_request *request)
     }
 }
 
-void scenario_request_show_ready_message(scenario_request *request)
+static void show_ready_message(scenario_request *request)
 {
     if (!request->can_comply_dialog_shown) {
         resource_type resource = request->resource;
         int resource_amount = city_resource_get_amount_for_request(resource, request->amount.requested);
         if (resource_amount >= (int) request->amount.requested) {
-            city_message_post(1, MESSAGE_REQUEST_CAN_COMPLY, request->id, 0);
             request->can_comply_dialog_shown = 1;
-
+            city_message_post(1, MESSAGE_REQUEST_CAN_COMPLY, request->id, 0);
         }
     }
 }
@@ -179,14 +178,7 @@ static void process_request(scenario_request *request)
                 schedule_request_again(request);
             }
         }
-        if (!request->can_comply_dialog_shown) {
-            resource_type resource = request->resource;
-            int resource_amount = city_resource_get_amount_for_request(resource, request->amount.requested);
-            if (resource_amount >= (int) request->amount.requested) {
-                request->can_comply_dialog_shown = 1;
-                city_message_post(1, MESSAGE_REQUEST_CAN_COMPLY, request->id, 0);
-            }
-        }
+        show_ready_message(request);
         return;
     }
 
@@ -204,6 +196,19 @@ static void process_request(scenario_request *request)
 void scenario_request_process(void)
 {
     array_foreach_callback(requests, process_request);
+}
+
+static void check_request_ready(scenario_request *request)
+{
+    if (request->resource && request->visible &&
+        (request->state == REQUEST_STATE_NORMAL || request->state == REQUEST_STATE_OVERDUE)) {
+        show_ready_message(request);
+    }
+}
+
+void scenario_request_check_ready(void)
+{
+    array_foreach_callback(requests, check_request_ready);
 }
 
 void scenario_request_dispatch(int id)

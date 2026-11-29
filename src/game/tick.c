@@ -138,6 +138,7 @@ static void advance_day(void)
         building_lighthouse_consume_timber();
     }
     tutorial_on_day_tick();
+    scenario_request_check_ready();
     if (config_get(CONFIG_GP_CH_YEARLY_AUTOSAVE) && game_time_month() == 11 && game_time_day() == 15) {
         // 0-based index so 11 = December, 15 = last day of the month
         game_file_make_yearly_autosave();

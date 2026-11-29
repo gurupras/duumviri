@@ -41,9 +41,6 @@ int city_request_get_status(int index)
                 return CITY_REQUEST_STATUS_NOT_ENOUGH_RESOURCES;
             }
         }
-        if (!request->can_comply_dialog_shown) {
-            scenario_request_show_ready_message((scenario_request *) request);
-        }
         return request->id + CITY_REQUEST_STATUS_MAX;
     }
     return 0;

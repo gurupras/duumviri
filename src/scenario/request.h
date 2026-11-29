@@ -67,9 +67,12 @@ void scenario_request_init(void);
 
 int scenario_request_new(void);
 
-void scenario_request_show_ready_message(scenario_request *request);
-
 void scenario_request_process(void);
+
+/**
+ * Posts a message, once, for each visible request the city has become able to meet.
+ */
+void scenario_request_check_ready(void);
 
 void scenario_request_dispatch(int id);
 
