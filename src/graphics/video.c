@@ -294,7 +294,7 @@ static void end_video(void)
 
 int video_start(const char *filename)
 {
-    data.is_playing = 0;
+    video_stop(); // one is still open if its window was replaced without being closed
     data.is_ended = 0;
 
     if (load_av1(filename) || load_mpg(filename) || load_smk(filename)) {

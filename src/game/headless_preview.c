@@ -24,7 +24,6 @@
 #include "game/tick.h"
 #include "game/undo.h"
 #include "graphics/screen.h"
-#include "graphics/video.h"
 #include "graphics/window.h"
 #include "input/mouse.h"
 #include "map/building.h"
@@ -238,8 +237,6 @@ static int load_city(void)
 {
     building_construction_cancel();
     building_construction_clear_type();
-    // a message's video stays open when its window is replaced, until no more files can be opened
-    video_stop();
     random_set_next_game_seed(options->game_seed);
     // Converting an old save gives out building ids, avoiding those the last city could still undo
     game_undo_disable();
@@ -1204,7 +1201,6 @@ static int load_city_for_case(const interface_case *c)
     // A message that pops up during the drag takes the mouse button with it, so let them all out now
     for (int i = 0; i < MESSAGE_FRAMES; i++) {
         city_message_process_queue();
-        video_stop();
     }
     window_city_show();
     return 1;
