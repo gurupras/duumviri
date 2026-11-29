@@ -75,7 +75,7 @@ host that carries on while a guest loads fresh would diverge.
   the snapshot.
 
 **UI writes to remove or turn into commands**
-Left: hover preview nudging animals, animation fields written by drawing, mission briefing loading
+Left: hover preview nudging animals (done for shared cities, see "Build command"), animation fields written by drawing, mission briefing loading
 the scenario while drawing, campaign queries that set the emperor rank, depot order button
 handlers, and showing a message popup (it marks the message read and moves the popup queue).
 
@@ -105,6 +105,8 @@ the command carries the final values.
   Messages are named by sequence number, because their positions move. A request or troop dispatch
   that can no longer be met is refused, so goods are sent once. The daily tick, not the sidebar or
   advisor, announces that a request can be met. The message list keeps its position to itself.
+- Done: construction with the build menu's tools, including clearing and repairing (see "Build
+  command"). A command now carries up to seven arguments.
 - Left: everything else listed above, and UI writes behind clicks and hover.
 
 **View state** The empire map's scroll and selection, the city view's scroll position and the
@@ -138,10 +140,26 @@ backups, property bitfields and routing grids.
   other player built meanwhile disappeared, and the saved aqueduct backup, bridge backup and
   routing counters stayed changed.
 
-A build command will have to carry what the preview or the player's own settings provide today:
-building rotation (also used by hedges and walls), bridge length and direction (calculated only
-while the ghost is drawn), and the answers to the repair and clear confirmations. Releasing a drag
-must lift the preview and issue the command instead of placing directly.
+**Build command** (`GAME_COMMAND_BUILD`) In a shared city, releasing a drag lifts the preview and
+issues a command instead of placing directly.
+
+- It carries the building type, the first and last tile, the player's rotation, variant and road
+  orientation, and the confirmation the player gave. Bridge length and direction are worked out from
+  the last tile when it runs.
+- Clearing a fort, monument or bridge, and repairing, ask before the command is issued. When it runs
+  nothing asks; what needs a yes is only done if the command carries the answer to that question. The
+  repair cost shown can differ from the cost paid if the city changed in between.
+- Running it uses nothing of this machine's selection, rotation or preview, and leaves them as they
+  were. Automatic cycling to the next variant happens for the releasing player at release.
+- It is refused if the type is not in the city's build menu or an argument is out of range, and
+  returns 0 when nothing was built. A placement that fails may still have cleared vegetation and
+  charged for it, as for a lone player.
+- Hovering no longer moves animals out of the way in a shared city. Trying to build on them does,
+  on both machines.
+- City warnings raised while it runs show to both players.
+- Placement reads `CONFIG_GP_*` settings (clearing trees, gates, roads under warehouses, bridges,
+  wolves, grand temples, barracks), which must be the host's on both machines.
+- The tile numbers assume both machines view the city from the same side (shared rotation).
 
 **Map rotation**
 Rotating rewrites map data and game logic reads the orientation, so both machines rotate on the
@@ -165,9 +183,11 @@ random commands and draw the city now and then, the guest scrolls around, and th
 `--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
 joins. The host exits with 1 if the states ever differ.
 
-`--previews` plays drags of many building tools twice, with and without previewing, while a second
-player builds and issues commands, and compares the saved city and passability grids after every
-tick.
+`--previews` first places drags of many building tools both directly and as build commands, with
+the executing side holding another tool's preview, and compares the saved city and passability grids.
+It also checks that bad build commands, and random ones that are refused, change neither. Then it
+plays drags twice, with and without previewing, while a second player builds and issues commands,
+and compares the same after every tick.
 
 **Saving to memory** does not exist (loading from memory does).
 
