@@ -16,6 +16,7 @@ typedef struct {
     int capture_interval;
     int commands; // also play a fixed list of player commands
     int sweep; // instead of comparing runs, open windows and report those that change the state
+    int previews; // instead of comparing runs, check that drag previews leave no trace, see headless_preview.h
 } headless_options;
 
 /**

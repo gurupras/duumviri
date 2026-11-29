@@ -11,6 +11,7 @@
 #include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
+#include "game/headless_preview.h"
 #include "game/resource.h"
 #include "game/settings.h"
 #include "game/tick.h"
@@ -499,6 +500,9 @@ int game_headless_run(const headless_options *options)
         return run_capture(options);
     }
 
+    if (options->previews) {
+        return game_headless_preview_run(options);
+    }
     if (options->sweep) {
         return run_sweep(options);
     }
