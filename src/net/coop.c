@@ -1,5 +1,6 @@
 #include "coop.h"
 
+#include "assets/assets.h"
 #include "building/construction.h"
 #include "core/buffer.h"
 #include "core/dir.h"
@@ -25,10 +26,12 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 2
+#define PROTOCOL_VERSION 3
 // before the saved game: random seed, hash interval, the host's rules
 #define SNAPSHOT_HEADER_SIZE (12 + GAME_RULES_SIZE)
 #define VERSION_LENGTH 64
+// magic, protocol, game version, picture numbering
+#define HELLO_SIZE (8 + VERSION_LENGTH + 8)
 #define HEADER_SIZE 5 // payload size and message type
 #define MAX_PAYLOAD_FROM_GUEST 256
 #define MAX_PAYLOAD_FROM_HOST (32 * 1024 * 1024)
@@ -41,7 +44,7 @@
 #define WAIT_NOTICE_MILLIS 5000
 
 typedef enum {
-    MESSAGE_HELLO = 1, // guest: magic, protocol, game version
+    MESSAGE_HELLO = 1, // guest: magic, protocol, game version, picture numbering
     MESSAGE_REFUSE, // host: reason
     MESSAGE_SNAPSHOT, // host: random seed, hash interval, rules, saved game
     MESSAGE_READY, // guest: state hash after loading the snapshot
@@ -320,10 +323,17 @@ static void start_snapshot(void)
     log_info("Co-op: sent the city to the guest, bytes:", 0, (int) size);
 }
 
+static void refuse(const char *reason)
+{
+    send_message(MESSAGE_REFUSE, reason, strlen(reason));
+    flush_output();
+    drop_peer(reason);
+}
+
 static void receive_hello(buffer *buf, size_t size)
 {
     char version[VERSION_LENGTH] = { 0 };
-    if (data.state != STATE_GREETING || size != 8 + VERSION_LENGTH ||
+    if (data.state != STATE_GREETING || size != HELLO_SIZE ||
         buffer_read_u32(buf) != PROTOCOL_MAGIC || buffer_read_u32(buf) != PROTOCOL_VERSION) {
         drop_peer("not a matching co-op game");
         return;
@@ -331,10 +341,11 @@ static void receive_hello(buffer *buf, size_t size)
     buffer_read_raw(buf, version, VERSION_LENGTH);
     version[VERSION_LENGTH - 1] = 0;
     if (strcmp(version, system_version()) != 0) {
-        const char *reason = "the host runs a different version of the game";
-        send_message(MESSAGE_REFUSE, reason, strlen(reason));
-        flush_output();
-        drop_peer(reason);
+        refuse("the host runs a different version of the game");
+        return;
+    }
+    if (read_hash(buf) != assets_fingerprint()) {
+        refuse("the two games have different graphics files, check the assets folder");
         return;
     }
     // the snapshot is taken once the host is looking at the city
@@ -479,7 +490,10 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
         } else if (type == MESSAGE_WAIT && data.state == STATE_GREETING && !size) {
             // receiving it was enough to show the host is there
         } else if (type == MESSAGE_REFUSE) {
-            drop_peer("the host refused: it runs a different version of the game");
+            char reason[160];
+            snprintf(reason, sizeof(reason), "the host refused: %.*s", size < 120 ? (int) size : 120,
+                (const char *) payload);
+            drop_peer(reason);
         } else {
             drop_peer("unexpected message");
         }
@@ -695,12 +709,14 @@ int coop_join(const char *address)
     data.step = 0;
     data.differ = 0;
     data.last_received = data.last_sent = time_get_millis();
-    uint8_t payload[8 + VERSION_LENGTH] = { 0 };
+    uint8_t payload[HELLO_SIZE] = { 0 };
     buffer buf;
     buffer_init(&buf, payload, sizeof(payload));
     buffer_write_u32(&buf, PROTOCOL_MAGIC);
     buffer_write_u32(&buf, PROTOCOL_VERSION);
     snprintf((char *) payload + 8, VERSION_LENGTH, "%s", system_version());
+    buffer_set(&buf, 8 + VERSION_LENGTH);
+    write_hash(&buf, assets_fingerprint());
     send_message(MESSAGE_HELLO, payload, sizeof(payload));
     flush_output();
     return data.peer != PLATFORM_NET_INVALID;

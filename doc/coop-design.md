@@ -129,7 +129,8 @@ city it saves a snapshot, picks a new random seed, and both load them. The host 
 back a state hash every 25 steps.
 
 Not there yet: after a mismatch or a lost connection the game just ends (the host plays on, the
-guest is on its own); only the game version is compared, not assets or data; building is not a
+guest is on its own); the game version and the numbering of pictures
+(asset names and frame counts, original graphics groups) are compared, not other data files; building is not a
 command, and a guest's direct changes to the city are not blocked (releasing a drag still builds on
 one machine only); campaign files are not shared.
 
@@ -207,6 +208,6 @@ tick.
 | 5 | Partner cursor, independent rotation, undo, headless server | Optional |
 
 Both machines must run the same build with the same `assets` folder: a run without
-the Augustus assets diverges from one with them, so the join handshake has to compare
-them. With identical assets, gcc and clang builds on one Linux machine produced the same
+the Augustus assets diverges from one with them, so the join handshake compares
+how pictures are numbered and refuses a mismatch. With identical assets, gcc and clang builds on one Linux machine produced the same
 state on the test cities. Mixed operating systems are untested.
