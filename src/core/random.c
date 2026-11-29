@@ -17,6 +17,11 @@ static struct {
     int pool_index;
     int32_t pool[MAX_RANDOM];
     time_t last_seed;
+    struct {
+        uint64_t state;
+        uint64_t next_seed;
+        int has_next_seed;
+    } game;
 } data;
 
 void random_init(void)
@@ -94,6 +99,35 @@ void random_save_state(buffer *buf)
 {
     buffer_write_u32(buf, data.iv1);
     buffer_write_u32(buf, data.iv2);
+}
+
+void random_set_next_game_seed(uint64_t seed)
+{
+    data.game.next_seed = seed;
+    data.game.has_next_seed = 1;
+}
+
+void random_start_game_sequence(void)
+{
+    data.game.state = data.game.has_next_seed ?
+        data.game.next_seed : (uint64_t) time(0) << 20 ^ (uint64_t) clock();
+    data.game.has_next_seed = 0;
+}
+
+int random_for_game(void)
+{
+    // splitmix64
+    uint64_t x = data.game.state += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    x ^= x >> 31;
+    return (int) (x & 0x7fffffff);
+}
+
+int random_between_for_game(int min, int max)
+{
+    int diff = max - min;
+    return diff > 0 ? min + random_for_game() % diff : min;
 }
 
 int random_from_stdlib(void) {

@@ -758,8 +758,15 @@ static void init_savegame_data(savegame_version_t version)
     }
 }
 
+// Every co-op player has to be in the same state after loading the same game
+static void reset_unsaved_state(void)
+{
+    random_start_game_sequence();
+}
+
 static void scenario_load_from_state(scenario_state *file, scenario_version_t version)
 {
+    reset_unsaved_state();
     resource_version_t resource_version = RESOURCE_ORIGINAL_VERSION;
     if (version > SCENARIO_LAST_NO_STATIC_RESOURCES) {
         resource_version = buffer_read_u32(file->resource_version);
@@ -899,6 +906,7 @@ static scenario_version_t save_version_to_scenario_version(savegame_version_t sa
 static void savegame_load_from_state(savegame_state *state, savegame_version_t version)
 {
     scenario_version_t scenario_version = save_version_to_scenario_version(version, state->scenario_version);
+    reset_unsaved_state();
     scenario_settings_load_state(state->scenario_campaign_mission,
         state->scenario_settings,
         state->scenario_is_custom,

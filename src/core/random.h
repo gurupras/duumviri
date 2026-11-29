@@ -68,6 +68,35 @@ void random_save_state(buffer *buf);
  */
 void random_load_state(buffer *buf);
 
+/**
+ * Sets the seed of the next sequence started by random_start_game_sequence, so that
+ * several players can use the same one
+ * @param seed Seed
+ */
+void random_set_next_game_seed(uint64_t seed);
+
+/**
+ * Starts a new sequence for random_for_game, called whenever a game or scenario is loaded.
+ * Seeded by the clock unless a seed was set.
+ */
+void random_start_game_sequence(void);
+
+/**
+ * Random number for anything that changes the state of the game. The same seed and the same
+ * calls give the same numbers. Do not call it from drawing or other interface code.
+ * @return Random non-negative integer
+ */
+int random_for_game(void);
+
+/**
+ * Like random_for_game, in the range [min, max)
+ */
+int random_between_for_game(int min, int max);
+
+/**
+ * Random number from the C library, seeded by the clock. Only for sound, graphics and
+ * other things that do not change the state of the game.
+ */
 int random_from_stdlib(void);
 
 int random_between_from_stdlib(int min, int max);

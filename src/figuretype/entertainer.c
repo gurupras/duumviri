@@ -64,7 +64,7 @@ static int determine_tourist_destination(int x, int y)
 
     int index;
 
-    index = random_from_stdlib() % total_venues;
+    index = random_for_game() % total_venues;
     building *b = building_get(building_list_large_item(index));
 
     return b->id;
