@@ -8,8 +8,12 @@
 #include "building/rotation.h"
 #include "building/type.h"
 #include "core/array.h"
+#include "core/direction.h"
 #include "core/random.h"
 #include "core/time.h"
+#include "figure/action.h"
+#include "figure/figure.h"
+#include "figuretype/animal.h"
 #include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
@@ -42,6 +46,9 @@
 #define BUILD_CANDIDATES 40
 #define RANDOM_COMMANDS 3000
 #define RANDOM_COMMANDS_PER_CITY 300
+#define ANIMAL_SITES 200
+#define ANIMAL_TRIES 30
+#define TICKS_BETWEEN_TRIES 20
 #define COUNT_OF(array) ((int) (sizeof(array) / sizeof(array[0])))
 
 typedef enum {
@@ -698,6 +705,151 @@ static int check_build_commands(void)
     return failed;
 }
 
+typedef struct {
+    const char *name;
+    building_type type;
+    int part; // which fifth-by-fifth block of a hippodrome the animal rests in
+} animal_case;
+
+static const animal_case ANIMAL_CASES[] = {
+    { "prefecture", BUILDING_PREFECTURE, 0 },
+    { "warehouse", BUILDING_WAREHOUSE, 0 },
+    { "reservoir", BUILDING_DRAGGABLE_RESERVOIR, 0 },
+    { "hippodrome", BUILDING_HIPPODROME, 2 },
+};
+
+// Open ground long enough for a hippodrome is too rare to hit by chance
+static int pick_hippodrome_site(int skip, int *x, int *y)
+{
+    int width, height;
+    map_grid_size(&width, &height);
+    for (int ty = 2; ty < height - 6; ty++) {
+        for (int tx = 2; tx < width - 16; tx++) {
+            int left = tx, top = ty;
+            building_construction_offset_start_from_orientation(&left, &top, 5);
+            if (map_tiles_are_clear(left, top, 5, TERRAIN_ALL, 1) &&
+                map_tiles_are_clear(left + 5, top, 5, TERRAIN_ALL, 1) &&
+                map_tiles_are_clear(left + 10, top, 5, TERRAIN_ALL, 1) && !skip--) {
+                *x = tx;
+                *y = ty;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static unsigned int add_resting_sheep(int x, int y)
+{
+    figure *f = figure_create(FIGURE_SHEEP, x, y, DIR_0_TOP);
+    f->action_state = FIGURE_ACTION_196_HERD_ANIMAL_AT_REST;
+    return f->id;
+}
+
+static int build_here(building_type type, int grid_offset, int *built)
+{
+    game_command command = { GAME_COMMAND_BUILD, { type, grid_offset, grid_offset, 0, 0, 1, 0 } };
+    uint64_t before = hash_map();
+    int result = game_command_execute(&command);
+    *built = hash_map() != before;
+    return result;
+}
+
+// A build over resting sheep places nothing, but asks them to move, the same way on every machine
+static int check_animals(void)
+{
+    static sample plain, with_preview;
+    int tested = 0, failed = 0;
+    for (int i = 0; i < COUNT_OF(ANIMAL_CASES); i++) {
+        const animal_case *a = &ANIMAL_CASES[i];
+        seed = options->clock_seed * 4099u + i;
+        int x = 0, y = 0, found = 0;
+        if (!load_city()) {
+            return -1;
+        }
+        for (int n = 0; n < ANIMAL_SITES && !found; n++) {
+            if (!building_menu_is_enabled(a->type) ||
+                !(a->part ? pick_hippodrome_site(n, &x, &y) : pick_anchor(ON_OPEN_LAND, &x, &y))) {
+                break;
+            }
+            building_construction_set_shared(1);
+            int built;
+            build_here(a->type, map_grid_offset(x, y), &built);
+            building_construction_set_shared(0);
+            found = built;
+        }
+        if (!found) {
+            printf("BUILD animals under a %s: not tested, found no site\n", a->name);
+            continue;
+        }
+        tested++;
+        int grid_offset = map_grid_offset(x, y);
+        int sheep_x = x, sheep_y = y;
+        if (a->part) {
+            building_construction_offset_start_from_orientation(&sheep_x, &sheep_y, 5);
+            sheep_x += 5 * a->part;
+        }
+        int ok = 1;
+        for (int preview = 0; preview < 2; preview++) {
+            if (!load_city()) {
+                return -1;
+            }
+            unsigned int id = add_resting_sheep(sheep_x, sheep_y);
+            building_construction_set_shared(1);
+            if (preview) {
+                drag d = { x - 1, y - 1, x + 2, y + 2 };
+                start_drag(BUILDING_ROAD, &d);
+            }
+            // pointing at it must not move it
+            figure_animal_try_nudge_at(grid_offset, map_grid_offset(sheep_x, sheep_y), 5);
+            if (figure_get(id)->action_state != FIGURE_ACTION_196_HERD_ANIMAL_AT_REST) {
+                printf("BUILD animals under a %s: pointing moved the sheep in a shared city\n", a->name);
+                ok = 0;
+            }
+            int built;
+            int result = build_here(a->type, grid_offset, &built);
+            if (built || !result || figure_get(id)->action_state != FIGURE_ACTION_197_HERD_ANIMAL_MOVING) {
+                printf("BUILD animals under a %s: returned %d, built %d, sheep action %d\n", a->name,
+                    result, built, figure_get(id)->action_state);
+                ok = 0;
+            }
+            if (preview) {
+                building_construction_lift_preview();
+                take_sample(&with_preview);
+                building_construction_redraw_preview();
+                building_construction_cancel();
+                building_construction_clear_type();
+            } else {
+                take_sample(&plain);
+            }
+            building_construction_set_shared(0);
+        }
+        if (!is_same_sample(&plain, &with_preview)) {
+            printf("BUILD animals under a %s: differs with a preview on the map\n", a->name);
+            ok = 0;
+        }
+        building_construction_set_shared(1);
+        int built = 0, tries = 0;
+        for (; tries < ANIMAL_TRIES && !built; tries++) {
+            for (int tick = 0; tick < TICKS_BETWEEN_TRIES; tick++) {
+                run_tick();
+            }
+            build_here(a->type, grid_offset, &built);
+        }
+        building_construction_set_shared(0);
+        if (!built) {
+            printf("BUILD animals under a %s: still nothing built after %d tries\n", a->name, tries);
+            ok = 0;
+        } else {
+            printf("BUILD animals under a %s: moved, built on try %d\n", a->name, tries);
+        }
+        failed += !ok;
+    }
+    printf("headless: %d builds over resting animals tested, %d failures\n", tested, failed);
+    fflush(stdout);
+    return failed;
+}
+
 int game_headless_preview_run(const headless_options *headless)
 {
     options = headless;
@@ -706,6 +858,11 @@ int game_headless_preview_run(const headless_options *headless)
     if (build_failures < 0) {
         return 2;
     }
+    int animal_failures = check_animals();
+    if (animal_failures < 0) {
+        return 2;
+    }
+    build_failures += animal_failures;
     int scenarios = 0, failed = 0, unlifted_noticed = 0, preview_only = 0, untested_tools = 0;
     building_construction_set_shared(1);
     for (int i = 0; i < COUNT_OF(TOOLS); i++) {
