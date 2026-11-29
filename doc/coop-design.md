@@ -75,7 +75,8 @@ host that carries on while a guest loads fresh would diverge.
   the snapshot.
 
 **UI writes to remove or turn into commands**
-Left: hover preview nudging animals, animation fields written by drawing, mission briefing loading
+A hover or drag preview no longer moves sheep and zebras aside in a shared city (it did so in one
+copy only); the build command should do it. Left: animation fields written by drawing, mission briefing loading
 the scenario while drawing, campaign queries that set the emperor rank, depot order button
 handlers, and showing a message popup (it marks the message read and moves the popup queue).
 

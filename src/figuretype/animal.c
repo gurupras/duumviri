@@ -22,6 +22,8 @@
 #include "scenario/map.h"
 #include "scenario/property.h"
 
+static int nudge_allowed = 1;
+
 static const map_point SEAGULL_OFFSETS[] = {
     {0, 0}, {0, -2}, {-2, 0}, {1, 2}, {2, 0}, {-3, 1}, {4, -3}, {-2, 4}, {0, 0}
 };
@@ -274,8 +276,16 @@ static int terrain_blocked_for_animals(int grid_offset)
         TERRAIN_BUILDING | TERRAIN_SHRUB | TERRAIN_MARSHLAND);
 }
 
+void figure_animal_set_nudge_allowed(int allowed)
+{
+    nudge_allowed = allowed;
+}
+
 void figure_animal_try_nudge_at(int building_center_tile_grid_offset, int animal_tile_offset, int building_size)
 {
+    if (!nudge_allowed) {
+        return;
+    }
     int figure_id = map_figure_at(animal_tile_offset);
     figure *f = figure_get(figure_id);
     if ((f->type == FIGURE_SHEEP || f->type == FIGURE_ZEBRA) 

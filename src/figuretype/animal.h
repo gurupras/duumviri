@@ -19,6 +19,12 @@ void figure_hippodrome_horse_action(figure *f);
 
 void figure_hippodrome_horse_reroute(void);
 
+/**
+ * Sets whether previewing a building may move animals out of its way. It must not in a shared
+ * city: only the player who is previewing would see them move.
+ */
+void figure_animal_set_nudge_allowed(int allowed);
+
 void figure_animal_try_nudge_at(int building_center_tile_grid_offset, int animal_tile_offset, int building_size);
 
 #endif // FIGURETYPE_ANIMAL_H
