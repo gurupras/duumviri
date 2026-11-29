@@ -1,6 +1,8 @@
 #ifndef GAME_COMMAND_H
 #define GAME_COMMAND_H
 
+#include "building/construction.h"
+
 #include <stdint.h>
 
 /**
@@ -37,10 +39,21 @@ typedef enum {
     GAME_COMMAND_MARK_MESSAGE_READ, // message sequence number
     GAME_COMMAND_DELETE_MESSAGE, // message sequence number
     GAME_COMMAND_DELETE_MESSAGES, // game_command_message_set
+    GAME_COMMAND_BUILD, // game_command_build_arg: builds, clears or repairs what a player dragged out
     GAME_COMMAND_MAX
 } game_command_type;
 
-#define GAME_COMMAND_MAX_ARGS 2
+#define GAME_COMMAND_MAX_ARGS 7
+
+typedef enum {
+    GAME_COMMAND_BUILD_TYPE, // building_type, which the build menu must offer at the time
+    GAME_COMMAND_BUILD_START, // grid offset where the drag started
+    GAME_COMMAND_BUILD_END, // grid offset where it ended, which is where a single building goes
+    GAME_COMMAND_BUILD_ROTATION, // 0 to 3
+    GAME_COMMAND_BUILD_VARIANT, // which of the building's looks
+    GAME_COMMAND_BUILD_ROAD_ORIENTATION, // 1 or 2
+    GAME_COMMAND_BUILD_CONFIRMED // building_construction_question the player said yes to
+} game_command_build_arg;
 
 typedef enum {
     GAME_COMMAND_MESSAGES_COMMON, // all but the scenario's own messages
@@ -63,6 +76,9 @@ int game_command_execute(const game_command *command);
  * not rely on it having been applied: in a co-op game it will be applied at a later tick.
  */
 void game_command_issue(game_command_type type, int arg0, int arg1);
+
+/** Issues the build command for an order, in the same way as game_command_issue() */
+void game_command_issue_build(const building_construction_order *order);
 
 /**
  * Makes game_command_issue() pass commands to the handler instead of applying them.
