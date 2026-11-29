@@ -206,6 +206,12 @@ typedef struct {
 
 void city_message_init_scenario(void);
 
+/**
+ * The id of the message with a sequence number, which stays the same when messages move.
+ * Returns -1 if there is no such message.
+ */
+int city_message_find_by_sequence(int sequence);
+
 void city_message_init_problem_areas(void);
 
 void city_message_disable_sound_for_next_message(void);
@@ -238,8 +244,6 @@ int city_message_mark_population_shown(int population);
 
 const city_message *city_message_get(int message_id);
 
-int city_message_set_current(int message_id);
-
 void city_message_mark_read(int message_id);
 
 void city_message_delete(int message_id);
@@ -249,12 +253,6 @@ int city_message_count(void);
 int city_message_problem_area_count(void);
 
 int city_message_next_problem_area_grid_offset(void);
-
-void city_message_clear_scroll(void);
-
-int city_message_scroll_position(void);
-
-void city_message_set_scroll_position(int scroll_position);
 
 void city_message_save_state(buffer *messages, buffer *extra, buffer *counts, buffer *delays, buffer *population);
 

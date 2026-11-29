@@ -75,8 +75,8 @@ host that carries on while a guest loads fresh would diverge.
 
 **UI writes to remove or turn into commands**
 Left: hover preview nudging animals, animation fields written by drawing, mission briefing loading
-the scenario while drawing, campaign queries that set the emperor rank, and writes in button
-handlers (depot orders, military empire service, message read and delete).
+the scenario while drawing, campaign queries that set the emperor rank, depot order button
+handlers, and showing a message popup (it marks the message read and moves the popup queue).
 
 **Commands (roughly 100, against 35 in the fork)**
 Construction about 10, building settings 33, military 15, trade 13, imperial requests 6,
@@ -100,6 +100,10 @@ the command carries the final values.
   policies and opening a trade route. A command refuses a policy already in force and a route
   already open, so two players making the same choice pay once. The windows play their sound or
   show their confirmation without waiting for the result.
+- Done: imperial requests, the military empire service switch, and reading and deleting messages.
+  Messages are named by sequence number, because their positions move. A request or troop dispatch
+  that can no longer be met is refused, so goods are sent once. The daily tick, not the sidebar or
+  advisor, announces that a request can be met. The message list keeps its position to itself.
 - Left: everything else listed above, and UI writes behind clicks and hover.
 
 **View state** The empire map's scroll and selection sit in the save but differ per player, so the

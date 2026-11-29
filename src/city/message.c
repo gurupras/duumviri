@@ -50,8 +50,6 @@ static struct {
     int problem_count;
     int problem_index;
     time_millis problem_last_click_time;
-
-    int scroll_position;
 } data;
 
 static int should_play_sound = 1;
@@ -542,9 +540,14 @@ const city_message *city_message_get(int message_id)
     return &data.messages[message_id];
 }
 
-int city_message_set_current(int message_id)
+int city_message_find_by_sequence(int sequence)
 {
-    return data.current_message_id = message_id;
+    for (int i = 0; i < data.total_messages; i++) {
+        if (data.messages[i].message_type && data.messages[i].sequence == sequence) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 void city_message_mark_read(int message_id)
@@ -661,21 +664,6 @@ int city_message_next_problem_area_grid_offset(void)
         }
     }
     return 0;
-}
-
-void city_message_clear_scroll(void)
-{
-    data.scroll_position = 0;
-}
-
-int city_message_scroll_position(void)
-{
-    return data.scroll_position;
-}
-
-void city_message_set_scroll_position(int scroll_position)
-{
-    data.scroll_position = scroll_position;
 }
 
 void city_message_save_state(buffer *messages, buffer *extra, buffer *counts, buffer *delays, buffer *population)

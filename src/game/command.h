@@ -31,10 +31,21 @@ typedef enum {
     GAME_COMMAND_SET_EXPORT_OVER, // resource, amount kept in store when exporting, 0 to 100
     GAME_COMMAND_SET_TRADE_POLICY, // trade_policy_type, trade_policy; costs money
     GAME_COMMAND_OPEN_TRADE_ROUTE, // empire city id; costs money and maybe goods
+    GAME_COMMAND_DISPATCH_REQUEST, // scenario request id: sends the goods or money asked for
+    GAME_COMMAND_DISPATCH_TROOPS, // sends the legions on empire service to the distant battle
+    GAME_COMMAND_SET_EMPIRE_SERVICE, // formation id of a legion, 0 or 1
+    GAME_COMMAND_MARK_MESSAGE_READ, // message sequence number
+    GAME_COMMAND_DELETE_MESSAGE, // message sequence number
+    GAME_COMMAND_DELETE_MESSAGES, // game_command_message_set
     GAME_COMMAND_MAX
 } game_command_type;
 
 #define GAME_COMMAND_MAX_ARGS 2
+
+typedef enum {
+    GAME_COMMAND_MESSAGES_COMMON, // all but the scenario's own messages
+    GAME_COMMAND_MESSAGES_READ
+} game_command_message_set;
 
 typedef struct {
     int32_t type;

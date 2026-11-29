@@ -766,7 +766,7 @@ static void confirm_nothing(int accepted, int checked)
 static void confirm_send_troops(int accepted, int checked)
 {
     if (accepted) {
-        formation_legions_dispatch_to_distant_battle();
+        game_command_issue(GAME_COMMAND_DISPATCH_TROOPS, 0, 0);
         window_empire_show();
     }
 }
@@ -774,7 +774,7 @@ static void confirm_send_troops(int accepted, int checked)
 static void confirm_send_goods(int accepted, int checked)
 {
     if (accepted) {
-        scenario_request_dispatch(data.selected_request_id);
+        game_command_issue(GAME_COMMAND_DISPATCH_REQUEST, data.selected_request_id, 0);
         if (!checked && city_resource_is_stockpiled(data.selected_resource)) {
             game_command_issue(GAME_COMMAND_SET_STOCKPILED, data.selected_resource, 0);
         }
@@ -796,7 +796,6 @@ static void button_handle_request(const generic_button *button)
     const request *r = &data.requests[index];
 
     if (status) {
-        city_military_clear_empire_service_legions();
         switch (status) {
             case CITY_REQUEST_STATUS_NO_LEGIONS_AVAILABLE:
                 window_popup_dialog_show(POPUP_DIALOG_NO_LEGIONS_AVAILABLE, confirm_nothing, 0);

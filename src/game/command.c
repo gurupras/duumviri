@@ -16,13 +16,17 @@
 #include "city/labor.h"
 #include "city/message.h"
 #include "city/migration.h"
+#include "city/military.h"
 #include "city/ratings.h"
+#include "city/request.h"
 #include "city/resource.h"
 #include "city/trade_policy.h"
 #include "city/victory.h"
 #include "empire/city.h"
 #include "figure/formation.h"
+#include "figure/formation_legion.h"
 #include "game/resource.h"
+#include "scenario/request.h"
 
 #define LABOR_CATEGORIES 9
 #define SALARY_RANKS 11
@@ -253,6 +257,79 @@ static int open_trade_route(int city_id)
     return 1;
 }
 
+static int dispatch_request(int request_id)
+{
+    if (request_id < 0 || request_id >= (int) scenario_request_count_total() ||
+        !scenario_request_can_comply(request_id)) {
+        return 0;
+    }
+    scenario_request_dispatch(request_id);
+    return 1;
+}
+
+static int dispatch_troops(void)
+{
+    if (!city_request_has_troop_request() ||
+        city_request_get_status(0) != CITY_REQUEST_STATUS_CONFIRM_SEND_LEGIONS) {
+        return 0;
+    }
+    formation_legions_dispatch_to_distant_battle();
+    city_military_clear_empire_service_legions();
+    return 1;
+}
+
+static int set_empire_service(int formation_id, int serving)
+{
+    if (formation_id <= 0 || formation_id >= formation_count() || !is_between(serving, 0, 1)) {
+        return 0;
+    }
+    const formation *m = formation_get(formation_id);
+    if (!m->in_use || !m->is_legion) {
+        return 0;
+    }
+    if (m->empire_service != serving) {
+        formation_toggle_empire_service(formation_id);
+    }
+    formation_calculate_figures();
+    return 1;
+}
+
+static int mark_message_read(int sequence)
+{
+    int id = city_message_find_by_sequence(sequence);
+    if (id < 0) {
+        return 0;
+    }
+    city_message_mark_read(id);
+    return 1;
+}
+
+static int delete_message(int sequence)
+{
+    int id = city_message_find_by_sequence(sequence);
+    if (id < 0) {
+        return 0;
+    }
+    city_message_delete(id);
+    return 1;
+}
+
+static int delete_messages(int set)
+{
+    if (!is_between(set, GAME_COMMAND_MESSAGES_COMMON, GAME_COMMAND_MESSAGES_READ)) {
+        return 0;
+    }
+    for (int id = 0; id < city_message_count();) {
+        const city_message *msg = city_message_get(id);
+        if (set == GAME_COMMAND_MESSAGES_READ ? msg->is_read : msg->message_type != MESSAGE_CUSTOM_MESSAGE) {
+            city_message_delete(id);
+        } else {
+            id++;
+        }
+    }
+    return 1;
+}
+
 int game_command_execute(const game_command *command)
 {
     int arg0 = command->args[0];
@@ -296,6 +373,18 @@ int game_command_execute(const game_command *command)
             return set_trade_policy(arg0, arg1);
         case GAME_COMMAND_OPEN_TRADE_ROUTE:
             return open_trade_route(arg0);
+        case GAME_COMMAND_DISPATCH_REQUEST:
+            return dispatch_request(arg0);
+        case GAME_COMMAND_DISPATCH_TROOPS:
+            return dispatch_troops();
+        case GAME_COMMAND_SET_EMPIRE_SERVICE:
+            return set_empire_service(arg0, arg1);
+        case GAME_COMMAND_MARK_MESSAGE_READ:
+            return mark_message_read(arg0);
+        case GAME_COMMAND_DELETE_MESSAGE:
+            return delete_message(arg0);
+        case GAME_COMMAND_DELETE_MESSAGES:
+            return delete_messages(arg0);
         default:
             return 0;
     }

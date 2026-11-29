@@ -6,6 +6,7 @@
 #include "city/view.h"
 #include "core/calc.h"
 #include "figure/formation_legion.h"
+#include "game/command.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
 #include "graphics/image.h"
@@ -302,8 +303,10 @@ static void button_empire_service(const generic_button *button)
 {
     int legion_id = button->parameter1;
     int formation_id = formation_for_legion(legion_id + scrollbar.scroll_position);
-    formation_toggle_empire_service(formation_id);
-    formation_calculate_figures();
+    if (formation_id) {
+        game_command_issue(GAME_COMMAND_SET_EMPIRE_SERVICE, formation_id,
+            !formation_get(formation_id)->empire_service);
+    }
     window_invalidate();
 }
 

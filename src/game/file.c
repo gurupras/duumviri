@@ -84,6 +84,7 @@
 #include "scenario/scenario.h"
 #include "sound/city.h"
 #include "sound/music.h"
+#include "window/message_list.h"
 
 #include <string.h>
 #include <time.h>
@@ -325,7 +326,7 @@ static void initialize_saved_game(void)
 
     map_natives_check_land(0);
 
-    city_message_clear_scroll();
+    window_message_list_reset_scroll();
 
     game_cheat_reset_markets_filled();
 

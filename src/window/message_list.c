@@ -167,11 +167,13 @@ static void init(void)
 {
     game_command_issue(GAME_COMMAND_SORT_MESSAGES, 0, 0);
     select_messages();
-    scrollbar_init(&scrollbar, city_message_scroll_position(), data.message_count);
+    scrollbar_init(&scrollbar, scrollbar.scroll_position, data.message_count);
 }
 
 static void draw_background(void)
 {
+    // messages can come and go while the list is open
+    select_messages();
     window_city_draw_all();
 
     graphics_in_dialog();
@@ -334,7 +336,6 @@ static void handle_input(const mouse *m, const hotkeys *h)
 
 static void on_scroll(void)
 {
-    city_message_set_scroll_position(scrollbar.scroll_position);
     window_invalidate();
 }
 
@@ -354,10 +355,10 @@ static void button_close(int param1, int param2)
 static void button_message(const generic_button *button)
 {
     int index = button->parameter1;
-    int id = data.filtered_message_list[city_message_set_current(scrollbar.scroll_position + index)];
+    int id = data.filtered_message_list[scrollbar.scroll_position + index];
     if (id < city_message_count()) {
         const city_message *msg = city_message_get(id);
-        city_message_mark_read(id);
+        game_command_issue(GAME_COMMAND_MARK_MESSAGE_READ, msg->sequence, 0);
         if (msg->message_type != MESSAGE_CUSTOM_MESSAGE) {
             window_message_dialog_show_city_message(
                 city_message_get_text_id(msg->message_type),
@@ -373,39 +374,23 @@ static void button_message(const generic_button *button)
 static void button_delete(const generic_button *button)
 {
     int id_to_delete = button->parameter1;
-    int id = city_message_set_current(scrollbar.scroll_position + id_to_delete);
+    int id = scrollbar.scroll_position + id_to_delete;
     if (id < data.message_count) {
-        city_message_delete(data.filtered_message_list[id]);
-        select_messages();
+        const city_message *msg = city_message_get(data.filtered_message_list[id]);
+        game_command_issue(GAME_COMMAND_DELETE_MESSAGE, msg->sequence, 0);
         window_invalidate();
     }
 }
 
 static void button_delete_all_common(const generic_button *button)
 {
-    for (int id = 0; id < city_message_count();) {
-        const city_message *msg = city_message_get(id);
-        if (msg->message_type != MESSAGE_CUSTOM_MESSAGE) {
-            city_message_delete(id);
-        } else {
-            id++;
-        }
-    }
-    select_messages();
+    game_command_issue(GAME_COMMAND_DELETE_MESSAGES, GAME_COMMAND_MESSAGES_COMMON, 0);
     window_invalidate();
 }
 
 static void button_delete_all_read(const generic_button *button)
 {
-    for (int id = 0; id < city_message_count();) {
-        const city_message *msg = city_message_get(id);
-        if (msg->is_read) {
-            city_message_delete(id);
-        } else {
-            id++;
-        }
-    }
-    select_messages();
+    game_command_issue(GAME_COMMAND_DELETE_MESSAGES, GAME_COMMAND_MESSAGES_READ, 0);
     window_invalidate();
 }
 
@@ -443,6 +428,11 @@ static void button_cycle_message_type(const generic_button *button)
     }
     select_messages();
     window_invalidate();
+}
+
+void window_message_list_reset_scroll(void)
+{
+    scrollbar.scroll_position = 0;
 }
 
 void window_message_list_show(void)

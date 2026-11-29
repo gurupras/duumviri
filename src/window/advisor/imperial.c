@@ -198,8 +198,7 @@ static void confirm_nothing(int accepted, int checked)
 static void confirm_send_troops(int accepted, int checked)
 {
     if (accepted) {
-        formation_legions_dispatch_to_distant_battle();
-        city_military_clear_empire_service_legions();
+        game_command_issue(GAME_COMMAND_DISPATCH_TROOPS, 0, 0);
         window_empire_show();
     }
 }
@@ -207,7 +206,7 @@ static void confirm_send_troops(int accepted, int checked)
 static void confirm_send_goods(int accepted, int checked)
 {
     if (accepted) {
-        scenario_request_dispatch(selected_request_id);
+        game_command_issue(GAME_COMMAND_DISPATCH_REQUEST, selected_request_id, 0);
         if (!checked && city_resource_is_stockpiled(selected_resource)) {
             game_command_issue(GAME_COMMAND_SET_STOCKPILED, selected_resource, 0);
         }

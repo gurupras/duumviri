@@ -6,6 +6,7 @@
 #include "core/calc.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
+#include "game/command.h"
 #include "graphics/arrow_button.h"
 #include "graphics/generic_button.h"
 #include "graphics/graphics.h"
@@ -688,6 +689,6 @@ static void button_deploy_or_recall_legion(const generic_button *button)
 
 static void button_empire_service(const generic_button *button)
 {
-    formation_toggle_empire_service(data.active_legion.formation_id);
-    formation_calculate_figures();
+    game_command_issue(GAME_COMMAND_SET_EMPIRE_SERVICE, data.active_legion.formation_id,
+        !formation_get(data.active_legion.formation_id)->empire_service);
 }
