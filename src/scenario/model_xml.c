@@ -180,7 +180,7 @@ int scenario_model_export_to_xml(const char *filename)
 {
     buffer buf;
     int buf_size = XML_EXPORT_MAX_SIZE;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     if (!buf_data) {
         log_error("Unable to allocate buffer to export model data XML", 0, 0);
         free(buf_data);

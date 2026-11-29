@@ -126,7 +126,7 @@ static void save_campaign_player_data(void)
 {
     buffer buf;
     int buf_size = 1024 + 512 * data.campaigns.size;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     if (!buf_data) {
         log_error("Unable to save campaign player data. Out of memory", 0, 0);
         return;
