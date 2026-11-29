@@ -5,6 +5,7 @@
 #include "building/connectable.h"
 #include "building/construction_building.h"
 #include "building/construction_clear.h"
+#include "building/construction_preview.h"
 #include "building/construction_routed.h"
 #include "building/construction_warning.h"
 #include "building/count.h"
@@ -23,6 +24,7 @@
 #include "core/config.h"
 #include "core/image.h"
 #include "figure/formation.h"
+#include "game/speed.h"
 #include "game/undo.h"
 #include "graphics/window.h"
 #include "map/aqueduct.h"
@@ -65,7 +67,7 @@ enum {
     PLACE_RESERVOIR_EXISTS = 2
 };
 
-static struct {
+typedef struct {
     building_type type;
     int in_progress;
     map_tile start;
@@ -83,7 +85,15 @@ static struct {
     int start_offset_x_view;
     int start_offset_y_view;
     int cycle_step;
-} data;
+} construction_state;
+
+static construction_state data;
+
+static struct {
+    int shared; // the city is shared with another player
+    int lifted;
+    construction_state drag; // the state of this module while the preview is lifted
+} preview;
 
 static int last_items_cleared;
 
@@ -649,8 +659,20 @@ int building_construction_can_rotate(void)
     return building_rotation_type_has_rotations(data.type);
 }
 
+// Takes a drag preview off the map, back to how the map was before the drag started
+static void remove_drag_preview(void)
+{
+    building_construction_preview_restore_map();
+    map_property_clear_constructing_and_deleted();
+    data.in_progress = 0;
+    data.cost_preview = 0;
+}
+
 void building_construction_set_type(building_type type, int setup_rotation)
 {
+    if (preview.shared && data.in_progress) {
+        remove_drag_preview();
+    }
     if (type != data.type) {
         building_rotation_remove_rotation();
     }
@@ -752,6 +774,43 @@ int building_construction_in_progress(void)
     return data.in_progress;
 }
 
+void building_construction_set_shared(int shared)
+{
+    preview.shared = shared;
+    game_undo_set_allowed(!shared);
+    game_speed_set_shared(shared);
+}
+
+// Prepares the distances that routed building types follow. Returns 0 if the drag can't start here.
+static int calculate_drag_routes(void)
+{
+    int can_start = 1;
+    switch (data.type) {
+        case BUILDING_ROAD:
+            can_start = map_routing_calculate_distances_for_building(
+                ROUTED_BUILDING_ROAD, data.start.x, data.start.y);
+            break;
+        case BUILDING_AQUEDUCT:
+            can_start = map_routing_calculate_distances_for_building(
+                ROUTED_BUILDING_AQUEDUCT, data.start.x, data.start.y);
+            break;
+        case BUILDING_DRAGGABLE_RESERVOIR:
+            can_start = map_routing_calculate_distances_for_building(
+                ROUTED_BUILDING_DRAGGABLE_RESERVOIR, data.start.x, data.start.y);
+            break;
+        case BUILDING_WALL:
+            can_start = map_routing_calculate_distances_for_building(
+                ROUTED_BUILDING_WALL, data.start.x, data.start.y);
+            break;
+        case BUILDING_HIGHWAY:
+            can_start = map_routing_calculate_distances_for_building(
+                ROUTED_BUILDING_HIGHWAY, data.start.x, data.start.y);
+        default:
+            break;
+    }
+    return can_start;
+}
+
 void building_construction_start(int x, int y, int grid_offset)
 {
     if (data.type == BUILDING_HIGHWAY) {
@@ -762,33 +821,12 @@ void building_construction_start(int x, int y, int grid_offset)
     data.start.x = data.end.x = x;
     data.start.y = data.end.y = y;
 
+    data.end.grid_offset = grid_offset;
+
+    building_construction_preview_save_map();
     if (game_undo_start_build(data.type)) {
         data.in_progress = 1;
-        int can_start = 1;
-        switch (data.type) {
-            case BUILDING_ROAD:
-                can_start = map_routing_calculate_distances_for_building(
-                    ROUTED_BUILDING_ROAD, data.start.x, data.start.y);
-                break;
-            case BUILDING_AQUEDUCT:
-                can_start = map_routing_calculate_distances_for_building(
-                    ROUTED_BUILDING_AQUEDUCT, data.start.x, data.start.y);
-                break;
-            case BUILDING_DRAGGABLE_RESERVOIR:
-                can_start = map_routing_calculate_distances_for_building(
-                    ROUTED_BUILDING_DRAGGABLE_RESERVOIR, data.start.x, data.start.y);
-                break;
-            case BUILDING_WALL:
-                can_start = map_routing_calculate_distances_for_building(
-                    ROUTED_BUILDING_WALL, data.start.x, data.start.y);
-                break;
-            case BUILDING_HIGHWAY:
-                can_start = map_routing_calculate_distances_for_building(
-                    ROUTED_BUILDING_HIGHWAY, data.start.x, data.start.y);
-            default:
-                break;
-        }
-        if (!can_start) {
+        if (!calculate_drag_routes()) {
             building_construction_cancel();
         }
     }
@@ -842,6 +880,15 @@ int building_construction_is_updatable(void)
 
 void building_construction_cancel(void)
 {
+    if (preview.shared && data.in_progress) {
+        // Undo restores less than the preview changes, which would leave the two cities different
+        remove_drag_preview();
+        if (!building_construction_is_updatable()) {
+            building_construction_clear_type();
+        }
+        building_rotation_reset_rotation();
+        return;
+    }
     map_property_clear_constructing_and_deleted();
     if (data.in_progress && building_construction_is_updatable()) {
         game_undo_restore_building_state();
@@ -1462,4 +1509,41 @@ void building_construction_reset_draw_as_constructing(void)
 int building_construction_draw_as_constructing(void)
 {
     return data.draw_as_constructing;
+}
+
+void building_construction_lift_preview(void)
+{
+    if (preview.lifted) {
+        return;
+    }
+    preview.drag = data;
+    preview.lifted = 1;
+    if (data.in_progress) {
+        remove_drag_preview();
+    } else {
+        // marks left by hovering over the map
+        map_property_clear_constructing_and_deleted();
+    }
+    data.type = BUILDING_NONE;
+}
+
+void building_construction_redraw_preview(void)
+{
+    if (!preview.lifted) {
+        return;
+    }
+    preview.lifted = 0;
+    data = preview.drag;
+    if (!data.in_progress) {
+        return;
+    }
+    // Not building_construction_start(): the drag has to survive even if what the other player
+    // built means no route can start here any more
+    data.in_progress = 0;
+    building_construction_preview_save_map();
+    if (game_undo_start_build(data.type)) {
+        data.in_progress = 1;
+        calculate_drag_routes();
+        building_construction_update(0, 0, 0);
+    }
 }
