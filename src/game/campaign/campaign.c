@@ -9,6 +9,7 @@
 #include "game/campaign/original.h"
 #include "game/campaign/player_data.h"
 #include "game/campaign/xml.h"
+#include "game/command.h"
 #include "game/file.h"
 #include "translation/translation.h"
 
@@ -156,9 +157,10 @@ static int resolve_rank(int rank)
 {
     if (rank == RANK_INHERITED) {
         rank = city_emperor_rank();
-    } else {
+    } else if (!game_command_is_passed_on()) {
         /* rank is set to the starting rank on the mission list
-            so here we have to set it right if the mission has a different fixed rank */
+            so here we have to set it right if the mission has a different fixed rank.
+            Windows look missions up whenever they are drawn, so a shared city is left alone */
         city_emperor_set_rank(rank);
     }
     return rank;
