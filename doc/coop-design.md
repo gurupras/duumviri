@@ -178,8 +178,8 @@ issues a command instead of placing directly.
   building again later succeeds. The command then returns 1. Only buildings that animals can block
   matter here: single buildings and reservoirs.
 - City warnings raised while it runs show to both players.
-- Placement reads `CONFIG_GP_*` settings (clearing trees, gates, roads under warehouses, bridges,
-  wolves, grand temples, barracks), which must be the host's on both machines.
+- Placement reads gameplay options (clearing trees, gates, roads under warehouses, bridges,
+  wolves, grand temples, barracks), which are the host's on both machines (see "Rules").
 - The tile numbers assume both machines view the city from the same side (shared rotation).
 
 **Map rotation**
