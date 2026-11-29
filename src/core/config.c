@@ -156,6 +156,10 @@ static const char *ini_string_keys[] = {
 };
 
 static int values[CONFIG_MAX_ENTRIES];
+static struct {
+    int value;
+    int used;
+} shared[CONFIG_MAX_ENTRIES];
 static char string_values[CONFIG_STRING_MAX_ENTRIES][CONFIG_STRING_VALUE_MAX];
 
 static int default_values[CONFIG_MAX_ENTRIES] = {
@@ -234,7 +238,23 @@ static const char default_string_values[CONFIG_STRING_MAX_ENTRIES][CONFIG_STRING
 
 int config_get(config_key key)
 {
+    return shared[key].used ? shared[key].value : values[key];
+}
+
+int config_get_own(config_key key)
+{
     return values[key];
+}
+
+void config_use_shared(config_key key, int value)
+{
+    shared[key].value = value;
+    shared[key].used = 1;
+}
+
+void config_restore_own(void)
+{
+    memset(shared, 0, sizeof(shared));
 }
 
 void config_set(config_key key, int value)

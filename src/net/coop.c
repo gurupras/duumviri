@@ -9,6 +9,7 @@
 #include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
+#include "game/rules.h"
 #include "game/system.h"
 #include "game/tick.h"
 #include "game/undo.h"
@@ -24,7 +25,9 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 1
+#define PROTOCOL_VERSION 2
+// before the saved game: random seed, hash interval, the host's rules
+#define SNAPSHOT_HEADER_SIZE (12 + GAME_RULES_SIZE)
 #define VERSION_LENGTH 64
 #define HEADER_SIZE 5 // payload size and message type
 #define MAX_PAYLOAD_FROM_GUEST 256
@@ -40,7 +43,7 @@
 typedef enum {
     MESSAGE_HELLO = 1, // guest: magic, protocol, game version
     MESSAGE_REFUSE, // host: reason
-    MESSAGE_SNAPSHOT, // host: random seed, hash interval, saved game
+    MESSAGE_SNAPSHOT, // host: random seed, hash interval, rules, saved game
     MESSAGE_READY, // guest: state hash after loading the snapshot
     MESSAGE_COMMAND, // guest: command
     MESSAGE_STEP, // host: step number, whether a tick runs, commands to apply first
@@ -150,6 +153,7 @@ static void drop_peer(const char *reason)
     data.num_commands = 0;
     game_command_set_handler(0);
     building_construction_set_shared(0);
+    game_rules_restore();
 }
 
 static void flush_output(void)
@@ -285,21 +289,28 @@ static void start_snapshot(void)
     fseek(fp, 0, SEEK_END);
     long size = ftell(fp);
     fseek(fp, 0, SEEK_SET);
-    uint8_t *payload = size > 0 && size < MAX_PAYLOAD_FROM_HOST - 12 ? malloc(size + 12) : 0;
-    int read = payload && fread(payload + 12, 1, size, fp) == (size_t) size;
+    uint8_t *payload = size > 0 && size < MAX_PAYLOAD_FROM_HOST - SNAPSHOT_HEADER_SIZE ?
+        malloc(size + SNAPSHOT_HEADER_SIZE) : 0;
+    int read = payload && fread(payload + SNAPSHOT_HEADER_SIZE, 1, size, fp) == (size_t) size;
     file_close(fp);
     // A new seed for each snapshot keeps the game random; the host picks it for both
     uint64_t seed = (uint64_t) time(0) << 20 ^ (uint64_t) clock() ^ system_get_ticks();
+    buffer buf;
+    if (read) {
+        buffer_init(&buf, payload, SNAPSHOT_HEADER_SIZE);
+        write_hash(&buf, seed);
+        buffer_write_u32(&buf, data.hash_interval);
+        game_rules_write(&buf);
+        // the host also keeps to these until the guest goes, even if its options change
+        buffer_set(&buf, 12);
+        game_rules_use(&buf);
+    }
     if (!read || !load_snapshot(seed)) {
         free(payload);
         drop_peer("unable to prepare the snapshot");
         return;
     }
-    buffer buf;
-    buffer_init(&buf, payload, 12);
-    write_hash(&buf, seed);
-    buffer_write_u32(&buf, data.hash_interval);
-    send_message(MESSAGE_SNAPSHOT, payload, size + 12);
+    send_message(MESSAGE_SNAPSHOT, payload, size + SNAPSHOT_HEADER_SIZE);
     free(payload);
     // the guest has had no reason to talk until now
     data.last_received = time_get_millis();
@@ -337,20 +348,21 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
         drop_peer("unexpected city");
         return;
     }
-    if (size <= 12) {
+    if (size <= SNAPSHOT_HEADER_SIZE) {
         drop_peer("empty city");
         return;
     }
     FILE *fp = file_open(snapshot_path(), "wb");
-    int written = fp && fwrite(payload + 12, 1, size - 12, fp) == size - 12;
+    size_t city_size = size - SNAPSHOT_HEADER_SIZE;
+    int written = fp && fwrite(payload + SNAPSHOT_HEADER_SIZE, 1, city_size, fp) == city_size;
     if (fp) {
         written = file_close(fp) && written;
     }
     buffer buf;
-    buffer_init(&buf, (void *) payload, 12);
+    buffer_init(&buf, (void *) payload, SNAPSHOT_HEADER_SIZE);
     uint64_t seed = read_hash(&buf);
     uint32_t interval = buffer_read_u32(&buf);
-    if (!written || !interval || !load_snapshot(seed)) {
+    if (!written || !interval || !game_rules_use(&buf) || !load_snapshot(seed)) {
         drop_peer("unable to load the city");
         return;
     }

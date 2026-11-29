@@ -1,0 +1,29 @@
+#ifndef GAME_RULES_H
+#define GAME_RULES_H
+
+#include "core/buffer.h"
+#include "core/config.h"
+
+/**
+ * The settings that change how the city behaves: difficulty, gods and the gameplay options.
+ * In a shared city every copy uses the host's, without touching the player's own settings.
+ */
+#define GAME_RULES_SIZE (4 * (CONFIG_MAX_ENTRIES + 2))
+
+/**
+ * Writes this player's own rules, GAME_RULES_SIZE bytes
+ */
+void game_rules_write(buffer *buf);
+
+/**
+ * Uses the rules written by game_rules_write() until game_rules_restore()
+ * @return 0 if they are not valid, leaving the rules as they were
+ */
+int game_rules_use(buffer *buf);
+
+/**
+ * Goes back to this player's own rules
+ */
+void game_rules_restore(void);
+
+#endif // GAME_RULES_H

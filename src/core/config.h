@@ -162,6 +162,22 @@ int config_get(config_key key);
 void config_set(config_key key, int value);
 
 /**
+ * Get this player's own value, even while a shared one is in use
+ */
+int config_get_own(config_key key);
+
+/**
+ * Makes config_get() return another value, such as the host's in a shared city.
+ * The player's own value is kept: config_set() changes it and config_save() writes it.
+ */
+void config_use_shared(config_key key, int value);
+
+/**
+ * Makes config_get() return the player's own values again
+ */
+void config_restore_own(void);
+
+/**
  * Get a string config value
  * @param key String key
  * @return Config value, is always non-NULL but may be an empty string
