@@ -4,9 +4,13 @@
 #include "building/construction.h"
 #include "building/destruction.h"
 #include "building/menu.h"
+#include "building/monument.h"
 #include "building/properties.h"
 #include "building/rotation.h"
 #include "building/type.h"
+#include "city/buildings.h"
+#include "city/message.h"
+#include "city/view.h"
 #include "core/array.h"
 #include "core/direction.h"
 #include "core/random.h"
@@ -18,11 +22,17 @@
 #include "game/file.h"
 #include "game/file_io.h"
 #include "game/tick.h"
+#include "game/undo.h"
+#include "graphics/screen.h"
+#include "graphics/video.h"
+#include "graphics/window.h"
+#include "input/mouse.h"
 #include "map/building.h"
 #include "map/bridge.h"
 #include "map/building_tiles.h"
 #include "map/grid.h"
 #include "map/property.h"
+#include "map/routing.h"
 #include "map/routing_data.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
@@ -49,6 +59,10 @@
 #define ANIMAL_SITES 5000
 #define ANIMAL_TRIES 30
 #define TICKS_BETWEEN_TRIES 20
+#define HIPPODROME_CLEARINGS 40
+#define INTERFACE_CANDIDATES 30
+#define ROUTE_COUNTERS_SIZE 16
+#define MESSAGE_FRAMES 1000
 #define COUNT_OF(array) ((int) (sizeof(array) / sizeof(array[0])))
 
 typedef enum {
@@ -224,7 +238,11 @@ static int load_city(void)
 {
     building_construction_cancel();
     building_construction_clear_type();
+    // a message's video stays open when its window is replaced, until no more files can be opened
+    video_stop();
     random_set_next_game_seed(options->game_seed);
+    // Converting an old save gives out building ids, avoiding those the last city could still undo
+    game_undo_disable();
     if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
         fprintf(stderr, "headless: unable to load %s\n", options->save_file);
         return 0;
@@ -535,6 +553,147 @@ static int compare(const char *name, const char *when, const sample *expected)
     return 0;
 }
 
+// Open ground long enough for a hippodrome is too rare to hit by chance
+static int pick_hippodrome_site(int skip, int *x, int *y)
+{
+    int width, height;
+    map_grid_size(&width, &height);
+    for (int ty = 2; ty < height - 6; ty++) {
+        for (int tx = 2; tx < width - 16; tx++) {
+            int left = tx, top = ty;
+            building_construction_offset_start_from_orientation(&left, &top, 5);
+            if (map_tiles_are_clear(left, top, 5, TERRAIN_ALL, 1) &&
+                map_tiles_are_clear(left + 5, top, 5, TERRAIN_ALL, 1) &&
+                map_tiles_are_clear(left + 10, top, 5, TERRAIN_ALL, 1) && !skip--) {
+                *x = tx;
+                *y = ty;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+// Where a hippodrome would fit if the trees, roads and ordinary buildings there were cleared away
+static int clear_hippodrome_site(void)
+{
+    int width, height;
+    map_grid_size(&width, &height);
+    int removable = TERRAIN_TREE | TERRAIN_SHRUB | TERRAIN_BUILDING | TERRAIN_GARDEN | TERRAIN_ROAD |
+        TERRAIN_RUBBLE;
+    int attempts = 0;
+    for (int ty = 3; ty < height - 9 && attempts < HIPPODROME_CLEARINGS; ty++) {
+        for (int tx = 3; tx < width - 19 && attempts < HIPPODROME_CLEARINGS; tx++) {
+            int left = tx, top = ty;
+            building_construction_offset_start_from_orientation(&left, &top, 5);
+            int fits = 1;
+            for (int y = top; y < top + 5 && fits; y++) {
+                for (int x = left; x < left + 15 && fits; x++) {
+                    fits = !map_terrain_is(map_grid_offset(x, y), TERRAIN_NOT_CLEAR & ~removable);
+                }
+            }
+            if (!fits) {
+                continue;
+            }
+            attempts++;
+            drag d = { left, top, left + 14, top + 4 };
+            build(BUILDING_CLEAR_LAND, &d);
+            int x, y;
+            if (pick_hippodrome_site(0, &x, &y)) {
+                return 1;
+            }
+            // something there stayed, such as a bridge, a fort or people
+            if (!load_city()) {
+                return 0;
+            }
+        }
+    }
+    return 0;
+}
+
+// A fort needs room for itself and, to one side, for its parade ground
+static int pick_fort_site(int rotation, int *x, int *y)
+{
+    static const int GROUND_X[] = { 3, -1, -4, 0 };
+    static const int GROUND_Y[] = { -1, -4, 0, 3 };
+    static int sites[GRID_SIZE * GRID_SIZE];
+    int width, height, count = 0;
+    map_grid_size(&width, &height);
+    for (int ty = 6; ty < height - 8; ty++) {
+        for (int tx = 6; tx < width - 8; tx++) {
+            int left = tx, top = ty;
+            building_construction_offset_start_from_orientation(&left, &top, 3);
+            if (map_tiles_are_clear(left, top, 3, TERRAIN_ALL, 1) &&
+                map_tiles_are_clear(left + GROUND_X[rotation], top + GROUND_Y[rotation], 4, TERRAIN_ALL, 0) &&
+                !map_tiles_exists_outskirts(left, top, 3) &&
+                !map_tiles_exists_outskirts(left + GROUND_X[rotation], top + GROUND_Y[rotation], 4)) {
+                sites[count++] = map_grid_offset(tx, ty);
+            }
+        }
+    }
+    if (!count) {
+        return 0;
+    }
+    int grid_offset = sites[pick(count)];
+    *x = map_grid_offset_to_x(grid_offset);
+    *y = map_grid_offset_to_y(grid_offset);
+    return 1;
+}
+
+// Forts are refused in a city without a mess hall, so such a city gets one first
+static void add_mess_hall(void)
+{
+    int width, height;
+    map_grid_size(&width, &height);
+    for (int y = 2; y < height - 6 && !city_buildings_has_mess_hall(); y++) {
+        for (int x = 2; x < width - 6 && !city_buildings_has_mess_hall(); x++) {
+            int left = x, top = y;
+            int size = building_properties_for_type(BUILDING_MESS_HALL)->size;
+            building_construction_offset_start_from_orientation(&left, &top, size);
+            if (map_tiles_are_clear(left, top, size, TERRAIN_ALL, 1)) {
+                drag d = { x, y, x, y };
+                build(BUILDING_MESS_HALL, &d);
+            }
+        }
+    }
+}
+
+// Loads the city and gets it ready for the tool
+static int load_city_for(building_type type)
+{
+    if (!load_city()) {
+        return 0;
+    }
+    if (building_is_fort(type)) {
+        add_mess_hall();
+    } else if (type == BUILDING_HIPPODROME) {
+        int x, y;
+        if (!pick_hippodrome_site(0, &x, &y)) {
+            clear_hippodrome_site();
+        }
+    }
+    return 1;
+}
+
+static int compare_mouse(const char *name, const char *when, const sample *expected)
+{
+    static sample current;
+    take_sample(&current);
+    if (is_same_sample(&current, expected)) {
+        return 1;
+    }
+    for (int i = 0; i < current.num_pieces; i++) {
+        if (current.piece[i] != expected->piece[i]) {
+            printf("  %s differs in the piece created at file_io.c line %d\n", when, current.line[i]);
+        }
+    }
+    if (current.routes != expected->routes) {
+        printf("  %s differs in the passability grids\n", when);
+    }
+    printf("MOUSE %s: shared and lone drags differ %s\n", name, when);
+    return 0;
+}
+
 static int check_build_commands(void)
 {
     static sample direct, direct_later;
@@ -550,14 +709,24 @@ static int check_build_commands(void)
         int built = 0;
         seed = options->clock_seed * 6151u + i * 131u;
         for (int n = 0; n < BUILD_CANDIDATES && built < DRAGS_PER_TOOL; n++) {
-            if (!load_city()) {
+            if (!load_city_for(t->type)) {
                 return -1;
             }
             if (!building_menu_is_enabled(t->type)) {
                 break;
             }
             int x, y;
-            if (!pick_anchor(t->area, &x, &y) &&
+            int turn = pick(4);
+            if (building_is_fort(t->type)) {
+                if (!pick_fort_site(turn, &x, &y)) {
+                    continue;
+                }
+            } else if (t->type == BUILDING_HIPPODROME) {
+                turn = 0; // the way the sites are searched
+                if (!pick_hippodrome_site(pick(20), &x, &y) && !pick_hippodrome_site(0, &x, &y)) {
+                    break;
+                }
+            } else if (!pick_anchor(t->area, &x, &y) &&
                 (t->area != NEAR_BUILDINGS || !pick_anchor(ON_OPEN_LAND, &x, &y))) {
                 break;
             }
@@ -565,7 +734,7 @@ static int check_build_commands(void)
             random_drag(t, x, y, &d);
             const tool *other = &TOOLS[PARTNER_TOOLS[n % COUNT_OF(PARTNER_TOOLS)]];
             random_drag(other, d.x0, d.y0, &other_drag);
-            building_rotation_settings rotation = { pick(4), pick(4), 1 + pick(2) };
+            building_rotation_settings rotation = { turn, pick(4), 1 + pick(2) };
             uint64_t before = hash_map();
             build_with(DIRECTLY, t, &d, &rotation, confirmed, 0, 0);
             if (hash_map() == before) {
@@ -577,7 +746,7 @@ static int check_build_commands(void)
             }
             take_sample(&direct_later);
 
-            if (!load_city()) {
+            if (!load_city_for(t->type)) {
                 return -1;
             }
             int same = build_with(AS_A_COMMAND, t, &d, &rotation, confirmed, other, &other_drag);
@@ -718,27 +887,6 @@ static const animal_case ANIMAL_CASES[] = {
     { "hippodrome", BUILDING_HIPPODROME, 2 },
 };
 
-// Open ground long enough for a hippodrome is too rare to hit by chance
-static int pick_hippodrome_site(int skip, int *x, int *y)
-{
-    int width, height;
-    map_grid_size(&width, &height);
-    for (int ty = 2; ty < height - 6; ty++) {
-        for (int tx = 2; tx < width - 16; tx++) {
-            int left = tx, top = ty;
-            building_construction_offset_start_from_orientation(&left, &top, 5);
-            if (map_tiles_are_clear(left, top, 5, TERRAIN_ALL, 1) &&
-                map_tiles_are_clear(left + 5, top, 5, TERRAIN_ALL, 1) &&
-                map_tiles_are_clear(left + 10, top, 5, TERRAIN_ALL, 1) && !skip--) {
-                *x = tx;
-                *y = ty;
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
-
 // A resting animal is only asked to move next to the building, to a tile picked by terrain alone.
 // Next to a cliff it can be sent where it cannot walk, again and again, and between rocks and trees
 // it is not asked at all. Both happen to a lone player too
@@ -795,7 +943,7 @@ static int check_animals(void)
         const animal_case *a = &ANIMAL_CASES[i];
         seed = options->clock_seed * 4099u + i;
         int x = 0, y = 0, found = 0;
-        if (!load_city()) {
+        if (!load_city_for(a->type)) {
             return -1;
         }
         for (int n = 0; n < ANIMAL_SITES && !found; n++) {
@@ -825,7 +973,7 @@ static int check_animals(void)
         }
         int ok = 1;
         for (int preview = 0; preview < 2; preview++) {
-            if (!load_city()) {
+            if (!load_city_for(a->type)) {
                 return -1;
             }
             unsigned int id = add_resting_sheep(sheep_x, sheep_y);
@@ -884,6 +1032,349 @@ static int check_animals(void)
     return failed;
 }
 
+typedef enum {
+    SAY_NOTHING,
+    SAY_YES,
+    SAY_NO
+} popup_answer;
+
+typedef struct {
+    int x, y;
+} point;
+
+static struct {
+    game_command command;
+    int count;
+} issued;
+
+static void keep_command(const game_command *command)
+{
+    issued.command = *command;
+    issued.count++;
+}
+
+// One frame of the real game: windows are drawn and handle the mouse
+static void frame(void)
+{
+    now += 100;
+    time_set_millis(now);
+    window_draw(0);
+}
+
+static void click_at(int x, int y)
+{
+    mouse_set_position(x, y);
+    frame();
+    mouse_set_left_down(1);
+    frame();
+    mouse_set_left_down(0);
+    frame();
+}
+
+// The middle of the pixels that point at a tile
+static int find_on_screen(int x, int y, point *p)
+{
+    int grid_offset = map_grid_offset(x, y);
+    int left, top, width, height;
+    city_view_get_viewport(&left, &top, &width, &height);
+    long sum_x = 0, sum_y = 0, count = 0;
+    for (int py = top + 100; py < top + height - 20; py += 3) {
+        for (int px = left + 140; px < left + width - 20; px += 3) {
+            view_tile view;
+            if (city_view_pixels_to_view_tile(px, py, &view) &&
+                city_view_tile_to_grid_offset(&view) == grid_offset) {
+                sum_x += px;
+                sum_y += py;
+                count++;
+            }
+        }
+    }
+    if (!count) {
+        return 0;
+    }
+    p->x = (int) (sum_x / count);
+    p->y = (int) (sum_y / count);
+    return 1;
+}
+
+/**
+ * Drags the tool over the city with the mouse and answers whatever the game asks.
+ * @return 0 if the drag could not be made on this screen, -1 if the question stayed open, 1 otherwise
+ */
+static int use_mouse(building_type type, const drag *d, popup_answer answer, int *asked)
+{
+    *asked = 0;
+    window_city_show();
+    building_rotation_reset_rotation();
+    building_construction_set_type(type, 0);
+    city_view_go_to_grid_offset(map_grid_offset((d->x0 + d->x1) / 2, (d->y0 + d->y1) / 2));
+    mouse_set_position(screen_width() / 3, screen_height() / 2);
+    frame();
+    point from, to;
+    if (!find_on_screen(d->x0, d->y0, &from) || !find_on_screen(d->x1, d->y1, &to)) {
+        building_construction_clear_type();
+        return 0;
+    }
+    mouse_set_position(from.x, from.y);
+    frame();
+    mouse_set_left_down(1);
+    frame();
+    mouse_set_position(to.x, to.y);
+    frame();
+    frame();
+    mouse_set_left_down(0);
+    frame();
+    if (building_construction_in_progress()) {
+        building_construction_cancel();
+        building_construction_clear_type();
+        window_city_show();
+        return -2;
+    }
+    if (window_is(WINDOW_POPUP_DIALOG)) {
+        *asked = 1;
+        frame();
+        // the OK and cancel buttons of the dialog
+        int button_x = answer == SAY_NO ? 256 : 192;
+        click_at(screen_dialog_offset_x() + 80 + button_x + 19, screen_dialog_offset_y() + 90 + 100 + 13);
+        for (int i = 0; i < 5; i++) {
+            frame();
+        }
+    }
+    int answered = !window_is(WINDOW_POPUP_DIALOG);
+    mouse_set_position(screen_width() / 3, screen_height() / 2);
+    building_construction_cancel();
+    building_construction_clear_type();
+    window_city_show();
+    return answered ? 1 : -1;
+}
+
+typedef struct {
+    const char *name;
+    building_type type;
+    drag_area area; // where the drag is made, unless it goes around a kind of building
+    int length;
+    int (*around)(const building *b);
+} interface_case;
+
+static int is_fort_to_clear(const building *b)
+{
+    return building_is_fort(b->type);
+}
+
+static int is_monument_to_clear(const building *b)
+{
+    return building_monument_is_monument(b) && !building_monument_type_is_mini_monument(b->type);
+}
+
+static const interface_case INTERFACE_CASES[] = {
+    { "road", BUILDING_ROAD, NEAR_BUILDINGS, 6 },
+    { "house", BUILDING_HOUSE_VACANT_LOT, NEAR_BUILDINGS, 3 },
+    { "reservoir", BUILDING_DRAGGABLE_RESERVOIR, NEAR_BUILDINGS, 6 },
+    { "prefecture", BUILDING_PREFECTURE, ON_OPEN_LAND, 0 },
+    { "fort", BUILDING_FORT_LEGIONARIES, ON_OPEN_LAND, 0 },
+    { "hippodrome", BUILDING_HIPPODROME, ON_OPEN_LAND, 0 },
+    { "clear land", BUILDING_CLEAR_LAND, NEAR_BUILDINGS, 3 },
+    { "clear fort", BUILDING_CLEAR_LAND, NEAR_BUILDINGS, 1, is_fort_to_clear },
+    { "clear monument", BUILDING_CLEAR_LAND, NEAR_BUILDINGS, 1, is_monument_to_clear },
+    { "clear bridge", BUILDING_CLEAR_LAND, ON_BRIDGE, 1 },
+    { "repair", BUILDING_REPAIR_LAND, ON_RUBBLE, 2 },
+};
+
+// Clearing a fort or a monument needs one to be there, so one is put up first
+static int load_city_for_case(const interface_case *c)
+{
+    building_type needed = c->type;
+    if (c->around == is_fort_to_clear) {
+        needed = BUILDING_FORT_LEGIONARIES;
+    } else if (c->around == is_monument_to_clear) {
+        needed = BUILDING_HIPPODROME;
+    }
+    if (!load_city_for(needed)) {
+        return 0;
+    }
+    if (c->around && building_menu_is_enabled(needed)) {
+        int x, y;
+        seed = options->clock_seed;
+        if (needed == BUILDING_FORT_LEGIONARIES ? pick_fort_site(0, &x, &y) : pick_hippodrome_site(0, &x, &y)) {
+            drag d = { x, y, x, y };
+            build(needed, &d);
+            run_tick();
+        }
+    }
+    // A message that pops up during the drag takes the mouse button with it, so let them all out now
+    for (int i = 0; i < MESSAGE_FRAMES; i++) {
+        city_message_process_queue();
+        video_stop();
+    }
+    window_city_show();
+    return 1;
+}
+
+static int pick_interface_drag(const interface_case *c, int n, drag *d)
+{
+    int x, y;
+    if (c->around) {
+        for (int i = 1; i < building_count(); i++) {
+            const building *b = building_get(i);
+            // one that was only just put up still counts as new
+            if ((b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_CREATED) &&
+                !b->prev_part_building_id && c->around(b) && !n--) {
+                d->x0 = b->x;
+                d->y0 = b->y;
+                d->x1 = b->x + c->length;
+                d->y1 = b->y + c->length;
+                return 1;
+            }
+        }
+        return 0;
+    }
+    if (c->type == BUILDING_FORT_LEGIONARIES) {
+        if (!pick_fort_site(0, &x, &y)) {
+            return 0;
+        }
+    } else if (c->type == BUILDING_HIPPODROME) {
+        if (!pick_hippodrome_site(n, &x, &y)) {
+            return 0;
+        }
+    } else if (!pick_anchor(c->area, &x, &y) &&
+        (c->area != NEAR_BUILDINGS || !pick_anchor(ON_OPEN_LAND, &x, &y))) {
+        return 0;
+    }
+    tool t = { c->name, c->type, c->length, c->area };
+    random_drag(&t, x, y, d);
+    return 1;
+}
+
+// A drag made with the mouse in a shared city ends up like the same one made by a lone player
+static int check_interface(void)
+{
+    static sample before, lone, lone_later, shared;
+    int compared = 0, failed = 0, popups = 0;
+    for (int i = 0; i < COUNT_OF(INTERFACE_CASES); i++) {
+        const interface_case *c = &INTERFACE_CASES[i];
+        seed = options->clock_seed * 2053u + i * 97u;
+        int done = 0, unseen = 0;
+        for (int n = 0; n < INTERFACE_CANDIDATES && !done; n++) {
+            if (!load_city_for_case(c)) {
+                return -1;
+            }
+            if (!building_menu_is_enabled(c->type)) {
+                break;
+            }
+            drag d;
+            if (!pick_interface_drag(c, n, &d)) {
+                if (c->around || c->type == BUILDING_HIPPODROME) {
+                    break;
+                }
+                continue;
+            }
+            unsigned int next_seed = seed;
+            for (popup_answer answer = SAY_YES; answer <= SAY_NO; answer++) {
+                if (!load_city_for_case(c)) {
+                    return -1;
+                }
+                take_sample(&before);
+                // how many routes were searched is only counted, and a lone player's preview searches too
+                uint8_t counted[ROUTE_COUNTERS_SIZE];
+                buffer counters;
+                buffer_init(&counters, counted, ROUTE_COUNTERS_SIZE);
+                map_routing_save_state(&counters);
+                // pointing at animals moves them for a lone player only
+                figure_animal_set_nudge_allowed(0);
+                int asked;
+                int result = use_mouse(c->type, &d, answer, &asked);
+                figure_animal_set_nudge_allowed(1);
+                if (!result) {
+                    unseen++;
+                    break;
+                }
+                buffer_reset(&counters);
+                map_routing_load_state(&counters);
+                take_sample(&lone);
+                if (is_same_sample(&lone, &before) && !asked) {
+                    break;
+                }
+                for (int tick = 0; tick < AFTER_TICKS; tick++) {
+                    run_tick();
+                }
+                take_sample(&lone_later);
+
+                if (!load_city_for_case(c)) {
+                    return -1;
+                }
+                take_sample(&before);
+                buffer_reset(&counters);
+                map_routing_save_state(&counters);
+                building_construction_set_shared(1);
+                game_command_set_handler(keep_command);
+                issued.count = 0;
+                int shared_asked;
+                int shared_result = use_mouse(c->type, &d, answer, &shared_asked);
+                game_command_set_handler(0);
+                int ok = 1;
+                take_sample(&shared);
+                if (result == -2 || shared_result == -2) {
+                    printf("MOUSE %s: letting go of the button did not end the drag\n", c->name);
+                    ok = 0;
+                }
+                if (result == -1 || shared_result == -1) {
+                    printf("MOUSE %s: the question stayed open\n", c->name);
+                    ok = 0;
+                }
+                if (shared_asked != asked) {
+                    printf("MOUSE %s: asked %d alone, %d in a shared city\n", c->name, asked, shared_asked);
+                    ok = 0;
+                }
+                if (issued.count != 1) {
+                    printf("MOUSE %s: %d commands issued\n", c->name, issued.count);
+                    ok = 0;
+                }
+                if (!is_same_sample(&shared, &before)) {
+                    for (int piece = 0; piece < shared.num_pieces; piece++) {
+                        if (shared.piece[piece] != before.piece[piece]) {
+                            printf("  changed the piece created at file_io.c line %d\n", shared.line[piece]);
+                        }
+                    }
+                    printf("MOUSE %s: the city changed before the command arrived\n", c->name);
+                    ok = 0;
+                }
+                if (issued.count) {
+                    game_command_execute(&issued.command);
+                }
+                building_construction_set_shared(0);
+                buffer_reset(&counters);
+                map_routing_load_state(&counters);
+                ok = compare_mouse(c->name, "straight away", &lone) && ok;
+                for (int tick = 0; tick < AFTER_TICKS; tick++) {
+                    run_tick();
+                }
+                ok = compare_mouse(c->name, "later", &lone_later) && ok;
+                if (!ok) {
+                    printf("MOUSE %s: drag (%d,%d)-(%d,%d) answer %s\n", c->name, d.x0, d.y0, d.x1, d.y1,
+                        !asked ? "not asked" : (answer == SAY_YES ? "yes" : "no"));
+                    failed++;
+                }
+                compared++;
+                done = 1;
+                if (!asked) {
+                    break;
+                }
+                popups++;
+            }
+            seed = next_seed;
+            fflush(stdout);
+        }
+        if (!done) {
+            printf("MOUSE %s: not tested%s%s\n", c->name,
+                building_menu_is_enabled(c->type) ? "" : " (not in this city's menu)",
+                unseen ? " (drag off the screen)" : "");
+        }
+    }
+    printf("headless: %d mouse drags compared, %d answered questions, %d failures\n", compared, popups, failed);
+    fflush(stdout);
+    return failed;
+}
+
 int game_headless_preview_run(const headless_options *headless)
 {
     options = headless;
@@ -897,6 +1388,11 @@ int game_headless_preview_run(const headless_options *headless)
         return 2;
     }
     build_failures += animal_failures;
+    int interface_failures = check_interface();
+    if (interface_failures < 0) {
+        return 2;
+    }
+    build_failures += interface_failures;
     int scenarios = 0, failed = 0, unlifted_noticed = 0, preview_only = 0, untested_tools = 0;
     building_construction_set_shared(1);
     for (int i = 0; i < COUNT_OF(TOOLS); i++) {
