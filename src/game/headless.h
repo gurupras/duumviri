@@ -15,6 +15,7 @@ typedef struct {
     const char *capture_file; // optional: draw the city into this file instead of comparing runs
     int capture_interval;
     int commands; // also play a fixed list of player commands
+    int sweep; // instead of comparing runs, open windows and report those that change the state
 } headless_options;
 
 /**
@@ -32,6 +33,10 @@ typedef struct {
  * With commands, each run also issues a fixed list of player commands, one every
  * HEADLESS_COMMAND_INTERVAL ticks, and prints whether each was applied. Before that, commands
  * with out of range arguments are checked to be refused without changing the state.
+ *
+ * With sweep, no ticks are run. Each window in a list is opened and drawn on a freshly loaded
+ * save, and the windows that change the state by doing so are reported, since in a co-op game
+ * only one machine would see that change.
  *
  * With a capture file, nothing is compared: the save runs once and the city is drawn into the
  * file as raw ARGB8888 frames, one every capture_interval ticks.

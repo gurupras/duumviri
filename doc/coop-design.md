@@ -74,10 +74,9 @@ host that carries on while a guest loads fresh would diverge.
   the snapshot.
 
 **UI writes to remove or turn into commands**
-Opening advisors (reallocates workers, recomputes finance and more), several advisor draw
-functions, hold-games and depot windows, hover preview nudging animals, building info text
-fields, animation fields written by drawing, mission briefing loading the scenario while drawing,
-campaign queries that set the emperor rank.
+Left: hover preview nudging animals, animation fields written by drawing, mission briefing loading
+the scenario while drawing, campaign queries that set the emperor rank, and writes in button
+handlers (depot orders, military empire service, message read and delete).
 
 **Commands (roughly 100, against 35 in the fork)**
 Construction about 10, building settings 33, military 15, trade 13, imperial requests 6,
@@ -93,7 +92,14 @@ the command carries the final values.
 - Done: tax rate, wages, labor priority, salary, donation, gift, festival. Gift costs are computed
   when needed, so drawing no longer stores them. The saved donation amount, gift and festival choice
   now change only when confirmed; cancelling forgets the choice.
-- Left: everything else listed above, and the UI writes.
+- Done: opening the advisors or a building, the message list and the cart depot panel. What a window
+  needs recalculated is a command (city figures, one advisor's figures, message order, depot order).
+  Drawing no longer writes: house evolution text, figure speech, warehouse totals, road access,
+  resource availability and the trade ledger work on local values.
+- Left: everything else listed above, and UI writes behind clicks and hover.
+
+**View state** The empire map's scroll and selection sit in the save but differ per player, so the
+state hash leaves them out. Stage 3 must keep them local when a snapshot is loaded.
 
 **Map rotation**
 Rotating rewrites map data and game logic reads the orientation, so both machines rotate on the
@@ -108,7 +114,9 @@ The guest needs the same campaign files.
 **Testing** `augustus --headless SAVE DATA_DIR` runs a save twice and compares a hash of every
 saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second process loading FILE can
 be compared with it. `--commands` also issues a fixed list of player commands during each run, after
-checking that commands with out of range arguments change nothing.
+checking that commands with out of range arguments change nothing. `--sweep` instead opens and draws
+the windows with commands discarded, and fails if any of them changes the state. It does not click or
+hover.
 
 **Saving to memory** does not exist (loading from memory does).
 

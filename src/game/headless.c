@@ -1,6 +1,7 @@
 #include "headless.h"
 
 #include "building/building.h"
+#include "city/constants.h"
 #include "city/view.h"
 #include "core/config.h"
 #include "core/random.h"
@@ -14,7 +15,20 @@
 #include "graphics/renderer.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
+#include "window/advisors.h"
+#include "window/building_info.h"
 #include "window/city.h"
+#include "window/donate_to_city.h"
+#include "window/empire.h"
+#include "window/gift_to_emperor.h"
+#include "window/hold_festival.h"
+#include "window/hold_games.h"
+#include "window/labor_priority.h"
+#include "window/message_list.h"
+#include "window/overlay_menu.h"
+#include "window/resource_settings.h"
+#include "window/set_salary.h"
+#include "window/trade_ledger.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -39,6 +53,9 @@ static const game_command SCRIPT[] = {
     { GAME_COMMAND_SET_LABOR_PRIORITY, { 4, 1 } },
     { GAME_COMMAND_SET_TAX_RATE, { 6 } },
     { GAME_COMMAND_SET_LABOR_PRIORITY, { 1, 0 } },
+    { GAME_COMMAND_REFRESH_CITY_FIGURES },
+    { GAME_COMMAND_REFRESH_ADVISOR, { ADVISOR_HOUSING } },
+    { GAME_COMMAND_SORT_MESSAGES },
 };
 
 static const game_command INVALID[] = {
@@ -61,6 +78,10 @@ static const game_command INVALID[] = {
     { GAME_COMMAND_HOLD_FESTIVAL, { 5, 1 } },
     { GAME_COMMAND_HOLD_FESTIVAL, { 0, 0 } },
     { GAME_COMMAND_HOLD_FESTIVAL, { 0, 4 } },
+    { GAME_COMMAND_REFRESH_ADVISOR, { -1 } },
+    { GAME_COMMAND_CHECK_DEPOT_ORDER, { -1 } },
+    { GAME_COMMAND_CHECK_DEPOT_ORDER, { 0 } },
+    { GAME_COMMAND_CHECK_DEPOT_ORDER, { 1000000 } },
 };
 
 #define ARRAY_COUNT(array) ((int) (sizeof(array) / sizeof((array)[0])))
@@ -127,6 +148,141 @@ static int check_invalid_commands(const headless_options *options)
     }
     printf("headless: %d invalid commands refused\n", ARRAY_COUNT(INVALID));
     return 0;
+}
+
+static void show_labor_priority(void)
+{
+    window_labor_priority_show(1);
+}
+
+static void show_hold_games(void)
+{
+    window_hold_games_show(1);
+}
+
+static void show_resource_settings(void)
+{
+    window_resource_settings_show(RESOURCE_WHEAT);
+}
+
+static const struct {
+    const char *name;
+    void (*show)(void); // 0 for an advisor
+    int advisor;
+    building_type building; // for a building info window
+} WINDOWS[] = {
+    { "city", window_city_show },
+    { "labor advisor", 0, ADVISOR_LABOR },
+    { "military advisor", 0, ADVISOR_MILITARY },
+    { "imperial advisor", 0, ADVISOR_IMPERIAL },
+    { "ratings advisor", 0, ADVISOR_RATINGS },
+    { "trade advisor", 0, ADVISOR_TRADE },
+    { "population advisor", 0, ADVISOR_POPULATION },
+    { "housing advisor", 0, ADVISOR_HOUSING },
+    { "health advisor", 0, ADVISOR_HEALTH },
+    { "education advisor", 0, ADVISOR_EDUCATION },
+    { "entertainment advisor", 0, ADVISOR_ENTERTAINMENT },
+    { "religion advisor", 0, ADVISOR_RELIGION },
+    { "financial advisor", 0, ADVISOR_FINANCIAL },
+    { "chief advisor", 0, ADVISOR_CHIEF },
+    { "salary", window_set_salary_show },
+    { "donation", window_donate_to_city_show },
+    { "gift", window_gift_to_emperor_show },
+    { "festival", window_hold_festival_show },
+    { "games", show_hold_games },
+    { "labor priority", show_labor_priority },
+    { "message list", window_message_list_show },
+    { "overlay menu", window_overlay_menu_show },
+    { "empire map", window_empire_show },
+    { "resource settings", show_resource_settings },
+    { "trade ledger", window_trade_ledger_show },
+    { "house info", 0, 0, BUILDING_HOUSE_SMALL_INSULA },
+    { "warehouse info", 0, 0, BUILDING_WAREHOUSE },
+    { "granary info", 0, 0, BUILDING_GRANARY },
+    { "market info", 0, 0, BUILDING_MARKET },
+    { "dock info", 0, 0, BUILDING_DOCK },
+    { "fort info", 0, 0, BUILDING_FORT_LEGIONARIES },
+    { "farm info", 0, 0, BUILDING_WHEAT_FARM },
+    { "workshop info", 0, 0, BUILDING_POTTERY_WORKSHOP },
+    { "theater info", 0, 0, BUILDING_THEATER },
+    { "temple info", 0, 0, BUILDING_SMALL_TEMPLE_CERES },
+    { "senate info", 0, 0, BUILDING_SENATE },
+    { "barracks info", 0, 0, BUILDING_BARRACKS },
+    { "depot info", 0, 0, BUILDING_DEPOT },
+    { "roadblock info", 0, 0, BUILDING_ROADBLOCK },
+};
+
+#define SWEEP_FRAMES 40
+#define SWEEP_FRAME_MILLIS 100
+
+// Keeps commands from being applied, so only what a window changes by itself is seen
+static void discard_command(const game_command *command)
+{}
+
+// Draws enough frames, with the clock moving, for animations to advance
+static void draw_frames(time_millis *now)
+{
+    for (int i = 0; i < SWEEP_FRAMES; i++) {
+        *now += SWEEP_FRAME_MILLIS;
+        time_set_millis(*now);
+        window_draw(1);
+    }
+}
+
+static building *first_building_of_group(building_type type)
+{
+    for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
+        if (b->state == BUILDING_STATE_IN_USE) {
+            return b;
+        }
+    }
+    return 0;
+}
+
+static int run_sweep(const headless_options *options)
+{
+    static state_sample before, after;
+    int changing = 0, unavailable = 0;
+    game_command_set_handler(discard_command);
+    for (int w = 0; w < ARRAY_COUNT(WINDOWS); w++) {
+        if (!load(options, options->save_file)) {
+            return 2;
+        }
+        window_city_show();
+        take_sample(&before);
+        time_millis now = 0;
+        if (WINDOWS[w].show) {
+            WINDOWS[w].show();
+        } else if (WINDOWS[w].advisor) {
+            if (!window_advisors_show_advisor(WINDOWS[w].advisor)) {
+                unavailable++;
+            }
+        } else {
+            building *b = first_building_of_group(WINDOWS[w].building);
+            if (!b) {
+                unavailable++;
+                continue;
+            }
+            window_building_info_show(b->grid_offset);
+        }
+        draw_frames(&now);
+        take_sample(&after);
+        if (!is_same_state(&before, &after)) {
+            printf("WINDOW %s changes pieces created at file_io.c lines:", WINDOWS[w].name);
+            for (int i = 0; i < before.num_pieces; i++) {
+                if (before.piece[i] != after.piece[i]) {
+                    printf(" %d", before.line[i]);
+                }
+            }
+            printf("\n");
+            changing++;
+        }
+    }
+    game_command_set_handler(0);
+    printf("headless: %d of %d windows change the state, %d not available in this save\n",
+        changing, ARRAY_COUNT(WINDOWS), unavailable);
+    fflush(stdout);
+    return changing ? 1 : 0;
 }
 
 static int run_once(const headless_options *options, unsigned int clock_seed,
@@ -285,6 +441,9 @@ int game_headless_run(const headless_options *options)
         return run_capture(options);
     }
 
+    if (options->sweep) {
+        return run_sweep(options);
+    }
     if (options->commands) {
         int invalid_result = check_invalid_commands(options);
         if (invalid_result) {

@@ -2028,7 +2028,8 @@ int game_file_io_hash_state(uint64_t *piece_hashes, int *piece_lines)
         for (size_t byte = 0; byte < buf->size; byte++) {
             hash = (hash ^ buf->data[byte]) * UINT64_C(1099511628211);
         }
-        piece_hashes[i] = hash;
+        // The empire map's scroll position and selection belong to one player's screen
+        piece_hashes[i] = &savegame_data.pieces[i].buf == savegame_data.state.empire ? 0 : hash;
         piece_lines[i] = savegame_data.pieces[i].source_line;
     }
     clear_savegame_pieces();

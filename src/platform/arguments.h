@@ -22,6 +22,7 @@ typedef struct {
     const char *headless_capture;
     int headless_capture_interval;
     int headless_commands;
+    int headless_sweep;
 } augustus_args;
 
 int platform_parse_arguments(int argc, char **argv, augustus_args *output_args);
