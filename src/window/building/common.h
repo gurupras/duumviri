@@ -56,6 +56,7 @@ typedef struct {
     int formation_types;
     int barracks_soldiers_requested;
     int worst_desirability_building_type;
+    int house_evolve_text_id;
     int warehouse_space_text;
     building_info_type type;
     terrain_info_type terrain_type;
@@ -70,6 +71,7 @@ typedef struct {
         int count;
         int drawn;
         int figure_ids[7];
+        int phrase_ids[7];
     } figure;
     int depot_selection;
     struct {

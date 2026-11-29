@@ -5,6 +5,7 @@
 #include "core/image_group.h"
 #include "core/lang.h"
 #include "game/campaign.h"
+#include "game/command.h"
 #include "game/time.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
@@ -164,7 +165,7 @@ static void select_messages(void)
 
 static void init(void)
 {
-    city_message_sort_and_compact();
+    game_command_issue(GAME_COMMAND_SORT_MESSAGES, 0, 0);
     select_messages();
     scrollbar_init(&scrollbar, city_message_scroll_position(), data.message_count);
 }

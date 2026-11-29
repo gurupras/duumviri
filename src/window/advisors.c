@@ -3,18 +3,12 @@
 #include "assets/assets.h"
 #include "city/constants.h"
 #include "city/culture.h"
-#include "city/finance.h"
 #include "city/health.h"
-#include "city/houses.h"
-#include "city/labor.h"
-#include "city/migration.h"
 #include "city/population.h"
-#include "city/ratings.h"
-#include "city/resource.h"
 #include "city/warning.h"
 #include "core/calc.h"
 #include "core/image_group.h"
-#include "figure/formation.h"
+#include "game/command.h"
 #include "game/settings.h"
 #include "game/tutorial.h"
 #include "graphics/generic_button.h"
@@ -127,6 +121,10 @@ static int advisor_height;
 
 static void set_advisor_window(void)
 {
+    if (current_advisor == ADVISOR_IMPERIAL || current_advisor == ADVISOR_HOUSING ||
+        current_advisor == ADVISOR_ENTERTAINMENT || current_advisor == ADVISOR_RELIGION) {
+        game_command_issue(GAME_COMMAND_REFRESH_ADVISOR, current_advisor, 0);
+    }
     if (sub_advisors[current_advisor]) {
         current_advisor_window = sub_advisors[current_advisor]();
     } else {
@@ -143,23 +141,7 @@ void window_advisors_set_advisor(advisor_type advisor)
 
 static void init(void)
 {
-    city_labor_allocate_workers();
-
-    city_finance_estimate_taxes();
-    city_finance_estimate_wages();
-    city_finance_update_interest();
-    city_finance_update_salary();
-    city_finance_calculate_totals();
-
-    city_migration_determine_no_immigration_cause();
-
-    city_houses_calculate_culture_demands();
-    city_culture_update_coverage();
-
-    city_resource_calculate_food_stocks_and_supply_wheat();
-    formation_calculate_figures();
-
-    city_ratings_update_explanations();
+    game_command_issue(GAME_COMMAND_REFRESH_CITY_FIGURES, 0, 0);
 
     set_advisor_window();
 }

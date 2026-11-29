@@ -639,9 +639,9 @@ int city_finance_trade_ledger_get_stock(resource_type resource, int years_ago)
     if (years_ago < 0 || years_ago > trade_ledgers_count) {
         return 0;
     }
-    // update from city resource - no point in duplicating the efforts
+    // the current year's stock is whatever is in storage now
     if (years_ago == 0) {
-        trade_ledgers[0].stock[resource] = city_resource_get_total_amount(resource, 0);
+        return city_resource_get_total_amount(resource, 0);
     }
     return trade_ledgers[years_ago].stock[resource];
 }

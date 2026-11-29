@@ -19,6 +19,10 @@ typedef enum {
     GAME_COMMAND_DONATE_TO_CITY, // amount, limited to the savings that can be spent
     GAME_COMMAND_SEND_GIFT, // gift size
     GAME_COMMAND_HOLD_FESTIVAL, // god, festival size
+    GAME_COMMAND_REFRESH_CITY_FIGURES, // recalculates what the advisors report, and reallocates workers
+    GAME_COMMAND_REFRESH_ADVISOR, // advisor_type: recalculates what only that advisor reports
+    GAME_COMMAND_SORT_MESSAGES, // newest first, as the message list shows them
+    GAME_COMMAND_CHECK_DEPOT_ORDER, // depot building id: completes the order and drops storages that refuse it
     GAME_COMMAND_MAX
 } game_command_type;
 
@@ -40,5 +44,11 @@ int game_command_execute(const game_command *command);
  * not rely on it having been applied: in a co-op game it will be applied at a later tick.
  */
 void game_command_issue(game_command_type type, int arg0, int arg1);
+
+/**
+ * Makes game_command_issue() pass commands to the handler instead of applying them.
+ * A handler of 0 goes back to applying them right away.
+ */
+void game_command_set_handler(void (*handler)(const game_command *command));
 
 #endif // GAME_COMMAND_H

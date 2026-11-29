@@ -162,17 +162,37 @@ static building *building_warehouse_find_space(building *warehouse, int resource
     return 0;
 }
 
+void building_warehouse_count_resources(building *main, short counts[RESOURCE_MAX])
+{
+    for (int r = 0; r < RESOURCE_MAX; r++) {
+        counts[r] = 0;
+    }
+    building *space = main;
+    for (int i = 0; i < 8; i++) {
+        space = building_next(space);
+        if (space->id <= 0) {
+            continue;
+        }
+        int resource = space->subtype.warehouse_resource_id;
+        if (resource > RESOURCE_NONE && resource < RESOURCE_MAX) {
+            counts[resource] += space->resources[resource];
+        }
+    }
+    // Total sum of all loads (regardless of type)
+    int total_loads = 0;
+    for (int r = 1; r < RESOURCE_MAX; r++) {
+        total_loads += counts[r];
+    }
+    counts[RESOURCE_NONE] = BUILDING_STORAGE_QUANTITY_MAX - total_loads;
+}
+
 void building_warehouse_recount_resources(building *main)
 {
     //helper to reflect the resources in the main warehouse, like granary does
     if (!main || main->type != BUILDING_WAREHOUSE) {
         return;
     }
-
-    // Reset all resource counters in the main warehouse
-    for (int r = 0; r < RESOURCE_MAX; r++) {
-        main->resources[r] = 0;
-    }
+    building_warehouse_count_resources(main, main->resources);
 
     building *space = main;
     for (int i = 0; i < 8; i++) {
@@ -180,19 +200,8 @@ void building_warehouse_recount_resources(building *main)
         if (space->id <= 0) {
             continue;
         }
-
-        int resource = space->subtype.warehouse_resource_id;
-        if (resource > RESOURCE_NONE && resource < RESOURCE_MAX) {
-            main->resources[resource] += space->resources[resource];
-        }
-        building_warehouse_space_set_image(space, resource);
+        building_warehouse_space_set_image(space, space->subtype.warehouse_resource_id);
     }
-    // Total sum of all loads (regardless of type)
-    int total_loads = 0;
-    for (int r = 1; r < RESOURCE_MAX; r++) {
-        total_loads += main->resources[r];
-    }
-    main->resources[RESOURCE_NONE] = BUILDING_STORAGE_QUANTITY_MAX - total_loads;
 }
 
 int building_warehouse_try_add_resource(building *b, int resource, int quantity, int respect_settings)

@@ -266,6 +266,13 @@ int building_warehouse_determine_worker_task(building *warehouse, int *resource)
   */
 void building_warehouse_recount_resources(building *main);
 
+/**
+ * @brief Add up what a warehouse's spaces hold, without changing the warehouse.
+ * @param main Pointer to the main warehouse building
+ * @param counts Receives the loads of each resource, and the free space at RESOURCE_NONE
+ */
+void building_warehouse_count_resources(building *main, short counts[RESOURCE_MAX]);
+
 /*----------------------*
  * Requests to Rome
  *----------------------*/

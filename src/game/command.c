@@ -1,18 +1,29 @@
 #include "command.h"
 
+#include "building/building.h"
+#include "building/house_population.h"
+#include "building/storage.h"
 #include "city/constants.h"
+#include "city/culture.h"
 #include "city/emperor.h"
 #include "city/festival.h"
 #include "city/finance.h"
 #include "city/gods.h"
+#include "city/houses.h"
 #include "city/labor.h"
+#include "city/message.h"
+#include "city/migration.h"
 #include "city/ratings.h"
+#include "city/resource.h"
 #include "city/victory.h"
+#include "figure/formation.h"
 
 #define LABOR_CATEGORIES 9
 #define SALARY_RANKS 11
 #define MAX_TAX_PERCENTAGE 25
 #define MAX_WAGES 100
+
+static void (*issue_handler)(const game_command *command);
 
 static int is_between(int value, int min, int max)
 {
@@ -64,7 +75,7 @@ static int set_salary_rank(int rank)
 
 static int donate_to_city(int amount)
 {
-    if (amount < 0) {
+    if (amount < 0 || city_emperor_spendable_savings() < 0) {
         return 0;
     }
     city_emperor_set_donation_amount(amount);
@@ -80,6 +91,71 @@ static int hold_festival(int god, int size)
         return 0;
     }
     city_festival_schedule(god, size);
+    return 1;
+}
+
+static int refresh_city_figures(void)
+{
+    city_labor_allocate_workers();
+
+    city_finance_estimate_taxes();
+    city_finance_estimate_wages();
+    city_finance_update_interest();
+    city_finance_update_salary();
+    city_finance_calculate_totals();
+
+    city_migration_determine_no_immigration_cause();
+
+    city_houses_calculate_culture_demands();
+    city_culture_update_coverage();
+
+    city_resource_calculate_food_stocks_and_supply_wheat();
+    formation_calculate_figures();
+
+    city_ratings_update_explanations();
+    return 1;
+}
+
+static int refresh_advisor(int advisor)
+{
+    switch (advisor) {
+        case ADVISOR_HOUSING:
+            house_population_update_room();
+            return 1;
+        case ADVISOR_IMPERIAL:
+            city_resource_calculate_warehouse_stocks();
+            city_resource_calculate_food_stocks_and_supply_wheat();
+            return 1;
+        case ADVISOR_ENTERTAINMENT:
+            city_gods_calculate_moods(0);
+            city_culture_calculate();
+            return 1;
+        case ADVISOR_RELIGION:
+            city_gods_calculate_least_happy();
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static int sort_messages(void)
+{
+    city_message_sort_and_compact();
+    return 1;
+}
+
+static int check_depot_order(int building_id)
+{
+    if (building_id <= 0 || building_id >= building_count()) {
+        return 0;
+    }
+    building *b = building_get(building_id);
+    // a depot that was just placed, or is mothballed, still takes orders
+    if (b->type != BUILDING_DEPOT || (b->state != BUILDING_STATE_IN_USE &&
+        b->state != BUILDING_STATE_CREATED && b->state != BUILDING_STATE_MOTHBALLED)) {
+        return 0;
+    }
+    building_storage_check_depot_order(b);
     return 1;
 }
 
@@ -102,6 +178,14 @@ int game_command_execute(const game_command *command)
             return city_emperor_send_gift(arg0);
         case GAME_COMMAND_HOLD_FESTIVAL:
             return hold_festival(arg0, arg1);
+        case GAME_COMMAND_REFRESH_CITY_FIGURES:
+            return refresh_city_figures();
+        case GAME_COMMAND_REFRESH_ADVISOR:
+            return refresh_advisor(arg0);
+        case GAME_COMMAND_SORT_MESSAGES:
+            return sort_messages();
+        case GAME_COMMAND_CHECK_DEPOT_ORDER:
+            return check_depot_order(arg0);
         default:
             return 0;
     }
@@ -110,5 +194,14 @@ int game_command_execute(const game_command *command)
 void game_command_issue(game_command_type type, int arg0, int arg1)
 {
     game_command command = { type, { arg0, arg1 } };
-    game_command_execute(&command);
+    if (issue_handler) {
+        issue_handler(&command);
+    } else {
+        game_command_execute(&command);
+    }
+}
+
+void game_command_set_handler(void (*handler)(const game_command *command))
+{
+    issue_handler = handler;
 }

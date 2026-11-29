@@ -9,11 +9,12 @@
 void building_house_process_evolve_and_consume_goods(void);
 
 /**
- * Determine the text to show for evolution of a house, stored in house->evolve_text_id
+ * Determine the text to show for evolution of a house
  * @param house House to determine text for
  * @param worst_desirability_building The ID of the building with worst contribution to desirability
+ * @return Text ID; the house itself is not changed
  */
-void building_house_determine_evolve_text(building *house, int worst_desirability_building);
+int building_house_determine_evolve_text(const building *house, int worst_desirability_building);
 
 /**
  * Determine building with worst contribution to desirability

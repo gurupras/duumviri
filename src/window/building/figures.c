@@ -865,8 +865,8 @@ void window_building_play_figure_phrase(building_info_context *c)
 {
     int figure_id = c->figure.figure_ids[c->figure.selected_index];
     figure *f = figure_get(figure_id);
-    c->figure.sound_id = figure_phrase_play(f);
-    c->figure.phrase_id = f->phrase_id;
+    c->figure.phrase_id = c->figure.phrase_ids[c->figure.selected_index];
+    c->figure.sound_id = figure_phrase_play(f, c->figure.phrase_id);
 }
 
 static void depot_recall(const generic_button *button)

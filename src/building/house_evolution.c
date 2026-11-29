@@ -606,8 +606,9 @@ void building_house_process_evolve_and_consume_goods(void)
     }
 }
 
-void building_house_determine_evolve_text(building *house, int worst_desirability_building)
+int building_house_determine_evolve_text(const building *house, int worst_desirability_building)
 {
+    int text_id = house->data.house.evolve_text_id;
     int level = house->subtype.house_level;
     if (building_monument_pantheon_module_is_active(PANTHEON_MODULE_2_HOUSING_EVOLUTION) && house->house_pantheon_access) {
         level--;
@@ -619,46 +620,43 @@ void building_house_determine_evolve_text(building *house, int worst_desirabilit
     const model_house *model = model_get_house(level);
     // desirability
     if (house->desirability <= model->devolve_desirability) {
-        house->data.house.evolve_text_id = 0;
-        return;
+        return 0;
     }
     // water
     int water = model->water;
     if (water == 1 && !house->has_water_access) {
         if (!house->has_well_access) {
-            house->data.house.evolve_text_id = 1;
-            return;
+            return 1;
         }
     }
 
     if (water == 2 && !house->has_water_access) {
         if (!house->has_latrines_access) {
-            house->data.house.evolve_text_id = TR_BUILDING_LATRINES_MISSING_DEVOLVE;
-            return;
+            return TR_BUILDING_LATRINES_MISSING_DEVOLVE;
         }
     }
 
     if (water == 3 && !house->has_water_access) {
-        house->data.house.evolve_text_id = 2;
+        text_id = 2;
     }
 
     // entertainment
     int entertainment = model->entertainment;
     if (house->data.house.entertainment < entertainment) {
         if (!house->data.house.entertainment) {
-            house->data.house.evolve_text_id = 3;
+            text_id = 3;
         } else if (entertainment < 10) {
-            house->data.house.evolve_text_id = 4;
+            text_id = 4;
         } else if (entertainment < 25) {
-            house->data.house.evolve_text_id = 5;
+            text_id = 5;
         } else if (entertainment < 50) {
-            house->data.house.evolve_text_id = 6;
+            text_id = 6;
         } else if (entertainment < 80) {
-            house->data.house.evolve_text_id = 7;
+            text_id = 7;
         } else {
-            house->data.house.evolve_text_id = 8;
+            text_id = 8;
         }
-        return;
+        return text_id;
     }
     // food types
     int foodtypes_required = model->food_types;
@@ -670,50 +668,39 @@ void building_house_determine_evolve_text(building *house, int worst_desirabilit
     }
     if (foodtypes_available < foodtypes_required) {
         if (foodtypes_required == 1) {
-            house->data.house.evolve_text_id = 9;
-            return;
+            return 9;
         } else if (foodtypes_required == 2) {
-            house->data.house.evolve_text_id = 10;
-            return;
+            return 10;
         } else if (foodtypes_required == 3) {
-            house->data.house.evolve_text_id = 11;
-            return;
+            return 11;
         } else if (foodtypes_required == 4) {
-            house->data.house.evolve_text_id = TR_BUILDING_FOURTH_FOODTYPE_MISSING_DEVOLVE;
-            return;
+            return TR_BUILDING_FOURTH_FOODTYPE_MISSING_DEVOLVE;
         } else if (foodtypes_required == 5) {
-            house->data.house.evolve_text_id = TR_BUILDING_FIFTH_FOODTYPE_MISSING_DEVOLVE;
-            return;
+            return TR_BUILDING_FIFTH_FOODTYPE_MISSING_DEVOLVE;
         }
     }
     // education
     int education = model->education;
     if (house->data.house.education < education) {
         if (education == 1) {
-            house->data.house.evolve_text_id = 14;
-            return;
+            return 14;
         } else if (education == 2) {
             if (house->data.house.school) {
-                house->data.house.evolve_text_id = 15;
-                return;
+                return 15;
             } else if (house->data.house.library) {
-                house->data.house.evolve_text_id = 16;
-                return;
+                return 16;
             }
         } else if (education == 3) {
-            house->data.house.evolve_text_id = 17;
-            return;
+            return 17;
         }
     }
     // bathhouse
     if (house->data.house.bathhouse < model->bathhouse) {
-        house->data.house.evolve_text_id = 18;
-        return;
+        return 18;
     }
     // pottery
     if (house->resources[RESOURCE_POTTERY] < model->pottery) {
-        house->data.house.evolve_text_id = 19;
-        return;
+        return 19;
     }
     // religion
     int religion = model->religion;
@@ -722,62 +709,51 @@ void building_house_determine_evolve_text(building *house, int worst_desirabilit
     }
     if (house->data.house.num_gods < religion) {
         if (religion == 1) {
-            house->data.house.evolve_text_id = 20;
-            return;
+            return 20;
         } else if (religion == 2) {
-            house->data.house.evolve_text_id = 21;
-            return;
+            return 21;
         } else if (religion == 3) {
-            house->data.house.evolve_text_id = 22;
-            return;
+            return 22;
         } else if (religion == 4) {
-            house->data.house.evolve_text_id = TR_BUILDING_FOURTH_GOOD_MISSING_DEVOLVE;
-            return;
+            return TR_BUILDING_FOURTH_GOOD_MISSING_DEVOLVE;
         } else if (religion == 5) {
-            house->data.house.evolve_text_id = TR_BUILDING_FIFTH_GOOD_MISSING_DEVOLVE;
-            return;
+            return TR_BUILDING_FIFTH_GOOD_MISSING_DEVOLVE;
         }
     }
     // barber
     if (house->data.house.barber < model->barber) {
-        house->data.house.evolve_text_id = 23;
-        return;
+        return 23;
     }
     // health
     int health = model->health;
     if (house->data.house.health < health) {
         if (health == 1) {
-            house->data.house.evolve_text_id = 24;
+            text_id = 24;
         } else if (house->data.house.clinic) {
-            house->data.house.evolve_text_id = 25;
+            text_id = 25;
         } else {
-            house->data.house.evolve_text_id = 26;
+            text_id = 26;
         }
-        return;
+        return text_id;
     }
     // oil
     if (house->resources[RESOURCE_OIL] < model->oil) {
-        house->data.house.evolve_text_id = 27;
-        return;
+        return 27;
     }
     // furniture
     if (house->resources[RESOURCE_FURNITURE] < model->furniture) {
-        house->data.house.evolve_text_id = 28;
-        return;
+        return 28;
     }
     // wine
     int wine = model->wine;
     if (house->resources[RESOURCE_WINE] < wine) {
-        house->data.house.evolve_text_id = 29;
-        return;
+        return 29;
     }
     if (wine > 1 && !city_resource_multiple_wine_available()) {
-        house->data.house.evolve_text_id = 65;
-        return;
+        return 65;
     }
     if (house->subtype.house_level >= HOUSE_LUXURY_PALACE) { // max level!
-        house->data.house.evolve_text_id = 60;
-        return;
+        return 60;
     }
 
     // this house will evolve if ...
@@ -785,33 +761,30 @@ void building_house_determine_evolve_text(building *house, int worst_desirabilit
     // desirability
     if (house->desirability < model->evolve_desirability) {
         if (worst_desirability_building) {
-            house->data.house.evolve_text_id = 62;
+            text_id = 62;
         } else {
-            house->data.house.evolve_text_id = 30;
+            text_id = 30;
         }
-        return;
+        return text_id;
     }
     model = model_get_house(++level);
     // water
     water = model->water;
     if (water == 1 && !house->has_water_access) {
         if (!house->has_well_access) {
-            house->data.house.evolve_text_id = 31;
-            return;
+            return 31;
         }
     }
 
     if (water == 2 && !house->has_water_access) {
         if (!house->has_latrines_access || !house->has_well_access) {
-            house->data.house.evolve_text_id = TR_BUILDING_LATRINES_MISSING_EVOLVE;
-            return;
+            return TR_BUILDING_LATRINES_MISSING_EVOLVE;
         }
     }
 
     if (water == 3 && !house->has_water_access) {
         if (house->has_well_access && house->has_latrines_access) {
-            house->data.house.evolve_text_id = 32;
-            return;
+            return 32;
         }
     }
 
@@ -820,68 +793,57 @@ void building_house_determine_evolve_text(building *house, int worst_desirabilit
     entertainment = model->entertainment;
     if (house->data.house.entertainment < entertainment) {
         if (!house->data.house.entertainment) {
-            house->data.house.evolve_text_id = 33;
+            text_id = 33;
         } else if (entertainment < 10) {
-            house->data.house.evolve_text_id = 34;
+            text_id = 34;
         } else if (entertainment < 25) {
-            house->data.house.evolve_text_id = 35;
+            text_id = 35;
         } else if (entertainment < 50) {
-            house->data.house.evolve_text_id = 36;
+            text_id = 36;
         } else if (entertainment < 80) {
-            house->data.house.evolve_text_id = 37;
+            text_id = 37;
         } else {
-            house->data.house.evolve_text_id = 38;
+            text_id = 38;
         }
-        return;
+        return text_id;
     }
     // food types
     foodtypes_required = model->food_types;
     if (foodtypes_available < foodtypes_required) {
         if (foodtypes_required == 1) {
-            house->data.house.evolve_text_id = 39;
-            return;
+            return 39;
         } else if (foodtypes_required == 2) {
-            house->data.house.evolve_text_id = 40;
-            return;
+            return 40;
         } else if (foodtypes_required == 3) {
-            house->data.house.evolve_text_id = 41;
-            return;
+            return 41;
         } else if (foodtypes_required == 4) {
-            house->data.house.evolve_text_id = TR_BUILDING_FOURTH_FOODTYPE_MISSING_EVOLVE;
-            return;
+            return TR_BUILDING_FOURTH_FOODTYPE_MISSING_EVOLVE;
         } else if (foodtypes_required == 5) {
-            house->data.house.evolve_text_id = TR_BUILDING_FIFTH_FOODTYPE_MISSING_EVOLVE;
-            return;
+            return TR_BUILDING_FIFTH_FOODTYPE_MISSING_EVOLVE;
         }
     }
     // education
     education = model->education;
     if (house->data.house.education < education) {
         if (education == 1) {
-            house->data.house.evolve_text_id = 44;
-            return;
+            return 44;
         } else if (education == 2) {
             if (house->data.house.school) {
-                house->data.house.evolve_text_id = 45;
-                return;
+                return 45;
             } else if (house->data.house.library) {
-                house->data.house.evolve_text_id = 46;
-                return;
+                return 46;
             }
         } else if (education == 3) {
-            house->data.house.evolve_text_id = 47;
-            return;
+            return 47;
         }
     }
     // bathhouse
     if (house->data.house.bathhouse < model->bathhouse) {
-        house->data.house.evolve_text_id = 48;
-        return;
+        return 48;
     }
     // pottery
     if (house->resources[RESOURCE_POTTERY] < model->pottery) {
-        house->data.house.evolve_text_id = 49;
-        return;
+        return 49;
     }
     // religion
     religion = model->religion;
@@ -890,65 +852,56 @@ void building_house_determine_evolve_text(building *house, int worst_desirabilit
     }
     if (house->data.house.num_gods < religion) {
         if (religion == 1) {
-            house->data.house.evolve_text_id = 50;
-            return;
+            return 50;
         } else if (religion == 2) {
-            house->data.house.evolve_text_id = 51;
-            return;
+            return 51;
         } else if (religion == 3) {
-            house->data.house.evolve_text_id = 52;
-            return;
+            return 52;
         } else if (religion == 4) {
-            house->data.house.evolve_text_id = TR_BUILDING_FOURTH_GOOD_MISSING_EVOLVE;
-            return;
+            return TR_BUILDING_FOURTH_GOOD_MISSING_EVOLVE;
         } else if (religion == 5) {
-            house->data.house.evolve_text_id = TR_BUILDING_FIFTH_GOOD_MISSING_EVOLVE;
-            return;
+            return TR_BUILDING_FIFTH_GOOD_MISSING_EVOLVE;
         }
     }
     // barber
     if (house->data.house.barber < model->barber) {
-        house->data.house.evolve_text_id = 53;
-        return;
+        return 53;
     }
     // health
     health = model->health;
     if (house->data.house.health < health) {
         if (health == 1) {
-            house->data.house.evolve_text_id = 54;
+            text_id = 54;
         } else if (house->data.house.clinic) {
-            house->data.house.evolve_text_id = 55;
+            text_id = 55;
         } else {
-            house->data.house.evolve_text_id = 56;
+            text_id = 56;
         }
-        return;
+        return text_id;
     }
     // oil
     if (house->resources[RESOURCE_OIL] < model->oil) {
-        house->data.house.evolve_text_id = 57;
-        return;
+        return 57;
     }
     // furniture
     if (house->resources[RESOURCE_FURNITURE] < model->furniture) {
-        house->data.house.evolve_text_id = 58;
-        return;
+        return 58;
     }
     // wine
     wine = model->wine;
     if (house->resources[RESOURCE_WINE] < wine) {
-        house->data.house.evolve_text_id = 59;
-        return;
+        return 59;
     }
     if (wine > 1 && !city_resource_multiple_wine_available()) {
-        house->data.house.evolve_text_id = 66;
-        return;
+        return 66;
     }
     // house is evolving
-    house->data.house.evolve_text_id = 61;
+    text_id = 61;
     if (house->data.house.no_space_to_expand == 1) {
         // house would like to evolve but can't
-        house->data.house.evolve_text_id = 64;
+        text_id = 64;
     }
+    return text_id;
 }
 
 static building_type get_building_type_at_tile(const building *house, int x, int y)

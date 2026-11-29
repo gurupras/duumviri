@@ -72,7 +72,7 @@ void map_update_granary_internal_roads(const building *b)
     map_tiles_update_area_roads(b->x, b->y, 5);
 }
 
-int map_has_road_access_warehouse(int x, int y, map_point *road)
+int map_find_road_access_warehouse(int x, int y, map_point *road)
 {
     building *warehouse = building_main(building_get(map_building_at(map_grid_offset(x, y))));
     int rx = x = (warehouse->x);
@@ -107,14 +107,27 @@ int map_has_road_access_warehouse(int x, int y, map_point *road)
     }
 
     if (has_road) {
-        warehouse->road_access_x = rx;
-        warehouse->road_access_y = ry;
         if (road) {
             map_point_store_result(rx, ry, road);
         }
         return 1;
     }
     return 0;
+}
+
+int map_has_road_access_warehouse(int x, int y, map_point *road)
+{
+    map_point found;
+    if (!map_find_road_access_warehouse(x, y, &found)) {
+        return 0;
+    }
+    building *warehouse = building_main(building_get(map_building_at(map_grid_offset(x, y))));
+    warehouse->road_access_x = found.x;
+    warehouse->road_access_y = found.y;
+    if (road) {
+        *road = found;
+    }
+    return 1;
 }
 
 int map_has_road_access_rotation(int rotation, int x, int y, int size, map_point *road)
@@ -171,7 +184,7 @@ int map_has_road_access_hippodrome(int x, int y, map_point *road)
     return map_has_road_access_hippodrome_rotation(x, y, road, building_rotation_get_rotation());
 }
 
-int map_has_road_access_granary(int x, int y, map_point *road)
+int map_find_road_access_granary(int x, int y, map_point *road)
 {
     int rx = -1, ry = -1;
     int glp = config_get(CONFIG_GP_CH_GLOBAL_LABOUR);
@@ -194,17 +207,27 @@ int map_has_road_access_granary(int x, int y, map_point *road)
         ry = y + 1;
     }
     if (rx >= 0 && ry >= 0) {
-        building *b = building_get(map_building_at(map_grid_offset(x, y)));
-        if (b) {
-            b->road_access_x = rx;
-            b->road_access_y = ry;
-        }
         if (road) {
             map_point_store_result(rx, ry, road);
         }
         return 1;
     }
     return 0;
+}
+
+int map_has_road_access_granary(int x, int y, map_point *road)
+{
+    map_point found;
+    if (!map_find_road_access_granary(x, y, &found)) {
+        return 0;
+    }
+    building *b = building_get(map_building_at(map_grid_offset(x, y)));
+    b->road_access_x = found.x;
+    b->road_access_y = found.y;
+    if (road) {
+        *road = found;
+    }
+    return 1;
 }
 
 int map_has_road_access_monument_construction(int x, int y, int size)

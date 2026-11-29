@@ -179,9 +179,16 @@ int building_storage_count_stored_resource_types(int building_id)
     if (!b->storage_id) {
         return 0;
     }
+    short warehouse_counts[RESOURCE_MAX];
+    const short *resources = b->resources;
+    if (b->type == BUILDING_WAREHOUSE) {
+        // the warehouse's own counts may lag behind its spaces, and a viewer must not update them
+        building_warehouse_count_resources(b, warehouse_counts);
+        resources = warehouse_counts;
+    }
     int stored_types_count = 0;
     for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
-        if (b->resources[r] > 0) {
+        if (resources[r] > 0) {
             stored_types_count++;
         }
     }
@@ -246,6 +253,35 @@ building_storage_state building_storage_get_state(building *b, int resource, int
             break;
     }
     return BUILDING_STORAGE_STATE_NOT_ACCEPTING;
+}
+
+static int accepts_depot_orders(unsigned int building_id, resource_type resource)
+{
+    for (int i = 0; i < building_storage_get_array_size(); i++) {
+        building *store = building_get(building_storage_get_array_entry(i)->building_id);
+        if (store->id != building_id) {
+            continue;
+        }
+        if (store->state == BUILDING_STATE_RUBBLE || (!resource_is_food(resource) && store->type == BUILDING_GRANARY)) {
+            return 0;
+        }
+        return building_storage_get_state(store, resource, 0) != BUILDING_STORAGE_STATE_NOT_ACCEPTING;
+    }
+    return 0;
+}
+
+void building_storage_check_depot_order(building *depot)
+{
+    order *current = &depot->data.depot.current_order;
+    if (!current->resource_type) {
+        current->resource_type = RESOURCE_MIN_FOOD;
+    }
+    if (!accepts_depot_orders(current->src_storage_id, current->resource_type)) {
+        current->src_storage_id = 0;
+    }
+    if (!accepts_depot_orders(current->dst_storage_id, current->resource_type)) {
+        current->dst_storage_id = 0;
+    }
 }
 
 resource_type building_storage_get_highest_quantity_resource(building *b)

@@ -3,8 +3,8 @@
 
 #include "figure/figure.h"
 
-void figure_phrase_determine(figure *f);
+int figure_phrase_determine(figure *f);
 
-int figure_phrase_play(figure *f);
+int figure_phrase_play(const figure *f, int phrase_id);
 
 #endif // FIGURE_PHRASE_H

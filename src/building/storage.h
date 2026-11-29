@@ -157,6 +157,13 @@ const building_storage *building_storage_get(int storage_id);
 building_storage_state building_storage_get_state(building *b, int resource, int relative);
 
 /**
+ * Completes a cart depot's order: picks a resource if it has none, and drops a source or destination
+ * that no longer accepts that resource
+ * @param depot The cart depot
+ */
+void building_storage_check_depot_order(building *depot);
+
+/**
  * Sets values of a building storage to that of another building storage
  * @param storage_id Storage id to be changed
  * @param new_data New values of storage data

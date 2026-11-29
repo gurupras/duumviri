@@ -17,6 +17,7 @@
 #include "figure/figure.h"
 #include "figure/formation_legion.h"
 #include "figure/roamer_preview.h"
+#include "game/command.h"
 #include "figure/phrase.h"
 #include "game/state.h"
 #include "graphics/button.h"
@@ -433,7 +434,8 @@ static void init(int grid_offset)
             default:
                 if (b->house_size) {
                     context.worst_desirability_building_type = building_house_determine_worst_desirability_building_type(b);
-                    building_house_determine_evolve_text(b, context.worst_desirability_building_type);
+                    context.house_evolve_text_id =
+                        building_house_determine_evolve_text(b, context.worst_desirability_building_type);
                 }
                 break;
         }
@@ -441,18 +443,19 @@ static void init(int grid_offset)
             //TODO: this information should be derived from b->has_road_access.
             //context information should not differ from building properties
             case BUILDING_GRANARY:
-                context.has_road_access = map_has_road_access_granary(b->x, b->y, 0);
+                context.has_road_access = map_find_road_access_granary(b->x, b->y, 0);
                 break;
             case BUILDING_HIPPODROME:
                 context.has_road_access = map_has_road_access_hippodrome_rotation(b->x, b->y, 0, b->subtype.orientation);
                 break;
             case BUILDING_WAREHOUSE:
-                context.has_road_access = map_has_road_access_warehouse(b->x, b->y, 0);
+                context.has_road_access = map_find_road_access_warehouse(b->x, b->y, 0);
                 context.warehouse_space_text = building_warehouse_get_space_info(b);
                 break;
             case BUILDING_DEPOT:
                 context.has_road_access = map_has_road_access(b->x, b->y, b->size, 0);
                 game_state_set_overlay(OVERLAY_STORAGES);
+                game_command_issue(GAME_COMMAND_CHECK_DEPOT_ORDER, b->id, 0);
                 window_building_depot_init_main(b->id);
                 break;
             default:
@@ -502,7 +505,7 @@ static void init(int grid_offset)
                         break;
                     default:
                         context.figure.figure_ids[context.figure.count++] = figure_id;
-                        figure_phrase_determine(f);
+                        context.figure.phrase_ids[context.figure.count - 1] = figure_phrase_determine(f);
                         break;
                 }
             }

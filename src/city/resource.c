@@ -159,19 +159,25 @@ const resource_list *city_resource_get_potential_foods(void)
     return &potential.food_list;
 }
 
+static int is_available(resource_type r)
+{
+    return empire_can_produce_resource(r) || empire_can_import_resource(r) || city_resource_available_by_events(r) ||
+        city_resource_get_total_amount(r, 0) > 0 || (game_cheat_filled_markets() && resource_is_inventory(r));
+}
+
+// could become available, for a resource that is not available now
+static int could_become_available(resource_type r)
+{
+    return empire_can_produce_resource_potentially(r) || empire_can_import_resource_potentially(r);
+}
+
 int city_resource_is_potential(resource_type r)
 {
     if (!resource_is_storable(r)) {
         return empire_can_produce_resource_potentially(r);
     }
-
-    const resource_list *list = city_resource_get_potential();
-    for (unsigned int i = 0; i < list->size; i++) {
-        if (list->items[i] == r) {
-            return 1;
-        }
-    }
-    return 0;
+    // worked out afresh: the potential list is only as recent as whoever last asked for it
+    return could_become_available(r) || is_available(r);
 }
 
 int city_resource_multiple_wine_available(void)
@@ -394,16 +400,14 @@ void city_resource_determine_available(int storable_only)
         if (!resource_is_storable(r)) {
             continue;
         }
-        if (empire_can_produce_resource(r) || empire_can_import_resource(r) || city_resource_available_by_events(r) ||
-            city_resource_get_total_amount(r, 0) > 0 ||
-            (game_cheat_filled_markets() && resource_is_inventory(r))) {
+        if (is_available(r)) {
             available.resource_list.items[available.resource_list.size++] = r;
             potential.resource_list.items[potential.resource_list.size++] = r;
             if (resource_is_food(r)) {
                 available.food_list.items[available.food_list.size++] = r;
                 potential.food_list.items[potential.food_list.size++] = r;
             }
-        } else if (empire_can_produce_resource_potentially(r) || empire_can_import_resource_potentially(r) || city_resource_available_by_events(r)) {
+        } else if (could_become_available(r)) {
             potential.resource_list.items[potential.resource_list.size++] = r;
             if (resource_is_food(r)) {
                 potential.food_list.items[potential.food_list.size++] = r;
@@ -415,16 +419,14 @@ void city_resource_determine_available(int storable_only)
             if (resource_is_storable(r)) {
                 continue;
             }
-            if (empire_can_produce_resource(r) || empire_can_import_resource(r) || city_resource_available_by_events(r) ||
-                city_resource_get_total_amount(r, 0) > 0 ||
-                (game_cheat_filled_markets() && resource_is_inventory(r))) {
+            if (is_available(r)) {
                 available.resource_list.items[available.resource_list.size++] = r;
                 potential.resource_list.items[potential.resource_list.size++] = r;
                 if (resource_is_food(r)) {
                     available.food_list.items[available.food_list.size++] = r;
                     potential.food_list.items[potential.food_list.size++] = r;
                 }
-            } else if (empire_can_produce_resource_potentially(r) || empire_can_import_resource_potentially(r) || city_resource_available_by_events(r)) {
+            } else if (could_become_available(r)) {
                 potential.resource_list.items[potential.resource_list.size++] = r;
                 if (resource_is_food(r)) {
                     potential.food_list.items[potential.food_list.size++] = r;

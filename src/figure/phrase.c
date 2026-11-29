@@ -110,7 +110,7 @@ static void play_sound_file(figure_sound_types sound_id, int phrase_id)
     }
 }
 
-int figure_phrase_play(figure *f)
+int figure_phrase_play(const figure *f, int phrase_id)
 {
     if (f->id <= 0) {
         return FIGURE_SOUND_NONE;
@@ -126,7 +126,7 @@ int figure_phrase_play(figure *f)
         return FIGURE_SOUND_NONE; //default behaviour
     }
     figure_sound_types sound_id = figure_properties_for_type(f->type)->sound_type;
-    play_sound_file(sound_id, f->phrase_id);
+    play_sound_file(sound_id, phrase_id);
     return sound_id;
 }
 
@@ -577,22 +577,20 @@ static int phrase_based_on_city_state(figure *f)
     }
 }
 
-void figure_phrase_determine(figure *f)
+int figure_phrase_determine(figure *f)
 {
-    if (f->id <= 0) {
-        return;
+    if (f->id <= 0 || figure_is_enemy(f) || f->type == FIGURE_INDIGENOUS_NATIVE || f->type == FIGURE_NATIVE_TRADER) {
+        return NO_PHRASE;
     }
-    f->phrase_id = 0;
-
-    if (figure_is_enemy(f) || f->type == FIGURE_INDIGENOUS_NATIVE || f->type == FIGURE_NATIVE_TRADER) {
-        f->phrase_id = NO_PHRASE;
-        return;
+    // choosing a phrase advances counters, so work on a copy: looking at a figure must not change the city
+    figure speaker = *f;
+    if (f->phrase_sequence_shown) {
+        speaker.phrase_sequence_exact = f->phrase_sequence_shown - 1;
     }
-
-    int phrase_id = phrase_based_on_figure_state(f);
-    if (phrase_id != NO_PHRASE) {
-        f->phrase_id = phrase_id;
-    } else {
-        f->phrase_id = phrase_based_on_city_state(f);
+    int phrase_id = phrase_based_on_figure_state(&speaker);
+    if (phrase_id == NO_PHRASE) {
+        phrase_id = phrase_based_on_city_state(&speaker);
     }
+    f->phrase_sequence_shown = speaker.phrase_sequence_exact + 1;
+    return phrase_id;
 }

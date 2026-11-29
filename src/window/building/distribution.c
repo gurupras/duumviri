@@ -1161,7 +1161,12 @@ const uint8_t *window_building_dock_get_tooltip(building_info_context *c)
 void window_building_draw_storage(building_info_context *c)
 {
     building *b = building_get(c->building_id);
-    building_warehouse_recount_resources(b);
+    short warehouse_counts[RESOURCE_MAX];
+    const short *resources = b->resources;
+    if (b->type == BUILDING_WAREHOUSE) {
+        building_warehouse_count_resources(b, warehouse_counts);
+        resources = warehouse_counts;
+    }
     c->advisor_button = ADVISOR_TRADE;
     c->help_id = is_granary(c) ? 3 : 4;
     data.building_id = c->building_id;
@@ -1199,7 +1204,7 @@ void window_building_draw_storage(building_info_context *c)
             y += 32;
         } else {
             for (int r = RESOURCE_NONE + 1; r < RESOURCE_MAX; r++) {
-                int amount = b->resources[r];
+                int amount = resources[r];
                 if (amount <= 0) {
                     continue;
                 }

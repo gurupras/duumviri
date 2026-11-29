@@ -191,12 +191,12 @@ static int determine_road_access(int x, int y, int size, building_type type, map
     int building_orientation = 0;
     switch (type) {
         case BUILDING_WAREHOUSE:
-            return map_has_road_access_warehouse(x, y, road);
+            return map_find_road_access_warehouse(x, y, road);
         case BUILDING_HIPPODROME:
             building_orientation = building_rotation_get_building_orientation(building_rotation_get_rotation());
             return map_has_road_access_hippodrome_rotation(x, y, road, building_orientation);
         case BUILDING_GRANARY:
-            return map_has_road_access_granary(x, y, road);
+            return map_find_road_access_granary(x, y, road);
         default:
             return map_has_road_access(x, y, size, road);
     }

@@ -104,6 +104,7 @@ typedef struct {
     unsigned char phrase_sequence_exact;
     signed char phrase_id;
     unsigned char phrase_sequence_city;
+    unsigned char phrase_sequence_shown; // not saved: which phrase variant this player heard last, plus one
     unsigned short trader_id; // ID In the trader array, not the figure ID!
     unsigned char wait_ticks_next_target; //used for retargetting for fighting figures, and destination for pushers
     unsigned char dont_draw_elevated;
