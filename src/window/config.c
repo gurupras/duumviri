@@ -898,15 +898,15 @@ static int config_change_scroll_speed(int key)
 static int config_set_difficulty(int key)
 {
     config_change_basic(key);
-    while (setting_difficulty() > data.config_values[key].new_value) setting_decrease_difficulty();
-    while (setting_difficulty() < data.config_values[key].new_value) setting_increase_difficulty();
+    while (setting_own_difficulty() > data.config_values[key].new_value) setting_decrease_difficulty();
+    while (setting_own_difficulty() < data.config_values[key].new_value) setting_increase_difficulty();
     return 1;
 }
 
 static int config_enable_gods_effects(int key)
 {
     config_change_basic(key);
-    if (setting_gods_enabled() != data.config_values[key].new_value) setting_toggle_gods_enabled();
+    if (setting_own_gods_enabled() != data.config_values[key].new_value) setting_toggle_gods_enabled();
     return 1;
 }
 
@@ -1247,11 +1247,11 @@ static void fetch_original_config_values(void)
     data.config_values[CONFIG_ORIGINAL_SCROLL_SPEED].original_value = setting_scroll_speed();
     data.config_values[CONFIG_ORIGINAL_SCROLL_SPEED].new_value = setting_scroll_speed();
 
-    data.config_values[CONFIG_ORIGINAL_DIFFICULTY].original_value = setting_difficulty();
-    data.config_values[CONFIG_ORIGINAL_DIFFICULTY].new_value = setting_difficulty();
+    data.config_values[CONFIG_ORIGINAL_DIFFICULTY].original_value = setting_own_difficulty();
+    data.config_values[CONFIG_ORIGINAL_DIFFICULTY].new_value = setting_own_difficulty();
 
-    data.config_values[CONFIG_ORIGINAL_GODS_EFFECTS].original_value = setting_gods_enabled();
-    data.config_values[CONFIG_ORIGINAL_GODS_EFFECTS].new_value = setting_gods_enabled();
+    data.config_values[CONFIG_ORIGINAL_GODS_EFFECTS].original_value = setting_own_gods_enabled();
+    data.config_values[CONFIG_ORIGINAL_GODS_EFFECTS].new_value = setting_own_gods_enabled();
 
     //  player name
 
@@ -2274,8 +2274,8 @@ static void init(unsigned int page, unsigned int category, int show_background_i
     //  prime numeric configs from core config
 
     for (int i = 0; i < CONFIG_MAX_ENTRIES; i++) {
-        data.config_values[i].original_value = config_get(i);
-        data.config_values[i].new_value = config_get(i);
+        data.config_values[i].original_value = config_get_own(i);
+        data.config_values[i].new_value = config_get_own(i);
     }
     for (int i = 0; i < CONFIG_STRING_MAX_ENTRIES; i++) {
         const char *v = config_get_string(i);

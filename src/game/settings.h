@@ -59,8 +59,16 @@ void setting_toggle_monthly_autosave(void);
 
 int setting_gods_enabled(void);
 void setting_toggle_gods_enabled(void);
+int setting_own_gods_enabled(void);
 
 set_difficulty setting_difficulty(void);
+set_difficulty setting_own_difficulty(void);
+/**
+ * Uses another difficulty and gods setting, such as the host's in a shared city, until restored.
+ * The player's own are kept, can still be changed and are what gets saved.
+ */
+void setting_use_shared_rules(set_difficulty difficulty, int gods_enabled);
+void setting_restore_own_rules(void);
 void setting_increase_difficulty(void);
 void setting_decrease_difficulty(void);
 

@@ -133,6 +133,13 @@ guest is on its own); only the game version is compared, not assets or data; bui
 command, and a guest's direct changes to the city are not blocked (releasing a drag still builds on
 one machine only); campaign files are not shared.
 
+**Rules** (`src/game/rules.*`) The host's difficulty, gods setting, gameplay options and the two
+interface options the city logic reads (paved roads near granaries, deleting old messages) travel
+with each snapshot. Both machines use them, host included, until the connection ends. Each player's
+own settings are kept, and are what the options window shows, changes and saves; changes take effect
+in single player. The autosave options and starting speed stay local. Changing rules during a shared
+game needs a command and is not done.
+
 **Build previews** (`src/building/construction.*`) A
 preview writes into the live map: terrain, building ids, the aqueduct and bridge grids and their
 backups, property bitfields and routing grids.

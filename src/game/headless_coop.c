@@ -171,8 +171,20 @@ static int run_host(const headless_coop_options *options)
     return ok ? 0 : 1;
 }
 
+// The two players of a real game rarely have the same settings; the host's must win
+static void change_own_rules(void)
+{
+    setting_increase_difficulty();
+    setting_toggle_gods_enabled();
+    config_set(CONFIG_GP_CH_ALL_HOUSES_MERGE, !config_get(CONFIG_GP_CH_ALL_HOUSES_MERGE));
+    config_set(CONFIG_GP_CH_GLOBAL_LABOUR, !config_get(CONFIG_GP_CH_GLOBAL_LABOUR));
+    config_set(CONFIG_GP_CH_FIXED_WORKERS, !config_get(CONFIG_GP_CH_FIXED_WORKERS));
+    config_set(CONFIG_UI_PAVED_ROADS_NEAR_GRANNARIES, !config_get(CONFIG_UI_PAVED_ROADS_NEAR_GRANNARIES));
+}
+
 static int run_guest(const headless_coop_options *options)
 {
+    change_own_rules();
     if (!coop_join(options->join_address)) {
         return 2;
     }
