@@ -23,12 +23,12 @@ typedef enum {
     GAME_CHEAT_FIREPROOF,
     GAME_CHEAT_CLIMATE, // climate
     GAME_CHEAT_DESTROY_BUILDING, // building id, 0 (collapse), 1 (fire), 2 (no rubble) or 3 (earthquake)
+    GAME_CHEAT_MONUMENT_RESOURCES, // building type, stage (from 1), resource, amount
     // these set something that saved games do not hold, so no co-op game can use them
     GAME_CHEAT_FILL_MARKETS,
     GAME_CHEAT_UNLOCK_LEGIONS,
     GAME_CHEAT_NO_LEGION_CONSUMPTION,
     GAME_CHEAT_NO_INVASIONS,
-    GAME_CHEAT_MONUMENT_RESOURCES, // building type, stage (from 1), resource, amount
     GAME_CHEAT_MAX
 } game_cheat_type;
 

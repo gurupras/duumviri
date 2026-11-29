@@ -191,6 +191,17 @@ static int fill_mission_info(const campaign_mission *mission)
     }
 }
 
+int game_campaign_rank_after_mission(int scenario_id, int rank)
+{
+    const campaign_mission *mission = data.active ? campaign_mission_current(scenario_id) : 0;
+    return mission && mission->next_rank != RANK_INHERITED ? mission->next_rank : rank;
+}
+
+void game_campaign_promote_governor(int scenario_id)
+{
+    city_emperor_set_rank(game_campaign_rank_after_mission(scenario_id, city_emperor_rank()));
+}
+
 const campaign_mission_info *game_campaign_get_current_mission(int scenario_id)
 {
     if (!data.active || !fill_mission_info(campaign_mission_current(scenario_id))) {

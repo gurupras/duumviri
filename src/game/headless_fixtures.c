@@ -9,6 +9,7 @@
 #include "building/storage.h"
 #include "building/warehouse.h"
 #include "city/constants.h"
+#include "city/emperor.h"
 #include "city/finance.h"
 #include "city/military.h"
 #include "city/resource.h"
@@ -529,12 +530,20 @@ static void require_standing_still(const char *what)
     require(what, city_victory_holds_city() && game_time_tick() == tick && game_time_day() == day);
 }
 
+static void ignore_command(const game_command *command)
+{}
+
 // The run goes on governing the city after the victory
 static void set_up_victory(void)
 {
     int may_continue = !game_campaign_is_original() || scenario_campaign_rank() >= 2;
     expect("accept without a victory", GAME_COMMAND_ACCEPT_VICTORY, 0, 0, 0);
     expect("go on governing without a victory", GAME_COMMAND_CONTINUE_GOVERNING, 24, 0, 0);
+    // with a handler set, looking the mission up leaves the city alone
+    game_command_set_handler(ignore_command);
+    const campaign_mission_info *mission = game_campaign_get_current_mission(scenario_campaign_mission());
+    int next_rank = mission ? mission->next_rank : CAMPAIGN_NO_RANK;
+    game_command_set_handler(0);
     win_the_city();
     require("no victory to decide on", city_victory_awaits_decision());
     require_standing_still("city ran on before the decision");
@@ -547,6 +556,8 @@ static void set_up_victory(void)
     }
     expect("accept the victory", GAME_COMMAND_ACCEPT_VICTORY, 0, 0, 1);
     require("victory not accepted", !city_victory_holds_city());
+    require("governor not promoted",
+        next_rank < 0 || next_rank > 10 || city_emperor_rank() == next_rank);
     expect("accept twice", GAME_COMMAND_ACCEPT_VICTORY, 0, 0, 0);
     expect("go on governing after accepting", GAME_COMMAND_CONTINUE_GOVERNING, 60, 0, 0);
     city_victory_check();
@@ -568,9 +579,6 @@ static void expect_cheat(const char *what, game_cheat_type cheat, int value0, in
     }
 }
 
-static void ignore_command(const game_command *command)
-{}
-
 // Cheats that set something no saved game holds would stay set for the next run, so they are only refused here
 static void set_up_cheats(void)
 {
@@ -589,6 +597,7 @@ static void set_up_cheats(void)
     expect_cheat("destroy a building beyond the last", GAME_CHEAT_DESTROY_BUILDING, building_count(), 0, 0);
     expect_cheat("monument phase beyond any", GAME_CHEAT_MONUMENT_PHASE, 100, 0, 0);
     expect_cheat("monument phase", GAME_CHEAT_MONUMENT_PHASE, 6, 0, 1);
+    expect_cheat("monument resources of no resource", GAME_CHEAT_MONUMENT_RESOURCES, BUILDING_ORACLE, 1, 0);
     expect_cheat("advance a year", GAME_CHEAT_ADVANCE_YEAR, 0, 0, 1);
     expect_cheat("incite a riot", GAME_CHEAT_INCITE_RIOT, 0, 0, 1);
     expect_cheat("fill markets", GAME_CHEAT_FILL_MARKETS, 0, 0, 1);
@@ -598,7 +607,6 @@ static void set_up_cheats(void)
     expect_cheat("shared city: more legions", GAME_CHEAT_UNLOCK_LEGIONS, 0, 0, 0);
     expect_cheat("shared city: legions eat nothing", GAME_CHEAT_NO_LEGION_CONSUMPTION, 0, 0, 0);
     expect_cheat("shared city: no invasions", GAME_CHEAT_NO_INVASIONS, 0, 0, 0);
-    expect_cheat("shared city: monument resources", GAME_CHEAT_MONUMENT_RESOURCES, BUILDING_ORACLE, 1, 0);
     game_command_set_handler(0);
     require("cheat flags set", !game_cheat_extra_legions() && !game_cheat_disabled_invasions() &&
         !game_cheat_disabled_legions_consumption());

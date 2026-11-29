@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "core/string.h"
 #include "game/campaign.h"
+#include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
 #include "graphics/button.h"
@@ -155,8 +156,12 @@ static void generate_list(void)
     for (unsigned int item = 0, mission = 0; mission < missions_to_show; mission++, item++) {
         int scenarios_on_last_mission = mission_info ? mission_info->total_scenarios : 0;
 
-        city_emperor_set_rank(rank);
+        // the lookup resolves an inherited rank from the city's, which a shared city must keep
+        if (!game_command_is_passed_on()) {
+            city_emperor_set_rank(rank);
+        }
         mission_info = game_campaign_get_current_mission(current_scenario_id);
+        int next_rank = game_campaign_rank_after_mission(current_scenario_id, rank);
 
         if (scenarios_on_last_mission && (scenarios_on_last_mission > 1 || mission_info->total_scenarios > 1)) {
             data.items[item].index = item;
@@ -193,8 +198,8 @@ static void generate_list(void)
             }
         }
 
-        if (mission_info->next_rank != CAMPAIGN_NO_RANK) {
-            rank = mission_info->next_rank;
+        if (next_rank != CAMPAIGN_NO_RANK) {
+            rank = next_rank;
         }
     }
 }

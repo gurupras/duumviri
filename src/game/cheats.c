@@ -393,9 +393,6 @@ static void game_cheat_destroy_building(uint8_t *args)
 
 static void game_cheat_change_monument_resources(uint8_t *args)
 {
-    if (game_command_is_passed_on()) {
-        return;
-    }
     int values[GAME_CHEAT_VALUES] = { 0 };
     parse_values(args, values, 4);
     game_command_issue_cheat(GAME_CHEAT_MONUMENT_RESOURCES, values);

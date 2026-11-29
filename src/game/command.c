@@ -795,6 +795,7 @@ static int accept_victory(void)
     if (!city_victory_awaits_decision()) {
         return 0;
     }
+    game_campaign_promote_governor(scenario_campaign_mission());
     city_victory_accept();
     return 1;
 }
@@ -806,6 +807,7 @@ static int continue_governing(int months)
         (game_campaign_is_original() && scenario_campaign_rank() < 2)) {
         return 0;
     }
+    game_campaign_promote_governor(scenario_campaign_mission());
     city_victory_continue_governing(months);
     city_victory_reset();
     return 1;

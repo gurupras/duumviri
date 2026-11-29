@@ -73,14 +73,16 @@ host that carries on while a guest loads fresh would diverge.
   match after resetting what they exposed. A rare difference after a rejoin came from the first random
   pool value surviving a load. Another came from a warning posted during a load
   popping up, and so being read, on one machine only; popups now wait until the load is done.
-  Not addressed: `building/granary.c` cache, cheat flags.
+  Not addressed: `building/granary.c` cache. A shared city
+  ignores the cheat flags.
 - Scheduled and running games are lost on every load (upstream bug). Stage 3 must send them with
   the snapshot.
 
 **UI writes to remove or turn into commands**
 A hover or drag preview no longer moves sheep and zebras aside in a shared city (it did so in one
 copy only); the build command does it. Looking up a campaign mission, which the victory and mission
-windows do while drawing, no longer promotes the governor of a shared city to a fixed mission rank.
+windows do while drawing, no longer promotes the governor of a shared city to a fixed mission rank;
+accepting a victory or going on to govern does that, on both machines at the same step.
 Left: animation fields written by drawing and mission briefing loading the scenario while drawing.
 Showing a message popup marks the message read through a command; the queue of waiting popups is
 each player's own.
@@ -130,9 +132,9 @@ the command carries the final values.
 - Done: cheats that change the city (Alt+C, Alt+V, Alt+K on a message, the console), as one command
   that names the cheat and checks its values. Only the host may cheat. A shared city refuses the
   cheats that set something saved games do not hold (filled markets, more legions, legions eating
-  nothing, no invasions, monument costs), ignores the first four if they were switched on before, and
-  does not open the scenario editor, which changes the city as it goes. Tooltips and the weather stay
-  with the player who asked.
+  nothing, no invasions), ignores them if they were switched on before, and does not open the
+  scenario editor, which changes the city as it goes. Tooltips and the weather stay with the player
+  who asked.
 
 **View state** The empire map's scroll and selection, the city view's scroll position and bookmarks,
 the population graph shown, the animation frames that drawing advances and the copy of them taken
