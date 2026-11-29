@@ -2,6 +2,7 @@
 
 #include "building/building.h"
 #include "building/construction.h"
+#include "building/construction_clear.h"
 #include "city/view.h"
 #include "core/config.h"
 #include "core/random.h"
@@ -29,6 +30,7 @@
 
 static unsigned int input_seed;
 static unsigned int drags;
+static unsigned int builds;
 static int drag_x;
 static int drag_y;
 
@@ -52,8 +54,18 @@ static void issue_random_command(void)
     game_command_issue(type, first, second);
 }
 
-// Starts a drag somewhere on the map, moves it, and now and then gives it up. A drag is never
-// released, as building is not yet a command
+// Ends the drag the way a player letting go of it does, saying yes to some made-up question
+static void release_drag(void)
+{
+    building_construction_order order;
+    if (building_construction_release(&order)) {
+        order.confirmed = next_input(BUILDING_CONSTRUCTION_ASK_MAX);
+        game_command_issue_build(&order);
+        builds++;
+    }
+}
+
+// Starts a drag somewhere on the map, moves it, and now and then lets go or gives it up
 static void move_random_drag(void)
 {
     if (building_construction_in_progress() && next_input(8)) {
@@ -67,7 +79,11 @@ static void move_random_drag(void)
         return;
     }
     if (building_construction_in_progress()) {
-        building_construction_cancel();
+        if (next_input(2)) {
+            release_drag();
+        } else {
+            building_construction_cancel();
+        }
         return;
     }
     // half the drags start next to a building, where there is something to get in the way
@@ -175,8 +191,8 @@ static int run_host(const headless_coop_options *options)
         coop_matched_count() >= expected && (!options->rejoin_step || left) &&
         // a repair nobody asked for means the cities drifted apart by themselves
         coop_repair_count() == (options->desync_step ? 1u : 0u);
-    printf("coop: host ran %u steps and %u drags, %u comparisons matched, %u repairs, %s\n", coop_step_count(), drags,
-        coop_matched_count(), coop_repair_count(),
+    printf("coop: host ran %u steps, %u drags and %u builds, %u comparisons matched, %u repairs, %s\n",
+        coop_step_count(), drags, builds, coop_matched_count(), coop_repair_count(),
         ok ? "states match" : coop_states_differ() || coop_repair_count() ? "STATES DIFFER" : "BROKE OFF");
     coop_close();
     return ok ? 0 : 1;
@@ -237,8 +253,8 @@ static int run_guest(const headless_coop_options *options)
             }
         }
     }
-    printf("coop: guest %s after %u steps and %u drags\n", joined ? "left" : "never joined", coop_step_count(),
-        drags);
+    printf("coop: guest %s after %u steps, %u drags and %u builds\n", joined ? "left" : "never joined",
+        coop_step_count(), drags, builds);
     coop_close();
     return joined ? 0 : 2;
 }
