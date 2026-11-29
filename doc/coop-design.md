@@ -150,7 +150,7 @@ guest's direct changes to the city are not blocked; campaign files are not share
 interface options the city logic reads (paved roads near granaries, deleting old messages) travel
 with each snapshot. Both machines use them, host included, until the connection ends. Each player's
 own settings are kept, and are what the options window shows, changes and saves; changes take effect
-in single player. The autosave options and starting speed stay local. Changing rules during a shared
+in single player. The autosave options stay local. Changing rules during a shared
 game needs a command and is not done.
 
 **Build previews** (`src/building/construction.*`) A
@@ -159,7 +159,8 @@ backups, property bitfields and routing grids.
 
 - `building_construction_set_shared(1)` also turns undo off, which would otherwise decide which
   building slots are free, and lets time run in any window and during drags and scrolling. Only
-  pause stops it. Speed is still each machine's own setting; the host's decides.
+  pause stops it. Either player can pause or change the speed, with commands. Both travel with each
+  snapshot, as loading a city would reset them, and the checksum covers them.
 - `building_construction_lift_preview()` restores the map from a copy taken when the drag started.
   `building_construction_redraw_preview()` continues the drag on the city as it is then. Ticks,
   commands, state hashes and snapshots must happen in between. The network code switches sharing on

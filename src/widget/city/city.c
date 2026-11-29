@@ -498,7 +498,7 @@ static void handle_last_touch(void)
 static int handle_play_pause_button(const touch *t)
 {
     if (is_pause_button(t->current_point.x, t->current_point.y)) {
-        game_state_toggle_paused();
+        game_command_issue_toggle_pause();
         return 1;
     }
     return 0;

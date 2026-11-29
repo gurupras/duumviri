@@ -2,7 +2,7 @@
 
 #include "game/settings.h"
 
-// Autosaves and the starting speed stay each player's own: they do not change the city
+// Autosaves stay each player's own: they do not change the city
 static const config_key RULES[] = {
     CONFIG_GP_FIX_IMMIGRATION_BUG,
     CONFIG_GP_FIX_100_YEAR_GHOSTS,
@@ -49,6 +49,7 @@ static const config_key RULES[] = {
     CONFIG_GP_CH_ENEMIES_RETREAT_FAST,
     CONFIG_UI_PAVED_ROADS_NEAR_GRANNARIES,
     CONFIG_UI_AUTO_DELETE_OLD_COMMON_MESSAGES,
+    CONFIG_GP_CH_DEFAULT_GAME_SPEED, // the shared city slows to it when invaders come
 };
 
 #define NUM_RULES (sizeof(RULES) / sizeof(RULES[0]))

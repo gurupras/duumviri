@@ -279,24 +279,6 @@ int setting_set_game_speed(int speed)
     return 1;
 }
 
-void setting_decrease_game_speed(void)
-{
-    int index = game_speed_get_index(data.game_speed);
-    if (index > 0) {
-        index--;
-    }
-    data.game_speed = game_speed_get_speed(index);
-}
-
-void setting_increase_game_speed(void)
-{
-    int index = game_speed_get_index(data.game_speed);
-    if (index < TOTAL_GAME_SPEEDS - 1) {
-        index++;
-    }
-    data.game_speed = game_speed_get_speed(index);
-}
-
 void setting_set_default_game_speed(void)
 {
     data.game_speed = game_speed_get_speed(config_get(CONFIG_GP_CH_DEFAULT_GAME_SPEED)); //previously hardcoded 70

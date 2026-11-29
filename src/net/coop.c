@@ -12,6 +12,8 @@
 #include "game/file.h"
 #include "game/file_io.h"
 #include "game/rules.h"
+#include "game/settings.h"
+#include "game/state.h"
 #include "game/system.h"
 #include "game/tick.h"
 #include "game/undo.h"
@@ -27,9 +29,9 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 7
-// before the saved game: random seed, hash interval, whether it repairs, the host's rules
-#define SNAPSHOT_HEADER_SIZE (16 + GAME_RULES_SIZE)
+#define PROTOCOL_VERSION 8
+// before the saved game: random seed, hash interval, whether it repairs, pause, speed, the host's rules
+#define SNAPSHOT_HEADER_SIZE (24 + GAME_RULES_SIZE)
 #define VERSION_LENGTH 64
 // magic, protocol, game version, picture numbering
 #define HELLO_SIZE (8 + VERSION_LENGTH + 8)
@@ -50,7 +52,7 @@
 typedef enum {
     MESSAGE_HELLO = 1, // guest: magic, protocol, game version, picture numbering
     MESSAGE_REFUSE, // host: reason
-    MESSAGE_SNAPSHOT, // host: random seed, hash interval, whether it repairs, rules, saved game
+    MESSAGE_SNAPSHOT, // host: header as above, saved game
     MESSAGE_READY, // guest: state hash after loading the snapshot
     MESSAGE_COMMAND, // guest: command
     MESSAGE_STEP, // host: step number, whether a tick runs, commands to apply first
@@ -244,6 +246,9 @@ uint64_t coop_state_hash(void)
     for (int i = 0; i < num_pieces; i++) {
         hash = (hash ^ piece[i]) * UINT64_C(1099511628211);
     }
+    // both screens must also agree on whether and how fast time passes
+    hash = (hash ^ game_state_is_paused()) * UINT64_C(1099511628211);
+    hash = (hash ^ setting_game_speed()) * UINT64_C(1099511628211);
     return hash;
 }
 
@@ -276,7 +281,7 @@ static const char *snapshot_path(void)
 }
 
 // Host and guest both come through here, so that they start from the very same state
-static int load_snapshot(uint64_t seed)
+static int load_snapshot(uint64_t seed, int paused, int speed)
 {
     prepare_to_load();
     random_set_next_game_seed(seed);
@@ -288,6 +293,11 @@ static int load_snapshot(uint64_t seed)
     }
     game_undo_disable();
     window_city_show();
+    // loading starts the city running at the default speed
+    game_command set_paused = { GAME_COMMAND_SET_PAUSED, { paused } };
+    game_command set_speed = { GAME_COMMAND_SET_SPEED, { speed } };
+    game_command_execute(&set_paused);
+    game_command_execute(&set_speed);
     data.step = 0;
     data.done = 0;
     data.matched = 0;
@@ -317,12 +327,16 @@ static void start_snapshot(void)
     file_close(fp);
     // A new seed for each snapshot keeps the game random; the host picks it for both
     uint64_t seed = (uint64_t) time(0) << 20 ^ (uint64_t) clock() ^ system_get_ticks();
+    int paused = game_state_is_paused();
+    int speed = setting_game_speed();
     buffer buf;
     if (read) {
         buffer_init(&buf, payload, SNAPSHOT_HEADER_SIZE);
         write_hash(&buf, seed);
         buffer_write_u32(&buf, data.hash_interval);
         buffer_write_u32(&buf, data.repairing);
+        buffer_write_u32(&buf, paused);
+        buffer_write_u32(&buf, speed);
         // later cities keep the rules; the host also keeps to them until the guest goes, even if its options change
         if (!data.has_rules) {
             buffer rules;
@@ -334,7 +348,7 @@ static void start_snapshot(void)
         }
         buffer_write_raw(&buf, data.rules, GAME_RULES_SIZE);
     }
-    if (!read || !load_snapshot(seed)) {
+    if (!read || !load_snapshot(seed, paused, speed)) {
         free(payload);
         drop_peer("unable to prepare the snapshot");
         return;
@@ -402,9 +416,11 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
     uint32_t interval = buffer_read_u32(&buf);
     // a repair must not move the guest's view to where the host is looking
     int repair = buffer_read_u32(&buf) && data.state == STATE_PLAYING;
+    int paused = buffer_read_u32(&buf);
+    int speed = buffer_read_u32(&buf);
     int camera_x, camera_y;
     city_view_get_camera(&camera_x, &camera_y);
-    if (!written || !interval || !game_rules_use(&buf) || !load_snapshot(seed)) {
+    if (!written || !interval || !game_rules_use(&buf) || !load_snapshot(seed, paused, speed)) {
         drop_peer("unable to load the city");
         return;
     }
