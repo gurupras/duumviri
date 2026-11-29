@@ -1,0 +1,163 @@
+#include "headless_coop.h"
+
+#include "city/view.h"
+#include "core/config.h"
+#include "core/random.h"
+#include "core/time.h"
+#include "game/animation.h"
+#include "game/command.h"
+#include "game/file.h"
+#include "game/settings.h"
+#include "game/system.h"
+#include "game/tick.h"
+#include "graphics/window.h"
+#include "net/coop.h"
+#include "window/city.h"
+
+#include <inttypes.h>
+#include <stdio.h>
+
+#define FRAMES_PER_COMMAND 3
+#define FRAMES_PER_DRAW 20
+#define IDLE_LIMIT_MILLIS 60000
+
+static unsigned int input_seed;
+
+static int next_input(int limit)
+{
+    input_seed = input_seed * 1103515245u + 12345u;
+    return (int) ((input_seed >> 16) % (unsigned int) limit);
+}
+
+// Arbitrary arguments in and just outside the ranges the commands accept; many are refused
+static void issue_random_command(void)
+{
+    game_command_type type = next_input(GAME_COMMAND_MAX);
+    int first = next_input(4) ? next_input(12) : next_input(120) - 2;
+    int second = next_input(4) ? next_input(3) : next_input(105) - 2;
+    game_command_issue(type, first, second);
+}
+
+static void wait_a_moment(void)
+{
+    time_millis start = system_get_ticks();
+    while (system_get_ticks() - start < 1) {}
+}
+
+static void frame(int number)
+{
+    time_set_millis(system_get_ticks());
+    if (coop_get_status() == COOP_PLAYING && number % FRAMES_PER_COMMAND == 0) {
+        issue_random_command();
+    }
+    if (number % FRAMES_PER_DRAW == 0) {
+        game_animation_update();
+        window_draw(0);
+    }
+}
+
+static int run_host(const headless_coop_options *options)
+{
+    if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
+        fprintf(stderr, "coop: unable to load %s\n", options->save_file);
+        return 2;
+    }
+    window_city_show();
+    for (int i = 0; i < options->solo_ticks; i++) {
+        time_set_millis(system_get_ticks());
+        coop_run(0);
+        game_command_issue(GAME_COMMAND_REFRESH_CITY_FIGURES, 0, 0);
+        game_tick_run();
+    }
+    coop_set_hash_interval(options->hash_interval);
+    if (!coop_host(options->host_address)) {
+        return 2;
+    }
+    printf("coop: waiting\n");
+    fflush(stdout);
+    int joined = 0;
+    unsigned int last_step = 0;
+    time_millis last_progress = system_get_ticks();
+    for (int number = 0; coop_step_count() < (unsigned int) options->steps || !joined; number++) {
+        frame(number);
+        if (coop_get_status() == COOP_WAITING && !window_is(WINDOW_CITY)) {
+            // the city is only sent from the map, so close whatever popped up
+            window_city_show();
+        }
+        if (!coop_run(1)) {
+            wait_a_moment();
+        }
+        if (coop_get_status() == COOP_PLAYING) {
+            joined = 1;
+        } else if (joined || coop_states_differ()) {
+            break;
+        }
+        if (coop_step_count() != last_step) {
+            last_step = coop_step_count();
+            last_progress = system_get_ticks();
+        } else {
+            wait_a_moment();
+            if (system_get_ticks() - last_progress > IDLE_LIMIT_MILLIS) {
+                break;
+            }
+        }
+    }
+    // wait for the guest's last reports
+    time_millis start = system_get_ticks();
+    while (coop_get_status() == COOP_PLAYING && coop_matched_count() < coop_step_count() / options->hash_interval &&
+        system_get_ticks() - start < IDLE_LIMIT_MILLIS) {
+        time_set_millis(system_get_ticks());
+        coop_run(0);
+        wait_a_moment();
+    }
+    unsigned int expected = (unsigned int) options->steps / options->hash_interval;
+    int ok = !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
+        coop_matched_count() >= expected;
+    printf("coop: host ran %u steps, %u comparisons matched, %s\n", coop_step_count(), coop_matched_count(),
+        ok ? "states match" : coop_states_differ() ? "STATES DIFFER" : "BROKE OFF");
+    coop_close();
+    return ok ? 0 : 1;
+}
+
+static int run_guest(const headless_coop_options *options)
+{
+    if (!coop_join(options->join_address)) {
+        return 2;
+    }
+    int joined = 0;
+    unsigned int last_step = 0;
+    time_millis last_progress = system_get_ticks();
+    for (int number = 0; coop_get_status() != COOP_OFF; number++) {
+        frame(number);
+        if (joined && number % FRAMES_PER_DRAW == FRAMES_PER_DRAW / 2) {
+            city_view_scroll(next_input(400) - 200, next_input(400) - 200);
+        }
+        coop_run(0);
+        joined |= coop_get_status() == COOP_PLAYING;
+        if (coop_step_count() != last_step) {
+            last_step = coop_step_count();
+            last_progress = system_get_ticks();
+        } else {
+            wait_a_moment();
+            if (system_get_ticks() - last_progress > IDLE_LIMIT_MILLIS) {
+                break;
+            }
+        }
+    }
+    printf("coop: guest %s after %u steps\n", joined ? "left" : "never joined", coop_step_count());
+    coop_close();
+    return joined ? 0 : 2;
+}
+
+int game_headless_coop_run(const headless_coop_options *options)
+{
+    input_seed = options->seed;
+    // both sides may share one user directory
+    if (setting_monthly_autosave()) {
+        setting_toggle_monthly_autosave();
+    }
+    config_set(CONFIG_GP_CH_YEARLY_AUTOSAVE, 0);
+    int result = options->host_address ? run_host(options) : run_guest(options);
+    fflush(stdout);
+    return result;
+}

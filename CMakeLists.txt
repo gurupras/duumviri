@@ -250,6 +250,7 @@ set(PLATFORM_FILES
     ${PROJECT_SOURCE_DIR}/src/platform/file_manager.c
     ${PROJECT_SOURCE_DIR}/src/platform/icon.c
     ${PROJECT_SOURCE_DIR}/src/platform/log.c
+    ${PROJECT_SOURCE_DIR}/src/platform/net.c
     ${PROJECT_SOURCE_DIR}/src/platform/prefs.c
     ${PROJECT_SOURCE_DIR}/src/platform/SDL${SDL_VERSION}/augustus.c
     ${PROJECT_SOURCE_DIR}/src/platform/SDL${SDL_VERSION}/cursor.c
@@ -476,6 +477,7 @@ set(GAME_FILES
     ${PROJECT_SOURCE_DIR}/src/game/file_io.c
     ${PROJECT_SOURCE_DIR}/src/game/game.c
     ${PROJECT_SOURCE_DIR}/src/game/headless.c
+    ${PROJECT_SOURCE_DIR}/src/game/headless_coop.c
     ${PROJECT_SOURCE_DIR}/src/game/mission.c
     ${PROJECT_SOURCE_DIR}/src/game/orientation.c
     ${PROJECT_SOURCE_DIR}/src/game/resource.c
@@ -486,6 +488,9 @@ set(GAME_FILES
     ${PROJECT_SOURCE_DIR}/src/game/time.c
     ${PROJECT_SOURCE_DIR}/src/game/tutorial.c
     ${PROJECT_SOURCE_DIR}/src/game/undo.c
+)
+set(NET_FILES
+    ${PROJECT_SOURCE_DIR}/src/net/coop.c
 )
 set(INPUT_FILES
     ${PROJECT_SOURCE_DIR}/src/input/cursor.c
@@ -835,6 +840,7 @@ set(SOURCE_FILES
     ${FIGURE_FILES}
     ${FIGURETYPE_FILES}
     ${GAME_FILES}
+    ${NET_FILES}
     ${INPUT_FILES}
     ${MAP_FILES}
     ${ASSETS_FILES}
@@ -1161,7 +1167,7 @@ else()
     endif()
 
     if(WIN32)
-       target_link_libraries(${SHORT_NAME} dbghelp shlwapi)
+       target_link_libraries(${SHORT_NAME} dbghelp shlwapi ws2_32)
     endif()
 
     if(UNIX AND NOT APPLE)

@@ -1,0 +1,707 @@
+#include "coop.h"
+
+#include "core/buffer.h"
+#include "core/dir.h"
+#include "core/log.h"
+#include "core/random.h"
+#include "core/time.h"
+#include "game/command.h"
+#include "game/file.h"
+#include "game/file_io.h"
+#include "game/system.h"
+#include "game/tick.h"
+#include "game/undo.h"
+#include "graphics/window.h"
+#include "platform/file_manager.h"
+#include "platform/net.h"
+#include "window/city.h"
+
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define PROTOCOL_MAGIC 0x43475541u // "AUGC"
+#define PROTOCOL_VERSION 1
+#define VERSION_LENGTH 64
+#define HEADER_SIZE 5 // payload size and message type
+#define MAX_PAYLOAD_FROM_GUEST 256
+#define MAX_PAYLOAD_FROM_HOST (32 * 1024 * 1024)
+#define MAX_QUEUED_COMMANDS 256
+#define COMMAND_SIZE (4 * (1 + GAME_COMMAND_MAX_ARGS))
+#define MAX_STEPS_AHEAD 64 // how far the host may run before the guest has caught up
+#define MAX_STEPS_PER_FRAME 40
+#define DEFAULT_HASH_INTERVAL 25
+#define SILENCE_TIMEOUT_MILLIS 30000
+#define WAIT_NOTICE_MILLIS 5000
+
+typedef enum {
+    MESSAGE_HELLO = 1, // guest: magic, protocol, game version
+    MESSAGE_REFUSE, // host: reason
+    MESSAGE_SNAPSHOT, // host: random seed, hash interval, saved game
+    MESSAGE_READY, // guest: state hash after loading the snapshot
+    MESSAGE_COMMAND, // guest: command
+    MESSAGE_STEP, // host: step number, whether a tick runs, commands to apply first
+    MESSAGE_DONE, // guest: step number, whether there is a hash, state hash
+    MESSAGE_WAIT // host: still there, the city comes once the host is looking at it
+} message_type;
+
+typedef enum {
+    STATE_OFF,
+    STATE_LISTENING, // host: no guest
+    STATE_GREETING, // host: guest connected; guest: waiting for the snapshot
+    STATE_LOADING, // host: snapshot sent, waiting for the guest to have loaded it
+    STATE_PLAYING
+} session_state;
+
+typedef struct {
+    uint8_t *data;
+    size_t size;
+    size_t capacity;
+} byte_queue;
+
+static struct {
+    session_state state;
+    int is_host;
+    platform_net_socket listener;
+    platform_net_socket peer;
+    byte_queue in;
+    byte_queue out;
+    time_millis last_received;
+    time_millis last_sent;
+
+    game_command commands[MAX_QUEUED_COMMANDS];
+    int num_commands;
+
+    int hash_interval;
+    uint32_t step; // steps run since the snapshot
+    uint32_t done; // host: last step the guest reported
+    uint64_t hashes[MAX_STEPS_AHEAD + 1]; // host: own hashes of steps not yet reported
+    uint64_t snapshot_hash;
+    uint32_t matched;
+    int differ;
+} data = { .listener = PLATFORM_NET_INVALID, .peer = PLATFORM_NET_INVALID, .hash_interval = DEFAULT_HASH_INTERVAL };
+
+static int queue_append(byte_queue *queue, const void *bytes, size_t size)
+{
+    if (queue->size + size > queue->capacity) {
+        size_t capacity = queue->capacity ? queue->capacity : 4096;
+        while (capacity < queue->size + size) {
+            capacity *= 2;
+        }
+        uint8_t *grown = realloc(queue->data, capacity);
+        if (!grown) {
+            return 0;
+        }
+        queue->data = grown;
+        queue->capacity = capacity;
+    }
+    memcpy(queue->data + queue->size, bytes, size);
+    queue->size += size;
+    return 1;
+}
+
+static void queue_remove(byte_queue *queue, size_t size)
+{
+    queue->size -= size;
+    memmove(queue->data, queue->data + size, queue->size);
+}
+
+static void queue_free(byte_queue *queue)
+{
+    free(queue->data);
+    memset(queue, 0, sizeof(byte_queue));
+}
+
+static void drop_peer(const char *reason)
+{
+    if (data.peer == PLATFORM_NET_INVALID) {
+        return;
+    }
+    log_info("Co-op: connection ended:", reason, (int) data.step);
+    platform_net_close(data.peer);
+    data.peer = PLATFORM_NET_INVALID;
+    queue_free(&data.in);
+    queue_free(&data.out);
+    if (data.is_host) {
+        // carry on alone: what was waiting to be applied still is
+        data.state = STATE_LISTENING;
+        for (int i = 0; i < data.num_commands; i++) {
+            game_command_execute(&data.commands[i]);
+        }
+    } else {
+        data.state = STATE_OFF;
+    }
+    data.num_commands = 0;
+    game_command_set_handler(0);
+}
+
+static void flush_output(void)
+{
+    while (data.peer != PLATFORM_NET_INVALID && data.out.size) {
+        int sent = platform_net_send(data.peer, data.out.data, data.out.size);
+        if (sent < 0) {
+            drop_peer("unable to send");
+        } else if (sent == 0) {
+            return;
+        } else {
+            queue_remove(&data.out, sent);
+            data.last_sent = time_get_millis();
+        }
+    }
+}
+
+static void send_message(message_type type, const void *payload, size_t size)
+{
+    if (data.peer == PLATFORM_NET_INVALID) {
+        return;
+    }
+    uint8_t header[HEADER_SIZE];
+    buffer buf;
+    buffer_init(&buf, header, HEADER_SIZE);
+    buffer_write_u32(&buf, (uint32_t) size);
+    buffer_write_u8(&buf, type);
+    if (!queue_append(&data.out, header, HEADER_SIZE) || (size && !queue_append(&data.out, payload, size))) {
+        drop_peer("out of memory");
+    }
+}
+
+static void write_command(buffer *buf, const game_command *command)
+{
+    buffer_write_i32(buf, command->type);
+    for (int i = 0; i < GAME_COMMAND_MAX_ARGS; i++) {
+        buffer_write_i32(buf, command->args[i]);
+    }
+}
+
+static void read_command(buffer *buf, game_command *command)
+{
+    command->type = buffer_read_i32(buf);
+    for (int i = 0; i < GAME_COMMAND_MAX_ARGS; i++) {
+        command->args[i] = buffer_read_i32(buf);
+    }
+}
+
+static void write_hash(buffer *buf, uint64_t hash)
+{
+    buffer_write_u32(buf, (uint32_t) hash);
+    buffer_write_u32(buf, (uint32_t) (hash >> 32));
+}
+
+static uint64_t read_hash(buffer *buf)
+{
+    uint64_t low = buffer_read_u32(buf);
+    uint64_t high = buffer_read_u32(buf);
+    return low | high << 32;
+}
+
+uint64_t coop_state_hash(void)
+{
+    static uint64_t piece[SAVEGAME_MAX_HASHED_PIECES];
+    static int line[SAVEGAME_MAX_HASHED_PIECES];
+    int num_pieces = game_file_io_hash_state(piece, line);
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for (int i = 0; i < num_pieces; i++) {
+        hash = (hash ^ piece[i]) * UINT64_C(1099511628211);
+    }
+    return hash;
+}
+
+// The host applies its own commands at the next step, like the guest's
+static void queue_command(const game_command *command)
+{
+    if (data.num_commands < MAX_QUEUED_COMMANDS) {
+        data.commands[data.num_commands++] = *command;
+    } else {
+        log_error("Co-op: too many commands at once, one is lost", 0, command->type);
+    }
+}
+
+static void send_command(const game_command *command)
+{
+    uint8_t payload[COMMAND_SIZE];
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    write_command(&buf, command);
+    send_message(MESSAGE_COMMAND, payload, sizeof(payload));
+}
+
+static const char *snapshot_path(void)
+{
+    static char path[600];
+    snprintf(path, sizeof(path), "%s%s",
+        platform_file_manager_get_directory_for_location(PATH_LOCATION_SAVEGAME, 0),
+        data.is_host ? "coop-host.svx" : "coop-guest.svx");
+    return path;
+}
+
+// Host and guest both come through here, so that they start from the very same state
+static int load_snapshot(uint64_t seed)
+{
+    random_set_next_game_seed(seed);
+    if (game_file_load_saved_game(snapshot_path()) != FILE_LOAD_SUCCESS) {
+        return 0;
+    }
+    game_undo_disable();
+    window_city_show();
+    data.step = 0;
+    data.done = 0;
+    data.matched = 0;
+    data.differ = 0;
+    data.num_commands = 0;
+    data.snapshot_hash = coop_state_hash();
+    return 1;
+}
+
+static void start_snapshot(void)
+{
+    if (!game_file_write_saved_game(snapshot_path())) {
+        drop_peer("unable to save the city");
+        return;
+    }
+    FILE *fp = file_open(snapshot_path(), "rb");
+    if (!fp) {
+        drop_peer("unable to read the snapshot");
+        return;
+    }
+    fseek(fp, 0, SEEK_END);
+    long size = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    uint8_t *payload = size > 0 && size < MAX_PAYLOAD_FROM_HOST - 12 ? malloc(size + 12) : 0;
+    int read = payload && fread(payload + 12, 1, size, fp) == (size_t) size;
+    file_close(fp);
+    // A new seed for each snapshot keeps the game random; the host picks it for both
+    uint64_t seed = (uint64_t) time(0) << 20 ^ (uint64_t) clock() ^ system_get_ticks();
+    if (!read || !load_snapshot(seed)) {
+        free(payload);
+        drop_peer("unable to prepare the snapshot");
+        return;
+    }
+    buffer buf;
+    buffer_init(&buf, payload, 12);
+    write_hash(&buf, seed);
+    buffer_write_u32(&buf, data.hash_interval);
+    send_message(MESSAGE_SNAPSHOT, payload, size + 12);
+    free(payload);
+    // the guest has had no reason to talk until now
+    data.last_received = time_get_millis();
+    data.state = STATE_LOADING;
+    // from now on, commands wait for a step
+    game_command_set_handler(queue_command);
+    log_info("Co-op: sent the city to the guest, bytes:", 0, (int) size);
+}
+
+static void receive_hello(buffer *buf, size_t size)
+{
+    char version[VERSION_LENGTH] = { 0 };
+    if (data.state != STATE_GREETING || size != 8 + VERSION_LENGTH ||
+        buffer_read_u32(buf) != PROTOCOL_MAGIC || buffer_read_u32(buf) != PROTOCOL_VERSION) {
+        drop_peer("not a matching co-op game");
+        return;
+    }
+    buffer_read_raw(buf, version, VERSION_LENGTH);
+    version[VERSION_LENGTH - 1] = 0;
+    if (strcmp(version, system_version()) != 0) {
+        const char *reason = "the host runs a different version of the game";
+        send_message(MESSAGE_REFUSE, reason, strlen(reason));
+        flush_output();
+        drop_peer(reason);
+        return;
+    }
+    // the snapshot is taken once the host is looking at the city
+    data.state = STATE_LOADING;
+    data.snapshot_hash = 0;
+}
+
+static void receive_snapshot(const uint8_t *payload, size_t size)
+{
+    if (data.state != STATE_GREETING && data.state != STATE_PLAYING) {
+        drop_peer("unexpected city");
+        return;
+    }
+    if (size <= 12) {
+        drop_peer("empty city");
+        return;
+    }
+    FILE *fp = file_open(snapshot_path(), "wb");
+    int written = fp && fwrite(payload + 12, 1, size - 12, fp) == size - 12;
+    if (fp) {
+        written = file_close(fp) && written;
+    }
+    buffer buf;
+    buffer_init(&buf, (void *) payload, 12);
+    uint64_t seed = read_hash(&buf);
+    uint32_t interval = buffer_read_u32(&buf);
+    if (!written || !interval || !load_snapshot(seed)) {
+        drop_peer("unable to load the city");
+        return;
+    }
+    data.hash_interval = interval;
+    data.state = STATE_PLAYING;
+    game_command_set_handler(send_command);
+    uint8_t reply[8];
+    buffer_init(&buf, reply, sizeof(reply));
+    write_hash(&buf, data.snapshot_hash);
+    send_message(MESSAGE_READY, reply, sizeof(reply));
+    log_info("Co-op: joined the city", 0, 0);
+}
+
+static void states_differ(void)
+{
+    data.differ = 1;
+    log_error("Co-op: the two cities differ at step", 0, (int) data.done);
+    drop_peer("the cities differ");
+}
+
+static void run_step(int run_tick, const game_command *commands, int num_commands)
+{
+    for (int i = 0; i < num_commands; i++) {
+        game_command_execute(&commands[i]);
+    }
+    if (run_tick) {
+        game_tick_run();
+    }
+    data.step++;
+}
+
+static void receive_step(buffer *buf, size_t size)
+{
+    if (data.state != STATE_PLAYING || size < 7) {
+        drop_peer("unexpected step");
+        return;
+    }
+    uint32_t step = buffer_read_u32(buf);
+    int run_tick = buffer_read_u8(buf);
+    int count = buffer_read_u16(buf);
+    if (step != data.step + 1 || count > MAX_QUEUED_COMMANDS || size != 7 + (size_t) count * COMMAND_SIZE) {
+        drop_peer("broken step");
+        return;
+    }
+    static game_command commands[MAX_QUEUED_COMMANDS];
+    for (int i = 0; i < count; i++) {
+        read_command(buf, &commands[i]);
+    }
+    run_step(run_tick, commands, count);
+
+    uint8_t reply[13];
+    buffer out;
+    buffer_init(&out, reply, sizeof(reply));
+    buffer_write_u32(&out, data.step);
+    int with_hash = data.step % data.hash_interval == 0;
+    buffer_write_u8(&out, with_hash);
+    write_hash(&out, with_hash ? coop_state_hash() : 0);
+    send_message(MESSAGE_DONE, reply, sizeof(reply));
+}
+
+static void receive_done(buffer *buf, size_t size)
+{
+    if (data.state != STATE_PLAYING || size != 13) {
+        drop_peer("unexpected report");
+        return;
+    }
+    uint32_t step = buffer_read_u32(buf);
+    int with_hash = buffer_read_u8(buf);
+    uint64_t hash = read_hash(buf);
+    if (step != data.done + 1 || step > data.step) {
+        drop_peer("broken report");
+        return;
+    }
+    data.done = step;
+    if (step % data.hash_interval == 0) {
+        if (!with_hash || hash != data.hashes[step % (MAX_STEPS_AHEAD + 1)]) {
+            states_differ();
+            return;
+        }
+        data.matched++;
+    }
+}
+
+static void handle_message(int type, const uint8_t *payload, size_t size)
+{
+    buffer buf;
+    buffer_init(&buf, (void *) payload, size);
+    if (data.is_host) {
+        if (type == MESSAGE_HELLO) {
+            receive_hello(&buf, size);
+        } else if (type == MESSAGE_READY && data.state == STATE_LOADING && data.snapshot_hash && size == 8) {
+            if (read_hash(&buf) != data.snapshot_hash) {
+                states_differ();
+                return;
+            }
+            data.state = STATE_PLAYING;
+            log_info("Co-op: the guest has joined", 0, 0);
+        } else if (type == MESSAGE_COMMAND && data.state == STATE_PLAYING && size == COMMAND_SIZE) {
+            game_command command;
+            read_command(&buf, &command);
+            queue_command(&command);
+        } else if (type == MESSAGE_DONE) {
+            receive_done(&buf, size);
+        } else {
+            drop_peer("unexpected message");
+        }
+    } else {
+        if (type == MESSAGE_SNAPSHOT) {
+            receive_snapshot(payload, size);
+        } else if (type == MESSAGE_STEP) {
+            receive_step(&buf, size);
+        } else if (type == MESSAGE_WAIT && data.state == STATE_GREETING && !size) {
+            // receiving it was enough to show the host is there
+        } else if (type == MESSAGE_REFUSE) {
+            drop_peer("the host refused: it runs a different version of the game");
+        } else {
+            drop_peer("unexpected message");
+        }
+    }
+}
+
+// Handles at most max_steps steps, so that a guest that is behind keeps drawing while catching up
+static void handle_input(int max_steps)
+{
+    size_t max_payload = data.is_host ? MAX_PAYLOAD_FROM_GUEST : MAX_PAYLOAD_FROM_HOST;
+    uint8_t chunk[16384];
+    int closed = 0;
+    // read no more than one largest message ahead of what has been handled
+    while (data.in.size < max_payload + HEADER_SIZE) {
+        int received = platform_net_receive(data.peer, chunk, sizeof(chunk));
+        if (received <= 0) {
+            closed = received < 0;
+            break;
+        }
+        data.last_received = time_get_millis();
+        if (!queue_append(&data.in, chunk, received)) {
+            drop_peer("out of memory");
+            return;
+        }
+    }
+    int steps = 0;
+    size_t handled = 0;
+    while (data.peer != PLATFORM_NET_INVALID && data.in.size - handled >= HEADER_SIZE && steps < max_steps) {
+        buffer header;
+        buffer_init(&header, data.in.data + handled, HEADER_SIZE);
+        size_t size = buffer_read_u32(&header);
+        int type = buffer_read_u8(&header);
+        if (size > max_payload) {
+            drop_peer("message too large");
+            return;
+        }
+        if (data.in.size - handled - HEADER_SIZE < size) {
+            break;
+        }
+        handle_message(type, data.in.data + handled + HEADER_SIZE, size);
+        handled += HEADER_SIZE + size;
+        if (type == MESSAGE_STEP) {
+            steps++;
+        }
+    }
+    if (data.peer == PLATFORM_NET_INVALID) {
+        return;
+    }
+    if (handled) {
+        queue_remove(&data.in, handled);
+    }
+    if (closed && !steps) {
+        drop_peer("closed by the other side");
+    }
+}
+
+static void send_step(int run_tick)
+{
+    static uint8_t payload[7 + MAX_QUEUED_COMMANDS * COMMAND_SIZE];
+    int count = data.num_commands;
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    buffer_write_u32(&buf, data.step + 1);
+    buffer_write_u8(&buf, run_tick);
+    buffer_write_u16(&buf, count);
+    for (int i = 0; i < count; i++) {
+        write_command(&buf, &data.commands[i]);
+    }
+    send_message(MESSAGE_STEP, payload, 7 + (size_t) count * COMMAND_SIZE);
+    if (data.peer == PLATFORM_NET_INVALID) {
+        return;
+    }
+    data.num_commands = 0;
+    run_step(run_tick, data.commands, count);
+    if (data.step % data.hash_interval == 0) {
+        data.hashes[data.step % (MAX_STEPS_AHEAD + 1)] = coop_state_hash();
+    }
+}
+
+static int is_timed_out(void)
+{
+    time_millis now = time_get_millis();
+    if (data.out.size && now - data.last_sent > SILENCE_TIMEOUT_MILLIS) {
+        return 1;
+    }
+    // a paused game is silent, so silence only counts while an answer is due
+    int waiting = data.is_host ?
+        data.state == STATE_GREETING || (data.state == STATE_LOADING && data.snapshot_hash) || data.done < data.step :
+        data.state == STATE_GREETING;
+    return waiting && now - data.last_received > SILENCE_TIMEOUT_MILLIS;
+}
+
+static void accept_guest(void)
+{
+    platform_net_socket s = platform_net_accept(data.listener);
+    if (s == PLATFORM_NET_INVALID) {
+        return;
+    }
+    if (data.peer != PLATFORM_NET_INVALID) {
+        platform_net_close(s);
+        return;
+    }
+    data.peer = s;
+    data.state = STATE_GREETING;
+    data.last_received = data.last_sent = time_get_millis();
+}
+
+int coop_run(int ticks)
+{
+    if (data.state == STATE_OFF) {
+        return 0;
+    }
+    if (data.is_host) {
+        accept_guest();
+    }
+    if (data.peer != PLATFORM_NET_INVALID) {
+        handle_input(MAX_STEPS_PER_FRAME);
+    }
+    if (data.state == STATE_OFF) {
+        return 0;
+    }
+    if (data.is_host && data.state == STATE_LOADING) {
+        if (!data.snapshot_hash && window_is(WINDOW_CITY)) {
+            start_snapshot();
+        } else if (!data.snapshot_hash && time_get_millis() - data.last_sent > WAIT_NOTICE_MILLIS) {
+            send_message(MESSAGE_WAIT, 0, 0);
+        }
+        // the city stands still until both have it
+        ticks = 0;
+    } else if (data.is_host && data.state == STATE_PLAYING) {
+        if (!ticks && data.num_commands && data.step - data.done < MAX_STEPS_AHEAD) {
+            send_step(0);
+        }
+        for (int i = 0; i < ticks && data.state == STATE_PLAYING && data.step - data.done < MAX_STEPS_AHEAD; i++) {
+            send_step(1);
+            game_file_write_mission_saved_game();
+            if (window_is_invalid()) {
+                break;
+            }
+        }
+    }
+    if (data.peer != PLATFORM_NET_INVALID) {
+        flush_output();
+    }
+    if (data.peer != PLATFORM_NET_INVALID && is_timed_out()) {
+        drop_peer("no answer");
+    }
+    // without a guest, or before one has connected properly, the host plays as usual
+    return !data.is_host || data.state == STATE_LOADING || data.state == STATE_PLAYING;
+}
+
+static int split_address(const char *address, char *host, size_t host_size, const char **port)
+{
+    const char *colon = strrchr(address, ':');
+    if (!colon) {
+        host[0] = 0;
+        *port = address;
+    } else {
+        size_t length = colon - address;
+        if (length >= host_size) {
+            return 0;
+        }
+        memcpy(host, address, length);
+        host[length] = 0;
+        *port = colon + 1;
+    }
+    return **port != 0;
+}
+
+int coop_host(const char *address)
+{
+    coop_close();
+    char host[256];
+    const char *port;
+    if (!split_address(address, host, sizeof(host), &port)) {
+        return 0;
+    }
+    data.listener = platform_net_listen(host[0] ? host : 0, port);
+    if (data.listener == PLATFORM_NET_INVALID) {
+        log_error("Co-op: unable to listen on", address, 0);
+        return 0;
+    }
+    data.is_host = 1;
+    data.state = STATE_LISTENING;
+    data.step = 0;
+    log_info("Co-op: waiting for a guest on", address, 0);
+    return 1;
+}
+
+int coop_join(const char *address)
+{
+    coop_close();
+    char host[256];
+    const char *port;
+    if (!split_address(address, host, sizeof(host), &port) || !host[0]) {
+        log_error("Co-op: expected host:port, not", address, 0);
+        return 0;
+    }
+    data.peer = platform_net_connect(host, port);
+    if (data.peer == PLATFORM_NET_INVALID) {
+        log_error("Co-op: unable to connect to", address, 0);
+        return 0;
+    }
+    data.is_host = 0;
+    data.state = STATE_GREETING;
+    data.step = 0;
+    data.differ = 0;
+    data.last_received = data.last_sent = time_get_millis();
+    uint8_t payload[8 + VERSION_LENGTH] = { 0 };
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    buffer_write_u32(&buf, PROTOCOL_MAGIC);
+    buffer_write_u32(&buf, PROTOCOL_VERSION);
+    snprintf((char *) payload + 8, VERSION_LENGTH, "%s", system_version());
+    send_message(MESSAGE_HELLO, payload, sizeof(payload));
+    flush_output();
+    return data.peer != PLATFORM_NET_INVALID;
+}
+
+void coop_set_hash_interval(int steps)
+{
+    if (steps > 0) {
+        data.hash_interval = steps;
+    }
+}
+
+void coop_close(void)
+{
+    drop_peer("co-op closed");
+    platform_net_close(data.listener);
+    data.listener = PLATFORM_NET_INVALID;
+    data.state = STATE_OFF;
+}
+
+coop_status coop_get_status(void)
+{
+    if (data.state == STATE_OFF) {
+        return COOP_OFF;
+    }
+    return data.state == STATE_PLAYING ? COOP_PLAYING : COOP_WAITING;
+}
+
+unsigned int coop_step_count(void)
+{
+    return data.step;
+}
+
+unsigned int coop_matched_count(void)
+{
+    return data.matched;
+}
+
+int coop_states_differ(void)
+{
+    return data.differ;
+}

@@ -8,12 +8,14 @@
 #include "core/time.h"
 #include "game/game.h"
 #include "game/headless.h"
+#include "game/headless_coop.h"
 #include "game/settings.h"
 #include "game/system.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
 #include "input/mouse.h"
 #include "input/touch.h"
+#include "net/coop.h"
 #include "platform/file_manager.h"
 #include "platform/android/android.h"
 #include "platform/arguments.h"
@@ -702,6 +704,16 @@ static void setup(const augustus_args *args)
         exit_with_status(2);
     }
 
+    if (args->headless_save && (args->coop_host || args->coop_join)) {
+        headless_coop_options options = {
+            args->headless_save, args->coop_host, args->coop_join,
+            args->headless_ticks, args->headless_snapshot_at, args->headless_hash_interval,
+            (unsigned int) args->headless_clock_seed
+        };
+        // exit without game_exit(), which would overwrite the player's settings
+        exit_with_status(game_headless_coop_run(&options));
+    }
+
     if (args->headless_save) {
         headless_options options = {
             args->headless_save, args->headless_ticks, args->headless_hash_interval,
@@ -712,6 +724,11 @@ static void setup(const augustus_args *args)
         };
         // exit without game_exit(), which would overwrite the player's settings
         exit_with_status(game_headless_run(&options));
+    }
+
+    if ((args->coop_host && !coop_host(args->coop_host)) || (args->coop_join && !coop_join(args->coop_join))) {
+        SDL_Log("Exiting: unable to start the co-op game");
+        exit_with_status(1);
     }
 
     data.quit = 0;

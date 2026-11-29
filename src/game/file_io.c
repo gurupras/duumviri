@@ -1,6 +1,7 @@
 #include "file_io.h"
 
 #include "building/barracks.h"
+#include "building/building.h"
 #include "building/count.h"
 #include "building/figure.h"
 #include "building/granary.h"
@@ -45,6 +46,7 @@
 #include "map/desirability.h"
 #include "map/elevation.h"
 #include "map/figure.h"
+#include "map/grid.h"
 #include "map/image.h"
 #include "map/property.h"
 #include "map/random.h"
@@ -2011,11 +2013,56 @@ int game_file_io_write_saved_game(const char *filename)
     return 1;
 }
 
+typedef struct {
+    short flag_frame;
+    short secondary_frame;
+    unsigned char fumigation_frame;
+    unsigned char fumigation_direction;
+} building_animation;
+
+// Animations are advanced by drawing, so each player's screen has its own frames, even
+// though they are saved with the city. Nothing in the simulation reads them.
+static void swap_building_animations(building_animation *other)
+{
+    for (int id = 1; id < building_count(); id++) {
+        building *b = building_get(id);
+        building_animation *a = &other[id];
+        building_animation current = { 0, b->monument.secondary_frame, b->fumigation_frame, b->fumigation_direction };
+        if (b->type == BUILDING_WAREHOUSE || b->type == BUILDING_GRANARY) {
+            current.flag_frame = b->data.warehouse.flag_frame;
+            b->data.warehouse.flag_frame = a->flag_frame;
+        }
+        b->monument.secondary_frame = a->secondary_frame;
+        b->fumigation_frame = a->fumigation_frame;
+        b->fumigation_direction = a->fumigation_direction;
+        *a = current;
+    }
+}
+
+// The same for map grids: a building's animation frame, and the colosseum's picture
+static int is_view_tile(const buffer *piece, int grid_offset)
+{
+    int building_id = map_building_at(grid_offset);
+    if (!building_id) {
+        return 0; // bridges keep their shape in the sprite grid
+    }
+    return piece == savegame_data.state.sprite_grid ||
+        (piece == savegame_data.state.image_grid && building_get(building_id)->type == BUILDING_COLOSSEUM);
+}
+
 int game_file_io_hash_state(uint64_t *piece_hashes, int *piece_lines)
 {
     resource_set_mapping(RESOURCE_CURRENT_VERSION);
     init_savegame_data(SAVE_GAME_CURRENT_VERSION);
+    building_animation *animations = calloc(building_count(), sizeof(building_animation));
+    if (animations) {
+        swap_building_animations(animations); // save them all as zero
+    }
     savegame_save_to_state(&savegame_data.state);
+    if (animations) {
+        swap_building_animations(animations);
+        free(animations);
+    }
 
     int num_pieces = savegame_data.num_pieces;
     if (num_pieces > SAVEGAME_MAX_HASHED_PIECES) {
@@ -2024,12 +2071,20 @@ int game_file_io_hash_state(uint64_t *piece_hashes, int *piece_lines)
     }
     for (int i = 0; i < num_pieces; i++) {
         const buffer *buf = &savegame_data.pieces[i].buf;
+        int is_grid = buf == savegame_data.state.sprite_grid || buf == savegame_data.state.image_grid;
+        size_t tile_size = is_grid ? buf->size / (GRID_SIZE * GRID_SIZE) : 0;
         uint64_t hash = UINT64_C(14695981039346656037); // FNV-1a
         for (size_t byte = 0; byte < buf->size; byte++) {
-            hash = (hash ^ buf->data[byte]) * UINT64_C(1099511628211);
+            uint8_t value = buf->data[byte];
+            if (tile_size && is_view_tile(buf, (int) (byte / tile_size))) {
+                value = 0;
+            }
+            hash = (hash ^ value) * UINT64_C(1099511628211);
         }
-        // The empire map's scroll position and selection belong to one player's screen
-        piece_hashes[i] = &savegame_data.pieces[i].buf == savegame_data.state.empire ? 0 : hash;
+        // The empire map's scroll position and selection, and where the city view is
+        // scrolled to, belong to one player's screen
+        int is_view = buf == savegame_data.state.empire || buf == savegame_data.state.city_view_camera;
+        piece_hashes[i] = is_view ? 0 : hash;
         piece_lines[i] = savegame_data.pieces[i].source_line;
     }
     clear_savegame_pieces();
