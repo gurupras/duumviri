@@ -139,4 +139,7 @@ hover.
 | 4 | Campaign, save and resume, disconnect and rejoin | A mission transition and a resume work with two players |
 | 5 | Partner cursor, independent rotation, undo, headless server | Optional |
 
-Both machines should run the same build. Mixed operating systems are untested.
+Both machines must run the same build with the same `assets` folder: a run without
+the Augustus assets diverges from one with them, so the join handshake has to compare
+them. With identical assets, gcc and clang builds on one Linux machine produced the same
+state on the test cities. Mixed operating systems are untested.
