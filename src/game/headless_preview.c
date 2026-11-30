@@ -24,6 +24,7 @@
 #include "game/tick.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
+#include "input/hotkey.h"
 #include "input/mouse.h"
 #include "map/building.h"
 #include "map/bridge.h"
@@ -61,6 +62,10 @@
 #define INTERFACE_CANDIDATES 30
 #define ROUTE_COUNTERS_SIZE 16
 #define MESSAGE_FRAMES 1000
+#define PLAYS_PER_TOOL 6
+#define PLAY_REACH 220
+#define MAX_PLAY_COMMANDS 16
+#define TICKS_BETWEEN_PLAYS 5
 #define COUNT_OF(array) ((int) (sizeof(array) / sizeof(array[0])))
 
 typedef enum {
@@ -1368,6 +1373,185 @@ static int check_interface(void)
     return failed;
 }
 
+static struct {
+    game_command command[MAX_PLAY_COMMANDS];
+    int count;
+    char log[400];
+} played;
+
+static void queue_command(const game_command *command)
+{
+    if (played.count < MAX_PLAY_COMMANDS) {
+        played.command[played.count++] = *command;
+    }
+}
+
+static void note(const char *what, int a, int b)
+{
+    size_t length = strlen(played.log);
+    snprintf(played.log + length, sizeof(played.log) - length, " %s %d,%d;", what, a, b);
+}
+
+// A key that builds, turns the map or acts on what the mouse points at
+static void press_random_key(void)
+{
+    static const key_type OTHER[] = { KEY_TYPE_HOME, KEY_TYPE_END, KEY_TYPE_SPACE, KEY_TYPE_LEFTBRACKET,
+        KEY_TYPE_RIGHTBRACKET, KEY_TYPE_DELETE };
+    static const key_modifier_type MODIFIERS[] = { KEY_MOD_NONE, KEY_MOD_NONE, KEY_MOD_NONE, KEY_MOD_SHIFT,
+        KEY_MOD_CTRL, KEY_MOD_ALT };
+    key_type key = pick(4) ? KEY_TYPE_A + pick(KEY_TYPE_Z - KEY_TYPE_A + 1) : OTHER[pick(COUNT_OF(OTHER))];
+    key_modifier_type modifiers = MODIFIERS[pick(COUNT_OF(MODIFIERS))];
+    note("key", key, modifiers);
+    hotkey_key_pressed(key, modifiers, 0);
+    frame();
+    hotkey_key_released(key, modifiers);
+    frame();
+}
+
+static void random_point(int *x, int *y)
+{
+    int left, top, width, height;
+    city_view_get_viewport(&left, &top, &width, &height);
+    *x = clamp(left + width / 2 + pick(2 * PLAY_REACH + 1) - PLAY_REACH, left + width - 2);
+    *y = clamp(top + height / 2 + pick(2 * PLAY_REACH + 1) - PLAY_REACH, top + height - 2);
+}
+
+// Moves, drags, keys and answers as a player holding a build tool might make them
+static void random_play(void)
+{
+    int x, y;
+    random_point(&x, &y);
+    mouse_set_position(x, y);
+    frame();
+    if (!pick(3)) {
+        press_random_key();
+    }
+    int info = !pick(6);
+    if (info) { // put the tool away and look at what is there instead
+        building_construction_cancel();
+        building_construction_clear_type();
+        note("look at", x, y);
+        mouse_set_right_down(1);
+        frame();
+        mouse_set_right_down(0);
+        frame();
+        for (int i = pick(4); i > 0; i--) {
+            random_point(&x, &y);
+            note("click", x, y);
+            click_at(x, y);
+        }
+        return;
+    }
+    note("press", x, y);
+    mouse_set_left_down(1);
+    frame();
+    for (int i = pick(4); i > 0; i--) {
+        random_point(&x, &y);
+        note("move", x, y);
+        mouse_set_position(x, y);
+        frame();
+        if (!pick(5)) {
+            press_random_key();
+        }
+        if (!pick(8)) {
+            note("wheel", x, y);
+            mouse_set_scroll(pick(2) ? SCROLL_DOWN : SCROLL_UP);
+            frame();
+        }
+    }
+    if (!pick(8)) {
+        note("right click", x, y);
+        mouse_set_right_down(1);
+        frame();
+        mouse_set_right_down(0);
+        frame();
+    }
+    mouse_set_left_down(0);
+    frame();
+    if (window_is(WINDOW_POPUP_DIALOG)) {
+        int yes = pick(2);
+        note("answer", yes, 0);
+        frame();
+        click_at(screen_dialog_offset_x() + 80 + (yes ? 192 : 256) + 19, screen_dialog_offset_y() + 90 + 100 + 13);
+    }
+}
+
+/**
+ * Plays with every tool of the build menu through the mouse and keys in a shared city, where
+ * nothing may change the city but the commands this issues.
+ */
+static int check_random_play(void)
+{
+    static sample before, after;
+    int tools = 0, plays = 0, commands = 0, applied = 0, failed = 0;
+    for (building_type type = BUILDING_NONE + 1; type < BUILDING_TYPE_MAX; type++) {
+        if (!load_city()) {
+            return -1;
+        }
+        if (!building_menu_is_enabled(type)) {
+            continue;
+        }
+        tools++;
+        for (int i = 0; i < MESSAGE_FRAMES; i++) {
+            city_message_process_queue();
+        }
+        building_construction_set_shared(1);
+        game_command_set_handler(queue_command);
+        seed = options->clock_seed * 6151u + type * 131u;
+        for (int n = 0; n < PLAYS_PER_TOOL; n++) {
+            window_city_show();
+            int x, y;
+            if (pick_anchor(pick(4) ? NEAR_BUILDINGS : ON_OPEN_LAND, &x, &y)) {
+                city_view_go_to_grid_offset(map_grid_offset(x, y));
+            }
+            frame();
+            take_sample(&before);
+            // previews search routes, which is only counted
+            uint8_t counted[ROUTE_COUNTERS_SIZE];
+            buffer counters;
+            buffer_init(&counters, counted, ROUTE_COUNTERS_SIZE);
+            map_routing_save_state(&counters);
+            played.count = 0;
+            played.log[0] = 0;
+            building_construction_set_type(type, 0);
+            random_play();
+            // put everything away, as closing the windows and dropping the tool would
+            mouse_set_left_down(0);
+            building_construction_cancel();
+            building_construction_clear_type();
+            window_city_show();
+            buffer_reset(&counters);
+            map_routing_load_state(&counters);
+            take_sample(&after);
+            plays++;
+            if (!is_same_sample(&before, &after)) {
+                for (int piece = 0; piece < after.num_pieces; piece++) {
+                    if (after.piece[piece] != before.piece[piece]) {
+                        printf("  changed the piece created at file_io.c line %d\n", after.line[piece]);
+                    }
+                }
+                printf("PLAY type %d try %d:%s the city changed without a command%s\n", type, n, played.log,
+                    before.routes != after.routes ? " (routes differ)" : "");
+                failed++;
+            }
+            for (int c = 0; c < played.count; c++) {
+                commands++;
+                applied += game_command_execute(&played.command[c]) != 0;
+            }
+            for (int tick = 0; tick < TICKS_BETWEEN_PLAYS; tick++) {
+                run_tick();
+            }
+        }
+        game_command_set_handler(0);
+        building_construction_set_shared(0);
+        fflush(stdout);
+    }
+    printf("headless: %d plays with %d tools issued %d commands, %d applied, %d changed the city without one\n",
+        plays, tools, commands, applied, failed);
+    fflush(stdout);
+    return failed;
+}
+
 int game_headless_preview_run(const headless_options *headless)
 {
     options = headless;
@@ -1386,6 +1570,11 @@ int game_headless_preview_run(const headless_options *headless)
         return 2;
     }
     build_failures += interface_failures;
+    int play_failures = check_random_play();
+    if (play_failures < 0) {
+        return 2;
+    }
+    build_failures += play_failures;
     int scenarios = 0, failed = 0, unlifted_noticed = 0, preview_only = 0, untested_tools = 0;
     building_construction_set_shared(1);
     for (int i = 0; i < COUNT_OF(TOOLS); i++) {

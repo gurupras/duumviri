@@ -31,6 +31,7 @@
 #include "window/labor_priority.h"
 #include "window/message_list.h"
 #include "window/overlay_menu.h"
+#include "window/race_bet.h"
 #include "window/resource_settings.h"
 #include "window/set_salary.h"
 #include "window/trade_ledger.h"
@@ -263,6 +264,7 @@ static const struct {
     { "gift", window_gift_to_emperor_show },
     { "festival", window_hold_festival_show },
     { "games", show_hold_games },
+    { "race bet", window_race_bet_show },
     { "labor priority", show_labor_priority },
     { "message list", window_message_list_show },
     { "overlay menu", window_overlay_menu_show },
