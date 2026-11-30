@@ -330,6 +330,8 @@ static int load_snapshot(uint64_t seed, int paused, int speed)
     data.loading_snapshot = 1;
     int result = game_file_load_saved_game(snapshot_path());
     data.loading_snapshot = 0;
+    // it only carries the city across: left among the saved games it would pass for one of the player's
+    platform_file_manager_remove_file(snapshot_path());
     if (result != FILE_LOAD_SUCCESS) {
         return 0;
     }
