@@ -572,17 +572,17 @@ int game_file_quickload(void)
 
 int game_file_make_monthly_autosave(void)
 {
-    // A city that came from a co-op host is saved apart, so it never replaces this player's own
-    const char *filename = coop_city_is_from_host() ? "autosave-coop.svx" : "autosave.svx";
+    // A borrowed city is saved apart, so it never replaces this player's own
+    const char *filename = coop_city_is_borrowed() ? "autosave-coop.svx" : "autosave.svx";
     return game_file_write_saved_game(dir_append_location(filename, PATH_LOCATION_SAVEGAME));
 }
 
 int game_file_make_yearly_autosave(void)
 {
-    int from_host = coop_city_is_from_host();
+    int borrowed = coop_city_is_borrowed();
     int slots = config_get(CONFIG_GP_CH_MAX_AUTOSAVE_SLOTS);
     int next_autosave_slot = config_get(CONFIG_GENERAL_NEXT_AUTOSAVE_SLOT);
-    if (from_host) {
+    if (borrowed) {
         // goes by the year, which leaves this player's own count of slots alone
         next_autosave_slot = slots > 0 ? (game_time_year() % slots + slots) % slots : 0;
     } else if (next_autosave_slot >= slots) {
@@ -594,16 +594,16 @@ int game_file_make_yearly_autosave(void)
 
     snprintf(current_save_name, FILE_NAME_MAX, "%s%s",
         platform_file_manager_get_directory_for_location(PATH_LOCATION_SAVEGAME, 0),
-        from_host ? "autosave-coop-year.svx" : "autosave-year.svx");
+        borrowed ? "autosave-coop-year.svx" : "autosave-year.svx");
     snprintf(backup_save_name, FILE_NAME_MAX, "%s%s%d%s",
         platform_file_manager_get_directory_for_location(PATH_LOCATION_SAVEGAME, 0),
-        from_host ? "autosave-coop-year-bak-" : "autosave-year-bak-",
+        borrowed ? "autosave-coop-year-bak-" : "autosave-year-bak-",
         next_autosave_slot, ".svx");
 
     platform_file_manager_copy_file(current_save_name, backup_save_name);
     int result = game_file_write_saved_game(current_save_name);
 
-    if (!from_host) {
+    if (!borrowed) {
         next_autosave_slot++;
         config_set(CONFIG_GENERAL_NEXT_AUTOSAVE_SLOT, next_autosave_slot);
         config_save();
@@ -651,7 +651,7 @@ void game_file_write_mission_saved_game(void)
         filename = localized_filename;
     }
     char coop_filename[FILE_NAME_MAX];
-    if (coop_city_is_from_host()) {
+    if (coop_city_is_borrowed()) {
         // this one is never replaced, so under the usual name it would stand in for the player's own
         int stem = (int) (strlen(filename) - strlen(".svx")); // or .sav, which is as long
         snprintf(coop_filename, sizeof(coop_filename), "%.*s (co-op)%s", stem, filename, filename + stem);

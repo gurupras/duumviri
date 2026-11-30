@@ -105,7 +105,7 @@ typedef struct {
 } byte_queue;
 
 // outlives the connection, unlike what follows
-static int city_from_host;
+static int city_borrowed;
 
 static struct {
     session_state state;
@@ -488,7 +488,10 @@ static int load_snapshot(uint64_t seed, int paused, int speed)
     if (result != FILE_LOAD_SUCCESS) {
         return 0;
     }
-    city_from_host = !data.is_host;
+    // stays set when the host loads that city again, to repair it after a recording has run out
+    if (!data.is_host || is_splitting()) {
+        city_borrowed = 1;
+    }
     game_undo_disable();
     window_city_show();
     // loading starts the city running at the default speed
@@ -1447,15 +1450,15 @@ static int run_session(int ticks)
     return !data.is_host || data.state == STATE_LOADING || data.state == STATE_PLAYING || held_now;
 }
 
-int coop_city_is_from_host(void)
+int coop_city_is_borrowed(void)
 {
-    return city_from_host;
+    return city_borrowed;
 }
 
 void coop_city_replaced(void)
 {
     if (!data.loading_snapshot) {
-        city_from_host = 0;
+        city_borrowed = 0;
         // another city, or none: what was done on arriving at the last one is to be done again
         data.arrived = 0;
         data.map_seen = 0;
