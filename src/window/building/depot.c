@@ -160,6 +160,7 @@ static void setup_buttons_for_selected_depot(void)
         depot_select_storage_buttons[i].parameter1 = data.depot_building_id;
         depot_select_storage_buttons[i].parameter2 = 0;
         depot_view_storage_buttons[i].parameter1 = 0;
+        depot_goto_storage_orders_buttons[i].parameter1 = 0;
     }
 
     int button_index = 0;
@@ -199,6 +200,7 @@ static void setup_buttons_for_selected_depot(void)
         }
     }
     if (!data.advanced_mode) {
+        scrollbar_update_total_elements(&scrollbar, row_count);
         return;
     }
     // separator rows for secondary storages
@@ -608,8 +610,6 @@ static void order_set_condition_threshold_reverse(const generic_button *button)
 
 void window_building_draw_depot_order_source_destination_background(building_info_context *c, int is_select_destination)
 {
-    setup_buttons_for_selected_depot();
-
     const uint8_t *title = translation_for(TR_BUILDING_INFO_DEPOT_SELECT_SOURCE_TITLE);
     if (is_select_destination) {
         title = translation_for(TR_BUILDING_INFO_DEPOT_SELECT_DESTINATION_TITLE);
@@ -618,7 +618,6 @@ void window_building_draw_depot_order_source_destination_background(building_inf
     c->help_id = 0;
     outer_panel_draw(c->x_offset, y_offset, 29, 28);
     text_draw_centered(title, c->x_offset, y_offset + 10, 16 * c->width_blocks, FONT_LARGE_BLACK, 0);
-    inner_panel_draw(c->x_offset + 16, y_offset + 42, c->width_blocks - 2, 21);
     data.window_area.x = c->x_offset;
     data.window_area.y = y_offset;
     data.window_area.width = 29 * BLOCK_SIZE;
@@ -628,6 +627,14 @@ void window_building_draw_depot_order_source_destination_background(building_inf
 void window_building_draw_depot_select_source_destination(building_info_context *c)
 {
     int y_offset = window_building_get_vertical_offset(c, 28);
+
+    // In co-op the city goes on while this window is open, and the other player may build, demolish or
+    // change storages or this depot's resource: the rows and what a click on them picks are made anew
+    if (building_get(data.depot_building_id)->type == BUILDING_DEPOT) {
+        calculate_available_storages(data.depot_building_id);
+    }
+    setup_buttons_for_selected_depot();
+    inner_panel_draw(c->x_offset + 16, y_offset + 42, c->width_blocks - 2, 21);
 
     scrollbar.x = c->x_offset + 16 * (c->width_blocks - 2) - 26;
     scrollbar.y = y_offset + 46;
@@ -829,7 +836,9 @@ static void paste_settings(const generic_button *button)
 
 static void goto_special_orders_on_top(const generic_button *button)
 {
-    window_building_info_show_storage_special_orders_on_top(button->parameter1);
+    if (button->parameter1) {
+        window_building_info_show_storage_special_orders_on_top(button->parameter1);
+    }
 }
 
 static int handle_mouse_depot_select_source_destination(const mouse *m, building_info_context *c, int is_source)
@@ -904,22 +913,29 @@ static void depot_recall_all_cart_pushers(const generic_button *button)
     window_request_refresh();
 }
 
+static int has_active_cart(const building *b)
+{
+    for (int i = 0; i < 3; i++) {
+        if (b->data.distribution.cartpusher_ids[i]) {
+            figure *f = figure_get(b->data.distribution.cartpusher_ids[i]);
+            if (f && f->state != FIGURE_STATE_DEAD) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static void order_set_resource(const generic_button *button)
 {
     building *b = building_get(data.depot_building_id);
     if (!b || b->type != BUILDING_DEPOT) {
         return;
     }
-    // Check if there are active carts (Ox) associated with this depot
-    for (int i = 0; i < 3; i++) {
-        if (b->data.distribution.cartpusher_ids[i]) {
-            figure *f = figure_get(b->data.distribution.cartpusher_ids[i]);
-            if (f && f->state != FIGURE_STATE_DEAD) {
-                // If there is an active cart, changing the resource is prohibited
-                city_warning_show(WARNING_DEPOT_RESOURCE_CHANGE, NEW_WARNING_SLOT);
-                return;
-            }
-        }
+    // If there is an active cart (Ox), changing the resource is prohibited
+    if (has_active_cart(b)) {
+        city_warning_show(WARNING_DEPOT_RESOURCE_CHANGE, NEW_WARNING_SLOT);
+        return;
     }
     // If there are no carts, allow resource selection
     window_building_info_depot_select_resource();
@@ -990,6 +1006,12 @@ static void set_order_resource(const generic_button *button)
     int depot_building_id = button->parameter1;
     resource_type resource_id = button->parameter2;
     if (resource_id >= RESOURCE_MIN && resource_id < RESOURCE_MAX && resource_is_storable(resource_id)) {
+        // in co-op a cart may have set off while the resources were shown
+        if (has_active_cart(building_get(depot_building_id))) {
+            city_warning_show(WARNING_DEPOT_RESOURCE_CHANGE, NEW_WARNING_SLOT);
+            window_building_info_depot_return_to_main_window();
+            return;
+        }
         game_command_issue(GAME_COMMAND_SET_DEPOT_RESOURCE, depot_building_id, resource_id);
         calculate_available_storages(depot_building_id);
         window_building_info_depot_return_to_main_window();

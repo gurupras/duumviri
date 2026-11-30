@@ -167,7 +167,8 @@ static void set_destination(figure *f, unsigned int building_id, int action_stat
     if (!dest) {
         return;
     }
-    map_point road_access;
+    // a warehouse with no road next to it gives no road access point: head for the building itself
+    map_point road_access = { dest->x, dest->y };
     get_storage_road_access(dest, &road_access);
     f->destination_building_id = building_id;
     f->destination_x = road_access.x;

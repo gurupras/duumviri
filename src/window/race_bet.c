@@ -53,14 +53,21 @@ static struct {
     int height_blocks;
 } data;
 
-// In co-op the other player may place the bet while this window is open
+// In co-op the other player may bet, or spend savings, and the race may be run while this window is open
 static void show_placed_bet(void)
 {
     if (city_data.games.chosen_horse) {
         data.in_progress_bet = 1;
         data.chosen_horse = city_data.games.chosen_horse;
         data.bet_amount = city_data.games.bet_amount;
+        return;
     }
+    if (data.in_progress_bet) {
+        data.in_progress_bet = 0;
+        data.chosen_horse = NO_BET;
+        data.bet_amount = 0;
+    }
+    data.bet_amount = calc_bound(data.bet_amount, 0, city_data.emperor.personal_savings);
 }
 
 static int init(void)
