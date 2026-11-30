@@ -17,6 +17,7 @@
 #include "map/point.h"
 #include "map/property.h"
 #include "map/routing_terrain.h"
+#include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "scenario/data.h"
@@ -122,6 +123,8 @@ static void advance_earthquake_to_tile(int x, int y)
     }
     map_tiles_clear_highway(grid_offset, 0);
     map_terrain_set(grid_offset, 0);
+    // a burning ruin is still here with its animation frame, which depends on what has been on screen
+    map_sprite_clear_tile(grid_offset);
     map_tiles_set_earthquake(x, y);
     // marshland and beaches on land are destroyed too: clear their overlay and fix the neighbours' edges
     map_tiles_update_region_marshland(x - 1, y - 1, x + 1, y + 1);
