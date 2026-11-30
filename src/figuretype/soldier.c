@@ -147,13 +147,15 @@ static figure *soldier_launch_missile(figure *f)
                     f->direction = calc_missile_shooter_direction(f->x, f->y, tile.x, tile.y);
                 }
             }
-            if (tile.x == -1 || tile.y == -1) {
-                map_point_get_last_result(&tile);
+            // The target may be gone by the end of a long throw, and then nothing is thrown. The point
+            // the last search found is no substitute: it is not saved and screen code writes it too, so
+            // the two games of a co-op city could aim at different places.
+            if (tile.x != -1 && tile.y != -1) {
+                int soldier_id = f->id;
+                figure_create_missile(soldier_id, f->x, f->y, tile.x, tile.y, projectile_type);
+                f = figure_get(soldier_id);
+                formation_record_missile_fired(formation_get(f->formation_id));
             }
-            int soldier_id = f->id;
-            figure_create_missile(soldier_id, f->x, f->y, tile.x, tile.y, projectile_type);
-            f = figure_get(f->id);
-            formation_record_missile_fired(formation_get(f->formation_id));
         }
         f->attack_image_offset++;
         if (f->attack_image_offset > 100) {

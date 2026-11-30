@@ -65,6 +65,8 @@ host that carries on while a guest loads fresh would diverge.
 - Wall-clock reads (done): route finding (`map/routing.c`), immigrants looking for a house
   (`figuretype/migrant.c`) and house evolution (`building/house_evolution.c`) cached or marked work
   by the computer's clock, so two machines could choose differently. Game logic must not read it.
+- The point the last map search found (`map/point.c`) is not saved, and screen code searches too. A
+  legionary whose target vanished during the throw aimed at it; it now throws nothing (done).
 - Unsaved state: most of `city_data.games`, tourism fields, `map/soldier_strength.c`,
   `scenario/invasion.c` (last army action), `scenario/earthquake.c` (delays), `building/figure.c`
   (beggar counter), `building/maintenance.c` (fire direction), `city/labor.c` (round robin),
