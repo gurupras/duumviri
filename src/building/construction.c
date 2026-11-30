@@ -779,6 +779,18 @@ int building_construction_in_progress(void)
     return data.in_progress;
 }
 
+int building_construction_player_is_dragging(void)
+{
+    return preview.lifted ? preview.drag.in_progress : data.in_progress;
+}
+
+void building_construction_abandon_drag(void)
+{
+    if (preview.shared && data.in_progress) {
+        remove_drag_preview();
+    }
+}
+
 void building_construction_set_shared(int shared)
 {
     preview.shared = shared;

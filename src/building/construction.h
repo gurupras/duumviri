@@ -53,6 +53,12 @@ int building_construction_is_updatable(void);
 
 void building_construction_cancel(void);
 
+/** Whether this player has a drag going, also while its preview is lifted for a step of a shared city */
+int building_construction_player_is_dragging(void);
+
+/** Ends a drag in a shared city without building anything, keeping the tool and its rotation */
+void building_construction_abandon_drag(void);
+
 void building_construction_update(int x, int y, int grid_offset);
 
 /**

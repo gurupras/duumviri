@@ -646,6 +646,10 @@ static void handle_mouse(const mouse *m)
     map_tile *tile = &data.current_tile;
     update_city_view_coords(m->x, m->y, tile);
     building_construction_reset_draw_as_constructing();
+    // time runs in a shared city, so a window can open over a drag and take the release of the button
+    if (!m->left.is_down && !m->left.went_up) {
+        building_construction_abandon_drag();
+    }
     if (m->left.went_down) {
         if (handle_legion_click(tile)) {
             return;
