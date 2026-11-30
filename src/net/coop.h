@@ -15,6 +15,11 @@
  *
  * A player alone can have their game recorded: it runs as a host's does, with a file in the
  * guest's place. A replay reads that file as a guest would, and compares the city as it goes.
+ *
+ * Two players can also play a recording again between them. Each has the file and gives a share
+ * of its commands as a player would, while the host decides the steps. In the exact way, the host
+ * makes the steps as recorded, waiting for the guest's commands, and compares the city with the
+ * recording. In the realistic way, time runs as usual and a command takes effect when it arrives.
  */
 
 #define COOP_DEFAULT_PORT "7733"
@@ -189,5 +194,38 @@ int coop_replay_start(const char *path);
 coop_replay_status coop_replay_next(void);
 
 const coop_replay_totals *coop_replay_progress(void);
+
+typedef enum {
+    COOP_SPLIT_NONE,
+    COOP_SPLIT_GOING,
+    COOP_SPLIT_DONE, // both played the recording to its end and have the same city
+    COOP_SPLIT_FAILED // broke off, see coop_end_reason()
+} coop_split_status;
+
+typedef struct {
+    unsigned int cities;
+    unsigned int commands; // recorded in the cities reached
+    unsigned int given; // by this player
+    unsigned int checks; // host, the exact way: comparisons with the recording that matched
+    unsigned int matched; // host: comparisons between the two players that matched
+    int cut_short; // the recording was not ended, as after a crash
+    uint64_t hash; // of the city both ended with
+} coop_split_totals;
+
+/**
+ * Plays a recording again between two players, who give no commands of their own meanwhile.
+ * To be called on both right after coop_host() or coop_join(). It ends with the recording,
+ * leaving an ordinary co-op game, or with the connection.
+ * @param realistic Host: whether commands take effect when they arrive, rather than in the
+ *        recorded step
+ * @param hurry How many times shorter the recorded waits are, 1 for as recorded. The host's
+ *        timer paces the ticks.
+ * @return 1 on success, see coop_recording_problem() otherwise
+ */
+int coop_split_replay_start(const char *path, int realistic, int hurry);
+
+coop_split_status coop_split_replay_status(void);
+
+const coop_split_totals *coop_split_replay_progress(void);
 
 #endif // NET_COOP_H

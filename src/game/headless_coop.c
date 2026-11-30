@@ -191,7 +191,8 @@ static void frame(int number)
         turns++;
         turns_in_drag += building_construction_in_progress();
     }
-    int playing = (coop_get_status() == COOP_PLAYING || coop_is_recording()) && !checking_builds;
+    int playing = (coop_get_status() == COOP_PLAYING || coop_is_recording()) && !checking_builds &&
+        coop_split_replay_status() == COOP_SPLIT_NONE;
     if (playing && number % FRAMES_PER_COMMAND == 0) {
         issue_random_command();
     }
@@ -203,6 +204,18 @@ static void frame(int number)
         window_draw(0);
         platform_renderer_render(); // unshown drawing piles up in the renderer
     }
+}
+
+static void print_city(void)
+{
+    int standing = 0;
+    for (int i = 1; i < building_count(); i++) {
+        standing += building_get(i)->state == BUILDING_STATE_IN_USE;
+    }
+    printf("coop: city at step %u: year %d month %d, population %d, treasury %d, buildings %d%s\n",
+        coop_step_count(), game_time_year(), game_time_month(), city_population(),
+        city_finance_treasury(), standing, city_victory_holds_city() ? ", standing still" : "");
+    fflush(stdout);
 }
 
 // How the city is doing, and a won city is governed on, as it would stand still otherwise
@@ -220,14 +233,7 @@ static void tend_tame_city(void)
         next_report = 0;
     }
     if (coop_step_count() >= next_report) {
-        int standing = 0;
-        for (int i = 1; i < building_count(); i++) {
-            standing += building_get(i)->state == BUILDING_STATE_IN_USE;
-        }
-        printf("coop: city at step %u: year %d month %d, population %d, treasury %d, buildings %d%s\n",
-            coop_step_count(), game_time_year(), game_time_month(), city_population(),
-            city_finance_treasury(), standing, city_victory_holds_city() ? ", standing still" : "");
-        fflush(stdout);
+        print_city();
         next_report += TAME_REPORT_STEPS;
     }
 }
@@ -744,6 +750,85 @@ static int run_replay(const headless_coop_options *options)
     return status == COOP_REPLAY_DONE && totals->checks ? 0 : 1;
 }
 
+// Either side of a recording played between two, which needs no city of its own
+static int run_split(const headless_coop_options *options)
+{
+    int is_host = options->host_address != 0;
+    change_own_rules(); // the recorded rules must win
+    if (is_host ? !coop_host(options->host_address) : !coop_join(options->join_address)) {
+        return 2;
+    }
+    if (!coop_split_replay_start(options->split_file, options->realistic, options->hurry)) {
+        const char *problem = coop_recording_problem();
+        printf("coop: unable to play the recording: %s\n", problem ? problem : coop_end_reason());
+        return 2;
+    }
+    if (is_host) {
+        printf("coop: waiting\n");
+        fflush(stdout);
+    }
+    int desynced = 0;
+    unsigned int last_step = 0;
+    time_millis last_progress = system_get_ticks();
+    for (int number = 0; coop_split_replay_status() == COOP_SPLIT_GOING; number++) {
+        frame(number);
+        if (!is_host && number % FRAMES_PER_DRAW == FRAMES_PER_DRAW / 2) {
+            city_view_scroll(next_input(400) - 200, next_input(400) - 200);
+        }
+        if (is_host && coop_get_status() == COOP_REPAIRING && !window_is(WINDOW_CITY)) {
+            window_city_show();
+        }
+        // the host's timer: a tick a frame, unless time is stopped
+        coop_run(game_state_is_paused() ? 0 : 1);
+        if (!is_host && options->desync_step && !desynced &&
+            coop_step_count() >= (unsigned int) options->desync_step) {
+            // a tick the host knows nothing about
+            building_construction_lift_preview();
+            game_tick_run();
+            building_construction_redraw_preview();
+            desynced = 1;
+        }
+        if (coop_step_count() != last_step) {
+            last_step = coop_step_count();
+            last_progress = system_get_ticks();
+        } else {
+            wait_a_moment();
+            if (system_get_ticks() - last_progress > IDLE_LIMIT_MILLIS) {
+                break;
+            }
+        }
+    }
+    coop_split_status status = coop_split_replay_status();
+    const coop_split_totals *totals = coop_split_replay_progress();
+    if (status == COOP_SPLIT_DONE) {
+        print_city();
+        printf("coop: final state %016" PRIx64 "\n", totals->hash);
+    } else if (coop_end_reason()) {
+        printf("coop: the connection ended: %s\n", coop_end_reason());
+    }
+    printf("coop: split replay %s %s%s: %u cities, %u of %u commands given here, "
+        "%u comparisons with the recording and %u between the players matched, %u repairs\n",
+        is_host ? "host" : "guest",
+        status == COOP_SPLIT_DONE ? "reached the end" :
+        status == COOP_SPLIT_FAILED ? "FAILED" : "BROKE OFF",
+        totals->cut_short ? " of a recording cut short" : "",
+        totals->cities, totals->given, totals->commands, totals->checks, totals->matched,
+        coop_repair_count());
+    fflush(stdout);
+    // the guest leaves once it has heard that the replay is over
+    time_millis start = system_get_ticks();
+    while (is_host && status == COOP_SPLIT_DONE && coop_is_connected() &&
+        system_get_ticks() - start < IDLE_LIMIT_MILLIS) {
+        time_set_millis(system_get_ticks());
+        coop_run(0);
+        wait_a_moment();
+    }
+    int ok = status == COOP_SPLIT_DONE && !coop_states_differ() &&
+        (!is_host || options->realistic || totals->checks) && (!is_host || !coop_repair_count());
+    coop_close();
+    return ok ? 0 : 1;
+}
+
 int game_headless_coop_run(const headless_coop_options *options)
 {
     input_seed = options->seed;
@@ -754,7 +839,8 @@ int game_headless_coop_run(const headless_coop_options *options)
         setting_toggle_monthly_autosave();
     }
     config_set(CONFIG_GP_CH_YEARLY_AUTOSAVE, options->saves);
-    int result = options->record_file ? run_record(options) :
+    int result = options->split_file ? run_split(options) :
+        options->record_file ? run_record(options) :
         options->replay_file ? run_replay(options) :
         options->host_address ? run_host(options) : run_guest(options);
     fflush(stdout);

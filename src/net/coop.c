@@ -27,7 +27,9 @@
 #include "graphics/window.h"
 #include "map/bookmark.h"
 #include "net/coop_name.h"
+#include "net/coop_wire.h"
 #include "net/recording_file.h"
+#include "net/split_replay.h"
 #include "platform/file_manager.h"
 #include "platform/net.h"
 #include "sound/speech.h"
@@ -55,8 +57,7 @@
 #define MAX_PAYLOAD_FROM_HOST (32 * 1024 * 1024)
 // far more than a player can give while the guest is behind; if it ever fills, the guest is parted with
 #define MAX_QUEUED_COMMANDS 16384
-#define MAX_COMMANDS_PER_STEP 256 // the rest wait for the next step
-#define COMMAND_SIZE (4 * (2 + GAME_COMMAND_MAX_ARGS))
+#define MAX_COMMANDS_PER_STEP SPLIT_REPLAY_MAX_STEP_COMMANDS // the rest wait for the next step
 #define MAX_STEPS_AHEAD 128 // how far the host may run before the guest has caught up
 #define MAX_STEPS_PER_FRAME 40
 #define DEFAULT_HASH_INTERVAL 25
@@ -84,7 +85,9 @@ typedef enum {
     MESSAGE_DONE, // guest: step number, whether there is a hash, state hash
     MESSAGE_PING, // either: still there
     MESSAGE_HOLD, // host: the city stands still until the next one
-    MESSAGE_WELCOME // host: its name, in answer to a hello it accepts
+    MESSAGE_WELCOME, // host: its name, in answer to a hello it accepts
+    MESSAGE_REPLAY, // guest, after its hello: which recording it is playing again with the host
+    MESSAGE_REPLAY_OVER // host: all of the recording has been played, state hash
 } message_type;
 
 typedef enum {
@@ -150,6 +153,19 @@ static struct {
     const char *recording_problem;
     int view[VIEW_VALUES]; // what was last recorded of the player's view
     coop_replay_totals replayed;
+    // two players playing a recording again between them
+    struct {
+        coop_split_status status;
+        coop_split_totals totals;
+        int hurry; // how many times shorter the recorded waits are
+        int realistic; // host: each command goes when its player gets there, not into its recorded step
+        int ready; // host: the guest has the same recording
+        int city; // the recorded city in play, -1 before the first
+        int next_command; // of that city, the next this player may have to give
+        int received; // host: commands from the guest for that city
+        int ticks; // run in that city
+        time_millis tick_time; // when the last of them ran, or the city was arrived at
+    } split;
 } data = { .listener = PLATFORM_NET_INVALID, .peer = PLATFORM_NET_INVALID, .hash_interval = DEFAULT_HASH_INTERVAL };
 
 static int queue_append(byte_queue *queue, const void *bytes, size_t size)
@@ -271,6 +287,20 @@ static int record(recording_entry_type type, const void *payload, size_t size)
     return !problem;
 }
 
+static int is_splitting(void)
+{
+    return data.split.status == COOP_SPLIT_GOING;
+}
+
+static void end_split(coop_split_status status)
+{
+    log_info(status == COOP_SPLIT_DONE ? "Co-op: the recorded game is over, commands given here:" :
+        "Co-op: unable to play the recording to its end, commands given here:", 0, (int) data.split.totals.given);
+    data.split.status = status;
+    data.split.totals.cut_short = split_replay_is_cut_short();
+    split_replay_close();
+}
+
 static void drop_peer(const char *reason)
 {
     if (data.peer == PLATFORM_NET_INVALID) {
@@ -292,6 +322,10 @@ static void drop_peer(const char *reason)
     queue_free(&data.in);
     queue_free(&data.out);
     data.state = data.is_host ? STATE_LISTENING : STATE_OFF;
+    // there is no taking a replay up again half way, but a host still waits for the right player
+    if (is_splitting() && (!data.is_host || data.split.ready)) {
+        end_split(COOP_SPLIT_FAILED);
+    }
     play_alone();
 }
 
@@ -323,24 +357,6 @@ static void send_message(message_type type, const void *payload, size_t size)
     if (!queue_append(&data.out, header, HEADER_SIZE) || (size && !queue_append(&data.out, payload, size))) {
         drop_peer("out of memory");
     }
-}
-
-static void write_command(buffer *buf, const game_command *command)
-{
-    buffer_write_i32(buf, command->type);
-    for (int i = 0; i < GAME_COMMAND_MAX_ARGS; i++) {
-        buffer_write_i32(buf, command->args[i]);
-    }
-    buffer_write_i32(buf, command->from_guest);
-}
-
-static void read_command(buffer *buf, game_command *command)
-{
-    command->type = buffer_read_i32(buf);
-    for (int i = 0; i < GAME_COMMAND_MAX_ARGS; i++) {
-        command->args[i] = buffer_read_i32(buf);
-    }
-    command->from_guest = buffer_read_i32(buf);
 }
 
 static void write_hash(buffer *buf, uint64_t hash)
@@ -439,12 +455,16 @@ static void queue_command(const game_command *command)
 
 static void send_command(const game_command *command)
 {
-    uint8_t payload[COMMAND_SIZE];
+    uint8_t payload[COOP_COMMAND_SIZE];
     buffer buf;
     buffer_init(&buf, payload, sizeof(payload));
-    write_command(&buf, command);
+    coop_write_command(&buf, command);
     send_message(MESSAGE_COMMAND, payload, sizeof(payload));
 }
+
+// While a recording is played again, what these players do themselves changes nothing
+static void ignore_command(const game_command *command)
+{}
 
 static const char *snapshot_path(void)
 {
@@ -493,8 +513,14 @@ static void snapshot_failed(const char *reason)
     }
 }
 
+static void send_recorded_city(void);
+
 static void start_snapshot(void)
 {
+    if (is_splitting() && !data.repairing) {
+        send_recorded_city();
+        return;
+    }
     prepare_to_load();
     if (!game_file_write_saved_game(snapshot_path())) {
         snapshot_failed("unable to save the city");
@@ -562,7 +588,7 @@ static void start_snapshot(void)
     data.state = STATE_LOADING;
     data.unanswered_cities++;
     // from now on, commands wait for a step
-    game_command_set_handler(queue_command);
+    game_command_set_handler(is_splitting() ? ignore_command : queue_command);
     log_info("Co-op: sent the city to the guest, bytes:", 0, (int) size);
 }
 
@@ -634,15 +660,11 @@ static void restore_own_view(own_view *view)
     empire_load_state(&buf);
 }
 
-static void receive_snapshot(const uint8_t *payload, size_t size)
+// Takes up a city laid out as the host sends it
+static int load_city(const uint8_t *payload, size_t size)
 {
-    if (data.state != STATE_GREETING && data.state != STATE_PLAYING) {
-        drop_peer("unexpected city");
-        return;
-    }
     if (size <= SNAPSHOT_HEADER_SIZE) {
-        drop_peer("empty city");
-        return;
+        return 0;
     }
     FILE *fp = file_open(snapshot_path(), "wb");
     size_t city_size = size - SNAPSHOT_HEADER_SIZE;
@@ -653,7 +675,7 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
     buffer buf;
     buffer_init(&buf, (void *) payload, SNAPSHOT_HEADER_SIZE);
     uint64_t seed = read_hash(&buf);
-    // the guest may be watching the end of a mission; the new city cuts that short
+    // the player may be watching the end of a mission; the new city cuts that short
     if (window_is(WINDOW_VIDEO)) {
         video_stop();
         system_show_cursor();
@@ -668,8 +690,7 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
     keep_own_view(&view);
     setting_keep_own_progress();
     if (!written || !interval || !game_rules_use(&buf) || !load_snapshot(seed, paused, speed)) {
-        drop_peer("unable to load the city");
-        return;
+        return 0;
     }
     if (repair) {
         restore_own_view(&view);
@@ -682,16 +703,42 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
             city_message_queue_all();
             window_mission_briefing_show_review();
         }
+        if (is_splitting()) {
+            if (data.split.city + 1 >= split_replay_num_cities()) {
+                return 0;
+            }
+            data.split.city++;
+            data.split.next_command = 0;
+            data.split.received = 0;
+            data.split.ticks = 0;
+            data.split.tick_time = time_get_millis();
+            data.split.totals.cities++;
+            data.split.totals.commands += split_replay_city(data.split.city)->num_commands;
+        }
+    }
+    data.hash_interval = interval;
+    return 1;
+}
+
+static void receive_snapshot(const uint8_t *payload, size_t size)
+{
+    if (data.state != STATE_GREETING && data.state != STATE_PLAYING) {
+        drop_peer("unexpected city");
+        return;
+    }
+    if (!load_city(payload, size)) {
+        drop_peer("unable to load the city");
+        return;
     }
     if (!data.shared && *data.other_name) {
         // there is nothing to say on joining a host without a name
         tell_player_about_other(TR_COOP_NAMED_PLAYING_WITH, TR_COOP_NAMED_PLAYING_WITH);
     }
-    data.hash_interval = interval;
     data.state = STATE_PLAYING;
     data.shared = 1;
-    game_command_set_handler(send_command);
+    game_command_set_handler(is_splitting() ? ignore_command : send_command);
     uint8_t reply[8];
+    buffer buf;
     buffer_init(&buf, reply, sizeof(reply));
     write_hash(&buf, data.snapshot_hash);
     send_message(MESSAGE_READY, reply, sizeof(reply));
@@ -711,7 +758,8 @@ static void repair_guest(void)
     if (data.done >= SETTLED_STEPS) {
         data.quick_repairs = 0;
     }
-    if (data.quick_repairs == MAX_QUICK_REPAIRS) {
+    // a city played step by step as recorded has no excuse to differ
+    if (data.quick_repairs == MAX_QUICK_REPAIRS || (is_splitting() && !data.split.realistic)) {
         states_differ();
         return;
     }
@@ -725,6 +773,15 @@ static void repair_guest(void)
     data.done = data.step;
 }
 
+static void receive_replay(buffer *buf)
+{
+    if (read_hash(buf) != split_replay_fingerprint()) {
+        refuse("the two have different recordings");
+        return;
+    }
+    data.split.ready = 1;
+}
+
 static void run_step(int run_tick, const game_command *commands, int num_commands)
 {
     // what this player is previewing must be off the map until coop_run() is done
@@ -736,8 +793,39 @@ static void run_step(int run_tick, const game_command *commands, int num_command
         game_tick_run();
         // both do this: saving the start of a mission is noted in the city itself
         game_file_write_mission_saved_game();
+        data.split.ticks++;
+        data.split.tick_time = time_get_millis();
     }
     data.step++;
+}
+
+// Whether the recorded game had got this far: so many ticks in this city, then so long a wait
+static int split_is_due(int ticks, uint32_t wait_millis)
+{
+    return data.split.ticks > ticks || (data.split.ticks == ticks &&
+        time_get_millis() - data.split.tick_time >= wait_millis / data.split.hurry);
+}
+
+// Gives this player's recorded commands that are due, in the recorded order
+static void give_due_commands(void)
+{
+    const split_city *city = split_replay_city(data.split.city);
+    while (is_splitting() && data.split.next_command < city->num_commands) {
+        const split_command *recorded = split_replay_command(city->first_command + data.split.next_command);
+        if (recorded->command.from_guest == !data.is_host) {
+            if (!split_is_due(recorded->ticks_before, recorded->wait_millis)) {
+                return;
+            }
+            // as recorded, and so past game_command_issue, which has already had its say
+            if (data.is_host) {
+                queue_command(&recorded->command);
+            } else {
+                send_command(&recorded->command);
+            }
+            data.split.totals.given++;
+        }
+        data.split.next_command++;
+    }
 }
 
 static void receive_step(buffer *buf, size_t size)
@@ -749,13 +837,13 @@ static void receive_step(buffer *buf, size_t size)
     uint32_t step = buffer_read_u32(buf);
     int run_tick = buffer_read_u8(buf);
     int count = buffer_read_u16(buf);
-    if (step != data.step + 1 || count > MAX_COMMANDS_PER_STEP || size != 7 + (size_t) count * COMMAND_SIZE) {
+    if (step != data.step + 1 || count > MAX_COMMANDS_PER_STEP || size != 7 + (size_t) count * COOP_COMMAND_SIZE) {
         drop_peer("broken step");
         return;
     }
     static game_command commands[MAX_COMMANDS_PER_STEP];
     for (int i = 0; i < count; i++) {
-        read_command(buf, &commands[i]);
+        coop_read_command(buf, &commands[i]);
     }
     run_step(run_tick, commands, count);
     if (data.peer == PLATFORM_NET_INVALID) {
@@ -792,6 +880,9 @@ static void receive_done(buffer *buf, size_t size)
             return;
         }
         data.matched++;
+        if (is_splitting()) {
+            data.split.totals.matched++;
+        }
     }
 }
 
@@ -827,7 +918,7 @@ static void receive_ready(buffer *buf)
 static void receive_command(buffer *buf)
 {
     game_command command;
-    read_command(buf, &command);
+    coop_read_command(buf, &command);
     if (data.replaced) {
         return; // it was given in the city that is gone
     }
@@ -836,7 +927,32 @@ static void receive_command(buffer *buf)
         return;
     }
     command.from_guest = 1;
+    if (is_splitting()) {
+        data.split.received++;
+    }
     queue_command(&command);
+}
+
+static void receive_replay_over(buffer *buf)
+{
+    building_construction_lift_preview();
+    uint64_t hash = coop_state_hash();
+    give_due_commands(); // passes over the host's that are left
+    if (!is_splitting()) {
+        return;
+    }
+    if (read_hash(buf) != hash) {
+        data.differ = 1;
+        drop_peer("the cities differ at the end of the replay");
+    } else if (data.split.city + 1 != split_replay_num_cities() ||
+        data.split.next_command != split_replay_city(data.split.city)->num_commands) {
+        drop_peer("the replay ended early");
+    } else {
+        data.split.totals.hash = hash;
+        end_split(COOP_SPLIT_DONE);
+        game_command_set_handler(send_command);
+        tell_player(TR_COOP_REPLAY_OVER);
+    }
 }
 
 static void handle_message(int type, const uint8_t *payload, size_t size)
@@ -844,14 +960,21 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
     buffer buf;
     buffer_init(&buf, (void *) payload, size);
     if (type == MESSAGE_PING && !size) {
+        // one who plays a recording along says so right after the hello, before any ping
+        if (data.is_host && is_splitting() && !data.split.ready && data.state == STATE_LOADING) {
+            refuse("the one joining is not playing the recording");
+        }
         return; // receiving it was enough to show the other end is there
     }
     if (data.is_host) {
         if (type == MESSAGE_HELLO) {
             receive_hello(&buf, size);
+        } else if (type == MESSAGE_REPLAY && is_splitting() && !data.split.ready &&
+            data.state == STATE_LOADING && size == 8) {
+            receive_replay(&buf);
         } else if (type == MESSAGE_READY && data.unanswered_cities && size == 8) {
             receive_ready(&buf);
-        } else if (type == MESSAGE_COMMAND && size == COMMAND_SIZE &&
+        } else if (type == MESSAGE_COMMAND && size == COOP_COMMAND_SIZE &&
             (data.state == STATE_PLAYING || data.repairing || data.replaced)) {
             receive_command(&buf);
         } else if (type == MESSAGE_DONE) {
@@ -871,6 +994,8 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
             coop_name_read(data.other_name, (const char *) payload);
         } else if (type == MESSAGE_HOLD && data.state == STATE_PLAYING && !size) {
             tell_player_about_other(TR_COOP_NAMED_WAITING_FOR_HOST, TR_COOP_WAITING_FOR_HOST);
+        } else if (type == MESSAGE_REPLAY_OVER && is_splitting() && data.state == STATE_PLAYING && size == 8) {
+            receive_replay_over(&buf);
         } else if (type == MESSAGE_REFUSE) {
             char reason[160];
             snprintf(reason, sizeof(reason), "the host refused: %.*s", size < 120 ? (int) size : 120,
@@ -932,34 +1057,29 @@ static void handle_input(int max_steps)
     }
 }
 
-static void send_step(int run_tick)
+// Tells the guest, or the recording, what the next step is made of. Returns whether it did.
+static int share_step(int run_tick, const game_command *commands, int count)
 {
-    static uint8_t payload[7 + MAX_COMMANDS_PER_STEP * COMMAND_SIZE];
-    int count = data.num_commands < MAX_COMMANDS_PER_STEP ? data.num_commands : MAX_COMMANDS_PER_STEP;
+    static uint8_t payload[7 + MAX_COMMANDS_PER_STEP * COOP_COMMAND_SIZE];
     buffer buf;
     buffer_init(&buf, payload, sizeof(payload));
     buffer_write_u32(&buf, data.step + 1);
     buffer_write_u8(&buf, run_tick);
     buffer_write_u16(&buf, count);
     for (int i = 0; i < count; i++) {
-        write_command(&buf, &data.commands[i]);
+        coop_write_command(&buf, &commands[i]);
     }
-    size_t size = 7 + (size_t) count * COMMAND_SIZE;
+    size_t size = 7 + (size_t) count * COOP_COMMAND_SIZE;
     if (data.recording) {
-        if (!record(RECORDING_STEP, payload, size)) {
-            return;
-        }
-    } else {
-        send_message(MESSAGE_STEP, payload, size);
-        if (data.peer == PLATFORM_NET_INVALID) {
-            return;
-        }
+        return record(RECORDING_STEP, payload, size);
     }
-    // running the step can issue further commands, which wait for the next one
-    static game_command commands[MAX_COMMANDS_PER_STEP];
-    memcpy(commands, data.commands, count * sizeof(game_command));
-    data.num_commands -= count;
-    memmove(data.commands, data.commands + count, data.num_commands * sizeof(game_command));
+    send_message(MESSAGE_STEP, payload, size);
+    return data.peer != PLATFORM_NET_INVALID;
+}
+
+// Runs a step that has been shared, and notes what the city is after it
+static void run_shared_step(int run_tick, const game_command *commands, int count)
+{
     run_step(run_tick, commands, count);
     if (data.recording) {
         data.done = data.step; // there is nobody to wait for
@@ -969,6 +1089,25 @@ static void send_step(int run_tick)
     } else if (data.step % data.hash_interval == 0) {
         data.hashes[data.step % (MAX_STEPS_AHEAD + 1)] = coop_state_hash();
     }
+}
+
+static void remove_waiting_commands(int count)
+{
+    data.num_commands -= count;
+    memmove(data.commands, data.commands + count, data.num_commands * sizeof(game_command));
+}
+
+static void send_step(int run_tick)
+{
+    int count = data.num_commands < MAX_COMMANDS_PER_STEP ? data.num_commands : MAX_COMMANDS_PER_STEP;
+    if (!share_step(run_tick, data.commands, count)) {
+        return;
+    }
+    // running the step can issue further commands, which wait for the next one
+    static game_command commands[MAX_COMMANDS_PER_STEP];
+    memcpy(commands, data.commands, count * sizeof(game_command));
+    remove_waiting_commands(count);
+    run_shared_step(run_tick, commands, count);
 }
 
 // Records what is still waiting to be applied, and the city as it is left
@@ -1039,6 +1178,201 @@ static void watch_for_kept_out_guest(void)
     }
 }
 
+static coop_replay_status replay_check(const uint8_t *payload, size_t size)
+{
+    static uint64_t piece[SAVEGAME_MAX_HASHED_PIECES];
+    static int line[SAVEGAME_MAX_HASHED_PIECES];
+    if (size < CHECK_HEADER_SIZE) {
+        return COOP_REPLAY_BROKEN;
+    }
+    buffer buf;
+    buffer_init(&buf, (void *) payload, size);
+    uint32_t step = buffer_read_u32(&buf);
+    uint64_t recorded = read_hash(&buf);
+    int num_recorded = buffer_read_u16(&buf);
+    if (step != data.step || size != CHECK_HEADER_SIZE + 8 * (size_t) num_recorded) {
+        return COOP_REPLAY_BROKEN;
+    }
+    int num_pieces;
+    if (hash_city(piece, line, &num_pieces) == recorded) {
+        data.replayed.checks++;
+        return COOP_REPLAY_GOING;
+    }
+    log_error("Replay: the city differs from the recorded one at step", 0, (int) step);
+    for (int i = 0; i < num_recorded && i < num_pieces; i++) {
+        if (read_hash(&buf) != piece[i]) {
+            log_error("Replay: it differs in the part saved at this line of file_io.c:", 0, line[i]);
+        }
+    }
+    data.differ = 1;
+    return COOP_REPLAY_DIFFERS;
+}
+
+// Compares the city with the recording. Returns whether it is still the recorded one.
+static int matches_recording(int first_check, int num_checks)
+{
+    for (int i = 0; i < num_checks; i++) {
+        const split_bytes *check = split_replay_check(first_check + i);
+        if (replay_check(split_replay_bytes(check), check->size) != COOP_REPLAY_GOING) {
+            drop_peer("the city is not the one that was recorded");
+            return 0;
+        }
+        data.split.totals.checks++;
+    }
+    return 1;
+}
+
+static void send_recorded_city(void)
+{
+    const split_city *city = split_replay_city(data.split.city + 1);
+    const uint8_t *payload = split_replay_bytes(&city->city);
+    if (!load_city(payload, city->city.size)) {
+        drop_peer("unable to load the recorded city");
+        return;
+    }
+    // what a repair, and any city after the replay, goes by
+    memcpy(data.rules, payload + SNAPSHOT_HEADER_SIZE - GAME_RULES_SIZE, GAME_RULES_SIZE);
+    data.has_rules = 1;
+    send_message(MESSAGE_SNAPSHOT, payload, city->city.size);
+    if (data.peer == PLATFORM_NET_INVALID) {
+        return;
+    }
+    data.last_received = time_get_millis();
+    data.state = STATE_LOADING;
+    data.unanswered_cities++;
+    game_command_set_handler(ignore_command);
+    log_info("Co-op: sent the recorded city to the guest, number:", 0, data.split.city + 1);
+    matches_recording(city->first_check, city->num_checks);
+}
+
+static int is_same_command(const game_command *a, const game_command *b)
+{
+    return a->type == b->type && memcmp(a->args, b->args, sizeof(a->args)) == 0;
+}
+
+// Steps made as they were recorded, each once the guest's commands for it are here
+static void run_recorded_steps(int ticks)
+{
+    const split_city *city = split_replay_city(data.split.city);
+    while (data.state == STATE_PLAYING && data.step < (uint32_t) city->num_steps &&
+        data.step - data.done < MAX_STEPS_AHEAD) {
+        const split_step *step = split_replay_step(city->first_step + data.step);
+        // A recorded tick takes one that is due; a step without one waits as long as it did. Time
+        // can be stopped with recorded ticks still to come, those left of the frame that stopped it.
+        if (step->run_tick ?
+            ticks <= 0 && !game_state_is_paused() : !split_is_due(data.split.ticks, step->wait_millis)) {
+            return;
+        }
+        static game_command commands[MAX_COMMANDS_PER_STEP];
+        int from_guest = 0;
+        for (int i = 0; i < step->num_commands; i++) {
+            commands[i] = split_replay_command(step->first_command + i)->command;
+            if (!commands[i].from_guest) {
+                continue;
+            }
+            if (from_guest == data.num_commands) {
+                return; // not here yet
+            }
+            if (!is_same_command(&data.commands[from_guest], &commands[i])) {
+                drop_peer("the guest gave another command than the recorded one");
+                return;
+            }
+            from_guest++;
+        }
+        if (!share_step(step->run_tick, commands, step->num_commands)) {
+            return;
+        }
+        remove_waiting_commands(from_guest);
+        data.split.totals.given += step->num_commands - from_guest;
+        run_shared_step(step->run_tick, commands, step->num_commands);
+        if (!matches_recording(step->first_check, step->num_checks)) {
+            return;
+        }
+        if (step->run_tick) {
+            ticks--;
+            if (window_is_invalid()) {
+                return;
+            }
+        }
+    }
+}
+
+// The host's time runs as in any co-op game, and commands join it when their players get to them
+static void run_split_ticks(int ticks)
+{
+    const split_city *city = split_replay_city(data.split.city);
+    while (data.state == STATE_PLAYING && data.step - data.done < MAX_STEPS_AHEAD) {
+        give_due_commands();
+        if (!is_splitting()) {
+            return;
+        }
+        if (data.num_commands) {
+            send_step(0);
+            continue;
+        }
+        // time also waits for a command of the host's own that is nearly due
+        int waiting = data.split.next_command < city->num_commands &&
+            split_replay_command(city->first_command + data.split.next_command)->ticks_before <= data.split.ticks;
+        // With time stopped and nothing to wait for, what the host does next came after more ticks:
+        // those left of the frame that stopped it
+        if ((ticks <= 0 && !game_state_is_paused()) || waiting || data.split.ticks >= city->num_ticks) {
+            return;
+        }
+        send_step(1);
+        ticks--;
+        if (window_is_invalid()) {
+            return;
+        }
+    }
+}
+
+// Goes on to the next recorded city, or ends, once the one in play has been played to its end
+static void leave_recorded_city(void)
+{
+    const split_city *city = split_replay_city(data.split.city);
+    int played = data.split.realistic ?
+        data.split.ticks >= city->num_ticks && data.split.next_command == city->num_commands &&
+            data.split.received >= city->num_guest_commands && !data.num_commands :
+        data.step == (uint32_t) city->num_steps;
+    if (!played || data.done != data.step) {
+        return;
+    }
+    if (data.split.city + 1 < split_replay_num_cities()) {
+        if (split_is_due(city->num_ticks, split_replay_city(data.split.city + 1)->wait_millis)) {
+            data.state = STATE_LOADING;
+            data.snapshot_hash = 0;
+        }
+        return;
+    }
+    building_construction_lift_preview();
+    uint8_t payload[8];
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    data.split.totals.hash = coop_state_hash();
+    write_hash(&buf, data.split.totals.hash);
+    send_message(MESSAGE_REPLAY_OVER, payload, sizeof(payload));
+    if (data.peer == PLATFORM_NET_INVALID) {
+        return;
+    }
+    // the city is the players' own from here
+    end_split(COOP_SPLIT_DONE);
+    game_command_set_handler(queue_command);
+    tell_player(TR_COOP_REPLAY_OVER);
+}
+
+static void run_split_host(int ticks)
+{
+    if (data.split.realistic) {
+        run_split_ticks(ticks);
+    } else {
+        run_recorded_steps(ticks);
+    }
+    // a replay that has just failed leaves nothing to go on with
+    if (is_splitting() && data.state == STATE_PLAYING) {
+        leave_recorded_city();
+    }
+}
+
 static int run_session(int ticks)
 {
     if (data.state == STATE_OFF) {
@@ -1055,7 +1389,7 @@ static int run_session(int ticks)
         return 0;
     }
     int held_now = 0;
-    if (data.is_host && !data.recording) {
+    if (data.is_host && !data.recording && !is_splitting()) {
         if (data.holding && !game_state_is_paused()) {
             data.holding = 0; // the host started time by hand
         }
@@ -1076,11 +1410,15 @@ static int run_session(int ticks)
         watch_for_kept_out_guest();
     }
     if (data.is_host && data.state == STATE_LOADING) {
-        if (!data.snapshot_hash && window_is(WINDOW_CITY)) {
+        // a recorded city goes out whatever the host is looking at
+        if (!data.snapshot_hash &&
+            (is_splitting() && !data.repairing ? data.split.ready : window_is(WINDOW_CITY))) {
             start_snapshot();
         }
         // the city stands still until both have it
         ticks = 0;
+    } else if (data.is_host && data.state == STATE_PLAYING && is_splitting()) {
+        run_split_host(ticks);
     } else if (data.is_host && data.state == STATE_PLAYING) {
         if (!ticks && data.num_commands && data.step - data.done < MAX_STEPS_AHEAD) {
             send_step(0);
@@ -1091,6 +1429,9 @@ static int run_session(int ticks)
                 break;
             }
         }
+    }
+    if (!data.is_host && data.state == STATE_PLAYING && is_splitting()) {
+        give_due_commands();
     }
     if (data.peer != PLATFORM_NET_INVALID && !data.out.size && time_get_millis() - data.last_sent > PING_MILLIS) {
         send_message(MESSAGE_PING, 0, 0);
@@ -1119,7 +1460,7 @@ void coop_city_replaced(void)
         data.arrived = 0;
         data.map_seen = 0;
     }
-    if (!data.is_host || data.loading_snapshot ||
+    if (!data.is_host || data.loading_snapshot || is_splitting() ||
         (data.state != STATE_LOADING && data.state != STATE_PLAYING) ||
         (!data.shared && !data.unanswered_cities)) { // the guest has no city to hold yet
         return;
@@ -1302,6 +1643,10 @@ void coop_close(void)
     data.closing = 1;
     drop_peer("co-op closed");
     data.closing = 0;
+    if (is_splitting()) {
+        split_replay_close(); // nobody had joined
+    }
+    memset(&data.split, 0, sizeof(data.split));
     building_construction_redraw_preview();
     platform_net_close(data.listener);
     data.listener = PLATFORM_NET_INVALID;
@@ -1446,6 +1791,23 @@ const char *coop_recording_problem(void)
     return data.recording_problem;
 }
 
+// Whether this program lays out cities and steps as the one that made a recording did
+static int can_replay(const recording_origin *origin)
+{
+    if (origin->protocol != PROTOCOL_VERSION) {
+        data.recording_problem = "recorded by a version of the game that plays co-op differently";
+        return 0;
+    }
+    // other differences may leave the city the same, which the comparisons will show
+    if (strncmp(origin->build_id, system_build_id(), sizeof(origin->build_id) - 1) != 0) {
+        log_info("Replay: recorded by another version of the game:", origin->build_id, 0);
+    }
+    if (origin->assets != assets_fingerprint()) {
+        log_info("Replay: recorded with other graphics files", 0, 0);
+    }
+    return 1;
+}
+
 int coop_replay_start(const char *path)
 {
     coop_close();
@@ -1454,17 +1816,9 @@ int coop_replay_start(const char *path)
         data.recording_problem = "not a recording this version can read";
         return 0;
     }
-    if (origin.protocol != PROTOCOL_VERSION) {
+    if (!can_replay(&origin)) {
         recording_file_close();
-        data.recording_problem = "recorded by a version of the game that plays co-op differently";
         return 0;
-    }
-    // other differences may leave the city the same, which the comparisons will show
-    if (strncmp(origin.build_id, system_build_id(), sizeof(origin.build_id) - 1) != 0) {
-        log_info("Replay: recorded by another version of the game:", origin.build_id, 0);
-    }
-    if (origin.assets != assets_fingerprint()) {
-        log_info("Replay: recorded with other graphics files", 0, 0);
     }
     data.replaying = 1;
     data.is_host = 0;
@@ -1475,36 +1829,6 @@ int coop_replay_start(const char *path)
     data.other_name[0] = 0; // nobody to announce
     memset(&data.replayed, 0, sizeof(data.replayed));
     return 1;
-}
-
-static coop_replay_status replay_check(const uint8_t *payload, size_t size)
-{
-    static uint64_t piece[SAVEGAME_MAX_HASHED_PIECES];
-    static int line[SAVEGAME_MAX_HASHED_PIECES];
-    if (data.state != STATE_PLAYING || size < CHECK_HEADER_SIZE) {
-        return COOP_REPLAY_BROKEN;
-    }
-    buffer buf;
-    buffer_init(&buf, (void *) payload, size);
-    uint32_t step = buffer_read_u32(&buf);
-    uint64_t recorded = read_hash(&buf);
-    int num_recorded = buffer_read_u16(&buf);
-    if (step != data.step || size != CHECK_HEADER_SIZE + 8 * (size_t) num_recorded) {
-        return COOP_REPLAY_BROKEN;
-    }
-    int num_pieces;
-    if (hash_city(piece, line, &num_pieces) == recorded) {
-        data.replayed.checks++;
-        return COOP_REPLAY_GOING;
-    }
-    log_error("Replay: the city differs from the recorded one at step", 0, (int) step);
-    for (int i = 0; i < num_recorded && i < num_pieces; i++) {
-        if (read_hash(&buf) != piece[i]) {
-            log_error("Replay: it differs in the part saved at this line of file_io.c:", 0, line[i]);
-        }
-    }
-    data.differ = 1;
-    return COOP_REPLAY_DIFFERS;
 }
 
 coop_replay_status coop_replay_next(void)
@@ -1538,7 +1862,8 @@ coop_replay_status coop_replay_next(void)
             break;
         }
         case RECORDING_CHECK:
-            return replay_check(entry.payload, entry.size);
+            return data.state == STATE_PLAYING ?
+                replay_check(entry.payload, entry.size) : COOP_REPLAY_BROKEN;
         case RECORDING_VIEW:
             break;
         case RECORDING_END:
@@ -1550,4 +1875,45 @@ coop_replay_status coop_replay_next(void)
 const coop_replay_totals *coop_replay_progress(void)
 {
     return &data.replayed;
+}
+
+int coop_split_replay_start(const char *path, int realistic, int hurry)
+{
+    if (data.state == STATE_OFF || data.recording || data.replaying) {
+        return 0;
+    }
+    recording_origin origin;
+    if (!split_replay_load(path, &origin)) {
+        data.recording_problem = "not a recording this version can read";
+        return 0;
+    }
+    if (!can_replay(&origin)) {
+        split_replay_close();
+        return 0;
+    }
+    memset(&data.split, 0, sizeof(data.split));
+    data.split.status = COOP_SPLIT_GOING;
+    data.split.realistic = realistic;
+    data.split.hurry = hurry > 1 ? hurry : 1;
+    data.split.city = -1;
+    memset(&data.replayed, 0, sizeof(data.replayed));
+    if (!data.is_host) {
+        uint8_t payload[8];
+        buffer buf;
+        buffer_init(&buf, payload, sizeof(payload));
+        write_hash(&buf, split_replay_fingerprint());
+        send_message(MESSAGE_REPLAY, payload, sizeof(payload));
+        flush_output();
+    }
+    return is_splitting();
+}
+
+coop_split_status coop_split_replay_status(void)
+{
+    return data.split.status;
+}
+
+const coop_split_totals *coop_split_replay_progress(void)
+{
+    return &data.split.totals;
 }

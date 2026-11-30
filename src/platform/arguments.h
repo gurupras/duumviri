@@ -35,6 +35,9 @@ typedef struct {
     int coop_wait;
     const char *coop_record;
     const char *coop_replay;
+    const char *coop_split;
+    int coop_realistic;
+    int coop_hurry;
     int headless_fixtures;
     int headless_fuzz_events;
     int headless_fuzz_seed;

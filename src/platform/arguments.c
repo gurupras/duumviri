@@ -99,6 +99,9 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->coop_wait = 0;
     output_args->coop_record = 0;
     output_args->coop_replay = 0;
+    output_args->coop_split = 0;
+    output_args->coop_realistic = 0;
+    output_args->coop_hurry = 1;
     output_args->headless_fixtures = 0;
     output_args->headless_fuzz_events = 0;
     output_args->headless_fuzz_seed = 1;
@@ -189,6 +192,12 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->coop_record = argv[++i];
         } else if (strcmp(argv[i], "--replay") == 0 && i + 1 < argc) {
             output_args->coop_replay = argv[++i];
+        } else if (strcmp(argv[i], "--split-replay") == 0 && i + 1 < argc) {
+            output_args->coop_split = argv[++i];
+        } else if (strcmp(argv[i], "--realistic") == 0) {
+            output_args->coop_realistic = 1;
+        } else if (strcmp(argv[i], "--hurry") == 0 && i + 1 < argc) {
+            output_args->coop_hurry = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--new-city") == 0 && i + 1 < argc) {
             output_args->coop_new_city_step = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--sweep") == 0) {
@@ -268,6 +277,10 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         print_log("--record FILE, --replay FILE");
         print_log("          With --headless, records a test game played alone, or replays a recording and");
         print_log("          compares the cities. --desync STEP and --new-city STEP work with --record too");
+        print_log("--split-replay FILE [--realistic] [--hurry N]");
+        print_log("          With --host or --join on both players, who play a recording again between them.");
+        print_log("          The host's --realistic lets commands take effect when they arrive rather than in");
+        print_log("          the recorded step; --hurry shortens the recorded waits N times");
         print_log("The last argument, if present, is interpreted as data directory for the Caesar 3 installation");
     }
     return ok;

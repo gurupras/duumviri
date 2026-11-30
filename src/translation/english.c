@@ -2459,6 +2459,7 @@ static translation_string all_strings[] = {
     {TR_COOP_RECORDING_FAILED, "The recording stopped because of a problem"},
     {TR_COOP_RECORDING_CITY, "Recording this city"},
     {TR_COOP_RECORDING_SAVED, "Recording saved"},
+    {TR_COOP_REPLAY_OVER, "The recorded game is over. The city is yours now"},
     {TR_WARNING_RACE_BET_ALREADY_PLACED, "A bet has already been placed on this race."}
 };
 

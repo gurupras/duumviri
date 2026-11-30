@@ -718,7 +718,8 @@ static void setup(const augustus_args *args)
             (unsigned int) args->headless_clock_seed,
             args->coop_desync_step, args->coop_rejoin_step,
             args->coop_new_city_step, args->coop_builds, args->coop_saves, args->coop_tame, args->coop_wait,
-            args->coop_record, args->coop_replay
+            args->coop_record, args->coop_replay,
+            args->coop_split, args->coop_realistic, args->coop_hurry
         };
         // exit without game_exit(), which would overwrite the player's settings
         exit_with_status(game_headless_coop_run(&options));
@@ -741,6 +742,11 @@ static void setup(const augustus_args *args)
 
     if ((args->coop_host && !coop_host(args->coop_host)) || (args->coop_join && !coop_join(args->coop_join))) {
         SDL_Log("Exiting: unable to start the co-op game");
+        exit_with_status(1);
+    }
+    if (args->coop_split && (args->coop_host || args->coop_join) &&
+        !coop_split_replay_start(args->coop_split, args->coop_realistic, args->coop_hurry)) {
+        SDL_Log("Exiting: unable to play the recording again");
         exit_with_status(1);
     }
 

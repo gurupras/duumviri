@@ -376,10 +376,31 @@ with a file in the guest's place.
   warning; the city plays on.
 - It holds a game of one player. A two-player game is not recorded.
 
-Replay exists only in the headless test run: it loads each city, runs the steps as a guest runs the
-host's, and compares the hashes, stopping at the first difference. It reads files of its own protocol
-version only. Another build or other pictures are only logged, since the comparisons tell whether it
-mattered. Dividing a recording between two players' machines is not done.
+A replay by one machine exists only in the headless test run: it loads each city, runs the steps as a
+guest runs the host's, and compares the hashes, stopping at the first difference. It reads files of
+its own protocol version only. Another build or other pictures are only logged, since the comparisons
+tell whether it mattered.
+
+**Playing a recording between two** (`src/net/split_replay.*`) Two machines play a recorded game
+again as a co-op game: one is started with `--host`, the other with `--join`, both with
+`--split-replay FILE` and the same file. The guest sends a fingerprint of its recording; the host
+turns away a different one, or a guest without one, and goes on waiting.
+
+- The host sends each city as it was recorded, with the recorded rules. Until the recording is over,
+  nothing a player clicks changes the city.
+- The recorded commands are dealt out: pausing, speed and what only a host may do stay with the
+  host, the others take turns. Each side gives its own once it has run as many ticks as had run when
+  the command was recorded and, with time stopped, once the recorded time after that tick has passed
+  (`--hurry N` divides it). Recorded commands are sent as they are, not issued again.
+- **Exact** (the default): the host runs the recorded steps, waiting for the guest's commands where
+  they belong, and compares the city with the recording at every recorded hash. A difference ends
+  it, so a replay that reaches the end has played the recorded game.
+- **Realistic** (`--realistic` on the host): commands take effect when they arrive, as in any co-op
+  game, so the city may drift from the recording. The two machines compare with each other and
+  repair as usual; only the start of each city is compared with the recording.
+- After the last city the host sends its hash, the guest compares, and the two go on playing that
+  city together.
+- Where the recording player was looking is not followed.
 
 **Testing** `augustus --headless SAVE DATA_DIR` runs a save twice and compares a hash of every
 saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second process loading FILE can
@@ -433,7 +454,9 @@ lines.
 `--record FILE` plays the test game of one machine, doing what the two would, and records it;
 `--ticks`, `--clock-seed`, `--hash-interval`, `--new-city` and `--desync` (an extra tick the
 recording does not know of) apply. `--replay FILE` replays it, given any save to start the game
-with, and exits with 0 only if it reached the end with every comparison matching.
+with, and exits with 0 only if it reached the end with every comparison matching. `--split-replay`
+works headless too, with `--host` and `--join`: each side exits with 0 only if the recording was
+played to its end with no difference left, and the host only if it had nothing to repair.
 
 `--previews` first places drags of many building tools both directly and as build commands, with
 the executing side holding another tool's preview, and compares the saved city and passability grids.
