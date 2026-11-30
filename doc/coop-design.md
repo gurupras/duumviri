@@ -242,7 +242,9 @@ joining takes the host's orientation.
 **Campaign**
 Synchronise campaign start and rank, province choice, briefing start, victory accept or continue,
 defeat and restart. Progress lives outside saves (`c3.inf` savings, `campaign_player_data.xml`).
-The guest needs the same campaign files.
+The guest does not need a custom campaign's files: the city arrives complete, and the campaign name
+a guest without them cannot write is left out of the comparison. Such a guest lacks the campaign's
+videos, sounds and pictures, and a city it saves on its own does not belong to the campaign.
 
 - Accepting a victory and going on to govern for two or five years are commands, which only the host
   may give (`game_command_is_host_only()`; the host drops them if the guest sends one). From the victory

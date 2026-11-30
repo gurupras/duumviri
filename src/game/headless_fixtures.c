@@ -30,6 +30,7 @@
 #include "map/grid.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "net/coop.h"
 #include "scenario/data.h"
 #include "scenario/distant_battle.h"
 #include "scenario/property.h"
@@ -612,6 +613,22 @@ static void set_up_cheats(void)
         !game_cheat_disabled_legions_consumption());
 }
 
+// A guest without the campaign's files writes no campaign name, which the cities must not differ by
+static void check_campaign_files_not_needed(void)
+{
+    int was_active = game_campaign_is_active();
+    if (!was_active) {
+        game_campaign_load(CAMPAIGN_ORIGINAL_NAME);
+    }
+    uint64_t with_campaign = coop_state_hash();
+    game_campaign_suspend();
+    require("city differs without the campaign's files", coop_state_hash() == with_campaign);
+    game_campaign_restore();
+    if (!was_active) {
+        game_campaign_clear();
+    }
+}
+
 int game_headless_fixtures_apply(int print)
 {
     data.print = print;
@@ -632,6 +649,7 @@ int game_headless_fixtures_apply(int print)
     set_up_rotation();
     set_up_victory();
     set_up_cheats();
+    check_campaign_files_not_needed();
     fflush(stdout);
     return !data.failed;
 }
