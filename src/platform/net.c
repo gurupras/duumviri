@@ -208,6 +208,32 @@ void platform_net_close(platform_net_socket socket)
     }
 }
 
+int platform_net_local_address(char *address, size_t size)
+{
+    // connecting a datagram socket sends nothing, it only picks the way out; this address is reserved for examples
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    hints.ai_flags = AI_NUMERICHOST;
+    struct addrinfo *outside = 0;
+    if (!start_up() || getaddrinfo("192.0.2.1", "9", &hints, &outside) != 0) {
+        return 0;
+    }
+    int found = 0;
+    native_socket s = socket(outside->ai_family, outside->ai_socktype, outside->ai_protocol);
+    if (s != INVALID_SOCKET) {
+        struct sockaddr_in local;
+        socklen_t length = sizeof(local);
+        found = connect(s, outside->ai_addr, (int) outside->ai_addrlen) == 0 &&
+            getsockname(s, (struct sockaddr *) &local, &length) == 0 &&
+            getnameinfo((struct sockaddr *) &local, length, address, (socklen_t) size, 0, 0, NI_NUMERICHOST) == 0;
+        close_native(s);
+    }
+    freeaddrinfo(outside);
+    return found;
+}
+
 #else
 
 platform_net_socket platform_net_listen(const char *host, const char *port)
@@ -237,5 +263,10 @@ int platform_net_receive(platform_net_socket socket, void *data, size_t size)
 
 void platform_net_close(platform_net_socket socket)
 {}
+
+int platform_net_local_address(char *address, size_t size)
+{
+    return 0;
+}
 
 #endif

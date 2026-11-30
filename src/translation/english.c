@@ -2423,7 +2423,8 @@ static translation_string all_strings[] = {
     {TR_COOP_GUEST_JOINED, "The other player has joined."},
     {TR_COOP_GUEST_LEFT, "The other player left. They can join again."},
     {TR_COOP_HOST_LOST, "Lost the host. This city is now your own copy."},
-    {TR_COOP_REPAIRING, "The two cities differed. Both now use the host's."}
+    {TR_COOP_REPAIRING, "The two cities differed. Both now use the host's."},
+    {TR_COOP_OWN_ADDRESS, "This computer's address:"}
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

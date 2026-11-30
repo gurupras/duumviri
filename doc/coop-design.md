@@ -138,7 +138,8 @@ state hash leaves them out. They still have to be kept local when a snapshot is 
 
 **Connection** (`src/net/coop.*`, `src/platform/net.*`, first version) "Play together" in the main
 menu (`src/window/coop.*`) hosts on port 7733 on every network address of the computer, or joins an
-address typed in; the port may be left out, and the address is remembered. The host then starts a
+address typed in; the port may be left out, and the address is remembered. While waiting, the host's screen shows the address this computer
+uses to reach other networks, which is the one to type on a home network. The host then starts a
 mission or loads a game as usual, and the guest waits on that screen for the city. The same is
 available from the command line: `--host [ADDRESS:]PORT` waits for a guest while the host plays,
 `--join HOST:PORT` joins. A message in the city says when the other player joins or leaves, when
@@ -157,7 +158,7 @@ Each end sends something at least every 5 seconds, also in a paused game, and an
 nothing for 30 seconds ends the connection, so a guest whose connection died can join again. A
 hidden or minimized window stops being drawn, but its shared city keeps running.
 
-Not there yet: the menu does not show the host's own address; the game version and the numbering of pictures
+Not there yet: the game version and the numbering of pictures
 (asset names and frame counts, original graphics groups) are compared, not other data files; a
 guest's direct changes to the city are not blocked; campaign files are not shared.
 

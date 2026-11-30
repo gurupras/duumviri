@@ -2419,6 +2419,7 @@ typedef enum {
     TR_COOP_GUEST_LEFT,
     TR_COOP_HOST_LOST,
     TR_COOP_REPAIRING,
+    TR_COOP_OWN_ADDRESS,
     TRANSLATION_MAX_KEY
 } translation_key;
 
