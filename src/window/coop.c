@@ -12,6 +12,7 @@
 #include "graphics/window.h"
 #include "input/input.h"
 #include "net/coop.h"
+#include "net/coop_name.h"
 #include "platform/net.h"
 #include "translation/translation.h"
 #include "window/main_menu.h"
@@ -23,6 +24,7 @@
 #define ADDRESS_CHARS "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:_"
 #define MAX_ADDRESSES 4
 
+static void button_name(const generic_button *button);
 static void button_host(const generic_button *button);
 static void button_address(const generic_button *button);
 static void button_join(const generic_button *button);
@@ -34,7 +36,8 @@ static void button_back(const generic_button *button);
 
 // one set for each thing the player can be doing
 static generic_button start_buttons[] = {
-    {192, 96, 256, 25, button_host, 0, TR_COOP_HOST},
+    {192, 84, 256, 25, button_name, 0, TR_COOP_SET_NAME},
+    {192, 120, 256, 25, button_host, 0, TR_COOP_HOST},
     {192, 186, 256, 25, button_address, 0, TR_COOP_ADDRESS_HINT},
     {192, 226, 256, 25, button_join, 0, TR_COOP_JOIN},
     {192, 330, 256, 25, button_back, 0, TR_COOP_BACK},
@@ -100,13 +103,21 @@ static void draw_message(translation_key message, int y)
     text_draw_multiline(translation_for(message), 144, y, 352, 1, FONT_NORMAL_BLACK, 0);
 }
 
+// Names the other player in the message, if they have a name
+static void draw_message_about_other(translation_key named, translation_key unnamed, int y)
+{
+    text_draw_multiline(coop_name_text(named, unnamed, coop_other_name(), 0), 144, y, 352, 1, FONT_NORMAL_BLACK, 0);
+}
+
 static void draw_host(void)
 {
     if (coop_is_connected()) {
         if (!data.in_city) {
-            draw_message(TR_COOP_GUEST_CONNECTED, 124);
+            draw_message_about_other(TR_COOP_NAMED_CONNECTED, TR_COOP_GUEST_CONNECTED, 124);
+        } else if (coop_guest_is_kept_out()) {
+            draw_message_about_other(TR_COOP_NAMED_KEPT_OUT, TR_COOP_GUEST_KEPT_OUT, 124);
         } else {
-            draw_message(coop_guest_is_kept_out() ? TR_COOP_GUEST_KEPT_OUT : TR_COOP_GUEST_IN_CITY, 124);
+            draw_message_about_other(TR_COOP_NAMED_IN_CITY, TR_COOP_GUEST_IN_CITY, 124);
         }
         return;
     }
@@ -150,7 +161,7 @@ static void draw_foreground(void)
             text_draw_multiline(string_from_ascii(coop_end_reason()), 144, 282, 352, 1, FONT_NORMAL_BLACK, 0);
         }
     } else if (buttons == guest_buttons) {
-        draw_message(TR_COOP_WAITING_FOR_CITY, 120);
+        draw_message_about_other(TR_COOP_NAMED_WAITING_FOR_CITY, TR_COOP_WAITING_FOR_CITY, 120);
     } else {
         draw_host();
     }
@@ -165,8 +176,14 @@ static void draw_foreground(void)
         if (data.focus_button_id == i + 1) {
             graphics_shade_rect(b->x, b->y, b->width, b->height, 2);
         }
-        const uint8_t *label = b->left_click_handler == button_address && *address ?
-            string_from_ascii(address) : translation_for(b->parameter1);
+        const uint8_t *label = translation_for(b->parameter1);
+        if (b->left_click_handler == button_address && *address) {
+            label = string_from_ascii(address);
+        } else if (b->left_click_handler == button_name) {
+            uint8_t name[COOP_NAME_LENGTH];
+            coop_name_get_own(name);
+            label = coop_name_text(TR_COOP_NAME, TR_COOP_SET_NAME, name, b->width - 16);
+        }
         text_draw_centered(label, b->x, b->y + 7, b->width, FONT_NORMAL_GREEN, 0);
     }
     graphics_reset_dialog();
@@ -190,6 +207,18 @@ static void handle_input(const mouse *m, const hotkeys *h)
         }
         window_main_menu_show(0);
     }
+}
+
+static void set_name(const uint8_t *text)
+{
+    coop_name_set_own(text);
+}
+
+static void button_name(const generic_button *button)
+{
+    static uint8_t name[COOP_NAME_LENGTH];
+    coop_name_get_own(name);
+    window_text_input_show(translation_for(TR_COOP_NAME_TITLE), 0, name, COOP_NAME_LENGTH, set_name);
 }
 
 static void button_host(const generic_button *button)

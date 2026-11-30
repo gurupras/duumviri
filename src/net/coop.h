@@ -52,6 +52,12 @@ coop_status coop_get_status(void);
 int coop_is_connected(void);
 
 /**
+ * @return The other player's name as they gave it on connecting, in characters the game can draw.
+ * Empty while nobody is connected, until they have said, or if they have none.
+ */
+const uint8_t *coop_other_name(void);
+
+/**
  * @return Why the last connection ended, or 0 if none has since co-op was started or closed
  */
 const char *coop_end_reason(void);

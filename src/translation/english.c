@@ -2436,6 +2436,19 @@ static translation_string all_strings[] = {
     {TR_COOP_JOIN_ANY_TIME, "To invite the other player: File, Play together"},
     {TR_COOP_TIME_HELD, "Time waits for the other player. Unpause to start."},
     {TR_COOP_GUEST_WAITS_FOR_MAP, "The other player is waiting: return to the city map"},
+    {TR_COOP_NAME, "Your name: <name>"},
+    {TR_COOP_SET_NAME, "Set your name"},
+    {TR_COOP_NAME_TITLE, "Your name in co-op"},
+    {TR_COOP_NAMED_JOINED, "<name> has joined."},
+    {TR_COOP_NAMED_LEFT, "<name> left. They can join again."},
+    {TR_COOP_NAMED_HOST_LOST, "Lost <name>. This city is now your own copy."},
+    {TR_COOP_NAMED_PLAYING_WITH, "You have joined <name>."},
+    {TR_COOP_NAMED_CONNECTED, "<name> is connected. Start a mission or load a saved game."},
+    {TR_COOP_NAMED_IN_CITY, "<name> is connected."},
+    {TR_COOP_NAMED_KEPT_OUT, "<name> is joining. Return to the city to let them in."},
+    {TR_COOP_NAMED_WAITING_FOR_CITY, "Connected to <name>. The city appears once the host is on a city map."},
+    {TR_COOP_NAMED_WAITING_FOR_HOST, "Waiting for <name> to choose what comes next."},
+    {TR_COOP_NAMED_WAITS_FOR_MAP, "<name> is waiting: return to the city map"},
     {TR_WARNING_RACE_BET_ALREADY_PLACED, "A bet has already been placed on this race."}
 };
 

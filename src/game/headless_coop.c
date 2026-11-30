@@ -10,6 +10,7 @@
 #include "core/buffer.h"
 #include "core/config.h"
 #include "core/random.h"
+#include "core/string.h"
 #include "core/time.h"
 #include "empire/empire.h"
 #include "game/animation.h"
@@ -22,11 +23,15 @@
 #include "game/system.h"
 #include "game/tick.h"
 #include "game/time.h"
+#include "graphics/font.h"
+#include "graphics/text.h"
 #include "graphics/window.h"
 #include "map/bookmark.h"
 #include "map/grid.h"
 #include "net/coop.h"
+#include "net/coop_name.h"
 #include "platform/renderer.h"
+#include "translation/translation.h"
 #include "window/city.h"
 
 #include <inttypes.h>
@@ -43,6 +48,9 @@
 #define TAME_FUNDS 2000
 #define TAME_REPORT_STEPS 10000
 #define TAME_GOVERN_MONTHS 60
+#define HOST_NAME "Headless host"
+#define GUEST_NAME "Headless guest"
+#define RANDOM_NAMES 20000
 #define HOST_SAVE "resume-host.svx"
 #define GUEST_SAVE "resume-guest.svx"
 
@@ -254,6 +262,100 @@ static int check_time_not_held_again(void)
     return !game_state_is_paused() && !coop_can_wait_for_guest();
 }
 
+// Whether a name is what the rest of the game may take it to be
+static int is_clean_name(const uint8_t *name)
+{
+    int length = 0;
+    while (length < COOP_NAME_LENGTH && name[length]) {
+        length++;
+    }
+    if (length == COOP_NAME_LENGTH || (length && (name[0] == ' ' || name[length - 1] == ' '))) {
+        return 0;
+    }
+    int num_bytes;
+    for (int i = 0; i < length; i += num_bytes) {
+        num_bytes = 1;
+        if (name[i] != ' ' && (name[i] < ' ' ||
+            font_letter_id(font_definition_for(FONT_NORMAL_BLACK), &name[i], &num_bytes) < 0 ||
+            i + num_bytes > length)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int name_reads_as(const char *input, const char *expected)
+{
+    char wire[COOP_NAME_WIRE_SIZE] = { 0 };
+    snprintf(wire, sizeof(wire), "%s", input);
+    uint8_t name[COOP_NAME_LENGTH];
+    coop_name_read(name, wire);
+    char written[COOP_NAME_WIRE_SIZE];
+    coop_name_write(written, name);
+    return is_clean_name(name) && strcmp(written, expected) == 0;
+}
+
+// Names that the other player could send, and what is made of them. Expects a language with a Latin font.
+static int check_names_read(void)
+{
+    int ok = name_reads_as("Livia", "Livia") &&
+        name_reads_as("L\xc3\xad" "via", "L\xc3\xad" "via") &&
+        name_reads_as("  two  words  ", "two  words") &&
+        name_reads_as("a\tb\n\x01" "c$@d\x7f", "abcd") &&
+        name_reads_as("\xff\x80x\xc3", "x") &&
+        name_reads_as("\xf0\x9f\x98\x80y\xe2\x82", "y") &&
+        name_reads_as("\xcc\x81z", "z") &&
+        name_reads_as("a\xe4\xb8\xad b", "a b") &&
+        name_reads_as("   ", "") &&
+        name_reads_as("", "");
+    // no terminator
+    char wire[COOP_NAME_WIRE_SIZE];
+    uint8_t name[COOP_NAME_LENGTH];
+    memset(wire, 'W', sizeof(wire));
+    coop_name_read(name, wire);
+    ok &= is_clean_name(name) && string_length(name) == COOP_NAME_LENGTH - 1;
+    // the longest and widest name still leaves a message that fits over the city
+    const uint8_t *text = coop_name_text(TR_COOP_NAMED_HOST_LOST, TR_COOP_HOST_LOST, name, 440);
+    ok &= text_get_width(text, FONT_NORMAL_BLACK) <= 440 && string_length(text) < 100 &&
+        !strstr((const char *) text, "<name>");
+    ok &= coop_name_text(TR_COOP_NAMED_JOINED, TR_COOP_GUEST_JOINED, (const uint8_t *) "", 440) ==
+        translation_for(TR_COOP_GUEST_JOINED);
+    // anything at all, from a generator of its own so that the made-up input stays as it was
+    unsigned int random = 1;
+    for (int i = 0; i < RANDOM_NAMES && ok; i++) {
+        for (int byte = 0; byte < COOP_NAME_WIRE_SIZE; byte++) {
+            random = random * 1103515245u + 12345u;
+            wire[byte] = (char) (random >> 16);
+        }
+        coop_name_read(name, wire);
+        ok &= is_clean_name(name);
+    }
+    return ok;
+}
+
+// With no name chosen for co-op, the player name setting counts
+static int check_own_name(void)
+{
+    uint8_t before[COOP_NAME_LENGTH];
+    string_copy(setting_player_name(), before, COOP_NAME_LENGTH);
+    setting_set_player_name(string_from_ascii("Setting"));
+    uint8_t name[COOP_NAME_LENGTH];
+    coop_name_set_own(string_from_ascii(""));
+    coop_name_get_own(name);
+    int ok = strcmp((const char *) name, "Setting") == 0;
+    coop_name_set_own(string_from_ascii(" Chosen "));
+    coop_name_get_own(name);
+    ok &= strcmp((const char *) name, "Chosen") == 0;
+    setting_set_player_name(before);
+    return ok;
+}
+
+// Whether the other player's name is the one that side of this check goes by
+static int other_is_named(const char *expected)
+{
+    return strcmp((const char *) coop_other_name(), expected) == 0;
+}
+
 static int run_host(const headless_coop_options *options)
 {
     // as from the menu: the host waits for the guest first, then loads a game
@@ -284,6 +386,8 @@ static int run_host(const headless_coop_options *options)
     int held = !options->wait || check_time_held();
     int started = 0; // whether time ran as soon as the guest had the city
     int free_after = 0; // whether time went on once the guest was gone
+    int named = check_names_read() && check_own_name();
+    coop_name_set_own(string_from_ascii(HOST_NAME));
     printf("coop: waiting\n");
     fflush(stdout);
     int joined = 0;
@@ -329,6 +433,11 @@ static int run_host(const headless_coop_options *options)
             started = game_state_is_paused() ? -1 : 1;
         }
         joined |= status == COOP_PLAYING;
+        if (status == COOP_PLAYING) {
+            named &= other_is_named(GUEST_NAME);
+        } else if (!coop_is_connected()) {
+            named &= other_is_named("");
+        }
         // the host also waits while the guest loads the city that replaced the shared one
         reloading &= status != COOP_PLAYING;
         left |= joined && !reloading && status == COOP_WAITING;
@@ -363,11 +472,12 @@ static int run_host(const headless_coop_options *options)
         waited = held && started == 1 && free_after >= 0 && (!options->rejoin_step || free_after == 1);
         printf("coop: time %s\n", waited ? "waited for the guest" : "DID NOT WAIT for the guest as chosen");
     }
+    printf("coop: names %s\n", named ? "exchanged" : "NOT HANDLED as expected");
     // saved while still shared, to be resumed by another run
     int saved = !options->saves ||
         (coop_get_status() == COOP_PLAYING && game_headless_coop_saves_write(HOST_SAVE));
     unsigned int expected = (unsigned int) options->steps / options->hash_interval;
-    int ok = saved && waited && !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
+    int ok = saved && waited && named && !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
         coop_matched_count() >= expected && (!options->rejoin_step || left) &&
         (!options->new_city_step || replaced) && (!options->builds || (left && coop_matched_count())) &&
         // a repair nobody asked for means the cities drifted apart by themselves
@@ -424,6 +534,8 @@ static int run_guest(const headless_coop_options *options)
     if (options->saves) {
         game_headless_coop_saves_note_own();
     }
+    coop_name_set_own(string_from_ascii(GUEST_NAME));
+    int named = 1;
     if (!coop_join(options->join_address)) {
         return 2;
     }
@@ -443,6 +555,9 @@ static int run_guest(const headless_coop_options *options)
         }
         coop_run(0);
         joined |= coop_get_status() == COOP_PLAYING;
+        if (coop_get_status() == COOP_PLAYING) {
+            named &= other_is_named(HOST_NAME);
+        }
         if (checking_builds && coop_get_status() == COOP_PLAYING && game_headless_coop_builds_frame()) {
             break;
         }
@@ -492,6 +607,10 @@ static int run_guest(const headless_coop_options *options)
     printf("coop: guest %s after %u steps, %u drags, %u builds and %u turns (%u in a drag)\n",
         joined ? "left" : "never joined", coop_step_count(), drags, builds, turns, turns_in_drag);
     coop_close();
+    if (!named) {
+        printf("coop: the guest was not told the host's name\n");
+        return 1;
+    }
     if (view_lost) {
         printf("coop: the repair replaced the guest's own bookmarks, empire map or graph\n");
         return 1;

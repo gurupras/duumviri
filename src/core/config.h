@@ -145,6 +145,7 @@ typedef enum {
 typedef enum {
     CONFIG_STRING_UI_LANGUAGE_DIR,
     CONFIG_STRING_COOP_ADDRESS, // the host this player last typed
+    CONFIG_STRING_COOP_NAME, // this player's name in co-op, in UTF-8
     CONFIG_STRING_MAX_ENTRIES
 } config_string_key;
 

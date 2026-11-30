@@ -8,6 +8,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "net/coop.h"
+#include "net/coop_name.h"
 #include "translation/translation.h"
 
 static const int TOP_OFFSETS[] = { 30, 55, 80, 105, 130 };
@@ -45,7 +46,8 @@ void warning_draw(void)
     // stays over whatever the host is looking at, as long as it keeps the other player out of the city
     // not over an open menu, whose bar and lists are where the label goes
     if (coop_guest_is_kept_out() && !window_is(WINDOW_TOP_MENU)) {
-        draw_label(translation_for(TR_COOP_GUEST_WAITS_FOR_MAP), screen_width() / 2, 4);
+        draw_label(coop_name_text(TR_COOP_NAMED_WAITS_FOR_MAP, TR_COOP_GUEST_WAITS_FOR_MAP, coop_other_name(), 440),
+            screen_width() / 2, 4);
     }
     if (!window_is(WINDOW_BUILDING_INFO) && !window_is(WINDOW_CITY) && !window_is(WINDOW_EDITOR_MAP)) {
         city_warning_clear_all();

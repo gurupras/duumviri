@@ -25,6 +25,7 @@
 #include "graphics/video.h"
 #include "graphics/window.h"
 #include "map/bookmark.h"
+#include "net/coop_name.h"
 #include "platform/file_manager.h"
 #include "platform/net.h"
 #include "sound/speech.h"
@@ -39,12 +40,14 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 12
+#define PROTOCOL_VERSION 13
 // before the saved game: random seed, hash interval, whether it repairs, pause, speed, the host's rules
 #define SNAPSHOT_HEADER_SIZE (24 + GAME_RULES_SIZE)
 #define BUILD_ID_LENGTH 64
-// magic, protocol, code fingerprint, picture numbering
-#define HELLO_SIZE (8 + BUILD_ID_LENGTH + 8)
+// magic, protocol, code fingerprint, picture numbering, the guest's name
+#define HELLO_SIZE (8 + BUILD_ID_LENGTH + 8 + COOP_NAME_WIRE_SIZE)
+// the widest a message over the city may be
+#define MESSAGE_WIDTH 440
 #define HEADER_SIZE 5 // payload size and message type
 #define MAX_PAYLOAD_FROM_GUEST 256
 #define MAX_PAYLOAD_FROM_HOST (32 * 1024 * 1024)
@@ -63,7 +66,7 @@
 #define SETTLED_STEPS 2000
 
 typedef enum {
-    MESSAGE_HELLO = 1, // guest: magic, protocol, game version, picture numbering
+    MESSAGE_HELLO = 1, // guest: magic, protocol, game version, picture numbering, name
     MESSAGE_REFUSE, // host: reason
     MESSAGE_SNAPSHOT, // host: header as above, saved game
     MESSAGE_READY, // guest: state hash after loading the snapshot
@@ -71,7 +74,8 @@ typedef enum {
     MESSAGE_STEP, // host: step number, whether a tick runs, commands to apply first
     MESSAGE_DONE, // guest: step number, whether there is a hash, state hash
     MESSAGE_PING, // either: still there
-    MESSAGE_HOLD // host: the city stands still until the next one
+    MESSAGE_HOLD, // host: the city stands still until the next one
+    MESSAGE_WELCOME // host: its name, in answer to a hello it accepts
 } message_type;
 
 typedef enum {
@@ -121,6 +125,7 @@ static struct {
     char end_reason[160]; // why the last connection ended
     int closing; // this player is ending co-op
     int shared; // both players have had a city over this connection
+    uint8_t other_name[COOP_NAME_LENGTH]; // empty until the other player has said, and if they have none
     // host only; the first three last as long as the game is hosted
     int wait_for_guest; // the host's choice to keep time stopped until a guest has joined
     int had_guest; // a guest has had a city since hosting began
@@ -168,6 +173,12 @@ static void tell_player(translation_key message)
     city_warning_show_custom(translation_for(message), NEW_WARNING_SLOT);
 }
 
+// Names the other player in the message, if they have a name
+static void tell_player_about_other(translation_key named, translation_key unnamed)
+{
+    city_warning_show_custom(coop_name_text(named, unnamed, data.other_name, MESSAGE_WIDTH), NEW_WARNING_SLOT);
+}
+
 // What a command has to tell, such as why nothing was built, is only for the player who gave it
 static void apply_command(const game_command *command)
 {
@@ -199,8 +210,13 @@ static void drop_peer(const char *reason)
     data.peer = PLATFORM_NET_INVALID;
     // only someone who was sharing the city needs to hear that it ended
     if (!data.closing && data.shared) {
-        tell_player(data.is_host ? TR_COOP_GUEST_LEFT : TR_COOP_HOST_LOST);
+        if (data.is_host) {
+            tell_player_about_other(TR_COOP_NAMED_LEFT, TR_COOP_GUEST_LEFT);
+        } else {
+            tell_player_about_other(TR_COOP_NAMED_HOST_LOST, TR_COOP_HOST_LOST);
+        }
     }
+    data.other_name[0] = 0;
     queue_free(&data.in);
     queue_free(&data.out);
     game_command_set_handler(0);
@@ -445,9 +461,16 @@ static void receive_hello(buffer *buf, size_t size)
         refuse("the two games have different graphics files, check the assets folder");
         return;
     }
+    char name[COOP_NAME_WIRE_SIZE];
+    buffer_read_raw(buf, name, COOP_NAME_WIRE_SIZE);
+    coop_name_read(data.other_name, name);
     // the snapshot is taken once the host is looking at the city
     data.state = STATE_LOADING;
     data.snapshot_hash = 0;
+    uint8_t own[COOP_NAME_LENGTH];
+    coop_name_get_own(own);
+    coop_name_write(name, own);
+    send_message(MESSAGE_WELCOME, name, COOP_NAME_WIRE_SIZE);
 }
 
 // What the save holds about one player's screen
@@ -529,6 +552,10 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
             city_message_queue_all();
             window_mission_briefing_show_review();
         }
+    }
+    if (!data.shared && *data.other_name) {
+        // there is nothing to say on joining a host without a name
+        tell_player_about_other(TR_COOP_NAMED_PLAYING_WITH, TR_COOP_NAMED_PLAYING_WITH);
     }
     data.hash_interval = interval;
     data.state = STATE_PLAYING;
@@ -649,7 +676,7 @@ static void receive_ready(buffer *buf)
     if (data.repairing) {
         tell_player(TR_COOP_REPAIRING);
     } else if (!data.shared) {
-        tell_player(TR_COOP_GUEST_JOINED);
+        tell_player_about_other(TR_COOP_NAMED_JOINED, TR_COOP_GUEST_JOINED);
     }
     data.shared = 1;
     data.state = STATE_PLAYING;
@@ -707,8 +734,10 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
             receive_snapshot(payload, size);
         } else if (type == MESSAGE_STEP) {
             receive_step(&buf, size);
+        } else if (type == MESSAGE_WELCOME && data.state == STATE_GREETING && size == COOP_NAME_WIRE_SIZE) {
+            coop_name_read(data.other_name, (const char *) payload);
         } else if (type == MESSAGE_HOLD && data.state == STATE_PLAYING && !size) {
-            tell_player(TR_COOP_WAITING_FOR_HOST);
+            tell_player_about_other(TR_COOP_NAMED_WAITING_FOR_HOST, TR_COOP_WAITING_FOR_HOST);
         } else if (type == MESSAGE_REFUSE) {
             char reason[160];
             snprintf(reason, sizeof(reason), "the host refused: %.*s", size < 120 ? (int) size : 120,
@@ -956,6 +985,11 @@ int coop_is_connected(void)
     return data.peer != PLATFORM_NET_INVALID;
 }
 
+const uint8_t *coop_other_name(void)
+{
+    return data.other_name;
+}
+
 const char *coop_end_reason(void)
 {
     return data.end_reason[0] ? data.end_reason : 0;
@@ -1056,6 +1090,9 @@ int coop_join(const char *address)
     snprintf((char *) payload + 8, BUILD_ID_LENGTH, "%s", system_build_id());
     buffer_set(&buf, 8 + BUILD_ID_LENGTH);
     write_hash(&buf, assets_fingerprint());
+    uint8_t name[COOP_NAME_LENGTH];
+    coop_name_get_own(name);
+    coop_name_write((char *) payload + HELLO_SIZE - COOP_NAME_WIRE_SIZE, name);
     send_message(MESSAGE_HELLO, payload, sizeof(payload));
     flush_output();
     return data.peer != PLATFORM_NET_INVALID;

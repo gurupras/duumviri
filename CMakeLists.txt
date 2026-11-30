@@ -499,6 +499,7 @@ set(GAME_FILES
 )
 set(NET_FILES
     ${PROJECT_SOURCE_DIR}/src/net/coop.c
+    ${PROJECT_SOURCE_DIR}/src/net/coop_name.c
 )
 set(INPUT_FILES
     ${PROJECT_SOURCE_DIR}/src/input/cursor.c

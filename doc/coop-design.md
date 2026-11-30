@@ -162,6 +162,15 @@ available from the command line: `--host [ADDRESS:]PORT` waits for a guest while
 `--join HOST:PORT` joins. A message in the city says when the other player joins or leaves, when
 the host is lost, and when the cities were repaired.
 
+Each player has a name for the other to see (`src/net/coop_name.*`), set on that screen before
+hosting or joining and kept in the settings. Without one, the player name from the options counts.
+It names the other player on joining and leaving, on the connection screens and in the messages about
+waiting; for a player without a name the wording stays "the other player" or "the host". The guest
+sends its name with the handshake and the host answers an accepted one with its own, so a change
+takes effect at the next connection. A received name is not trusted: it has a fixed size, is always
+terminated, and keeps only characters the game's font can draw. It travels as UTF-8, as the two may
+play in different languages, and a long one is cut short to fit the message.
+
 Until a guest has had a city, the host's screen offers to keep time stopped until the other player
 has joined (off when hosting begins). A city then pauses as the host reaches its map, and building
 works. Once the guest has loaded it, a pause command starts time on both. The host can start time by
@@ -355,7 +364,8 @@ guest run an extra tick, which must be repaired exactly once, and `--rejoin STEP
 and join again. `--new-city STEP` on the host loads SAVE again at that step, after which both must
 play the given number of steps in the new city. `--wait` on the host checks the choice to keep time
 stopped before anyone has joined, that time starts once the guest has the city, and, if the guest
-leaves during the run, that the choice no longer stops it.
+leaves during the run, that the choice no longer stops it. Both sides check that each is told the
+other's name, and the host also checks what is made of names that are broken, too long or random.
 
 Given to both, `--builds` instead has the guest place everything the build menu offers, in each
 rotation, and demolish it again (the host first enables the whole menu), reporting what could not be
