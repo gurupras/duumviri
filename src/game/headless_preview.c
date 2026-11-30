@@ -18,6 +18,7 @@
 #include "core/time.h"
 #include "figure/action.h"
 #include "figure/figure.h"
+#include "figure/roamer_preview.h"
 #include "figuretype/animal.h"
 #include "game/command.h"
 #include "game/file.h"
@@ -1640,6 +1641,59 @@ static int check_interrupted_drag(void)
 }
 
 /**
+ * Showing where a building's walkers go, for the player who has that option on, searches routes
+ * for one screen only, so it may not change the city.
+ */
+static int check_roaming_paths(void)
+{
+    static sample before, after;
+    if (!load_city()) {
+        return -1;
+    }
+    int shown = config_get(CONFIG_UI_SHOW_ROAMING_PATH);
+    config_set(CONFIG_UI_SHOW_ROAMING_PATH, 1);
+    take_sample(&before);
+    int walked = 0, failed = 0;
+    for (int id = 1; id < building_count(); id++) {
+        building *b = building_get(id);
+        if (b->state != BUILDING_STATE_IN_USE || b->prev_part_building_id) {
+            continue;
+        }
+        figure_roamer_preview_reset_building_types();
+        figure_roamer_preview_create(b->type, b->x, b->y);
+        int tiles = 0;
+        for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+            int passages = figure_roamer_preview_get_frequency(i);
+            tiles += passages > 0 && passages <= FIGURE_ROAMER_PREVIEW_MAX_PASSAGES;
+        }
+        if (!tiles) {
+            continue;
+        }
+        walked++;
+        take_sample(&after);
+        if (!is_same_sample(&before, &after)) {
+            for (int piece = 0; piece < after.num_pieces; piece++) {
+                if (after.piece[piece] != before.piece[piece]) {
+                    printf("  changed the piece created at file_io.c line %d\n", after.line[piece]);
+                }
+            }
+            printf("ROAMING building %d type %d: showing its walkers changed the city\n", id, b->type);
+            failed++;
+            before = after;
+        }
+    }
+    figure_roamer_preview_reset_building_types();
+    config_set(CONFIG_UI_SHOW_ROAMING_PATH, shown);
+    if (walked) {
+        printf("headless: walkers' paths shown for %d buildings, %d changed the city\n", walked, failed);
+    } else {
+        printf("headless: walkers' paths not tested (no building here has walkers)\n");
+    }
+    fflush(stdout);
+    return failed;
+}
+
+/**
  * Plays with every tool of the build menu through the mouse and keys in a shared city, where
  * nothing may change the city but the commands this issues.
  */
@@ -1723,6 +1777,11 @@ int game_headless_preview_run(const headless_options *headless)
     if (build_failures < 0) {
         return 2;
     }
+    int roaming_failures = check_roaming_paths();
+    if (roaming_failures < 0) {
+        return 2;
+    }
+    build_failures += roaming_failures;
     int animal_failures = check_animals();
     if (animal_failures < 0) {
         return 2;

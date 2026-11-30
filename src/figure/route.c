@@ -57,6 +57,17 @@ void figure_route_clean(void)
     array_trim(paths);
 }
 
+unsigned int figure_route_count(void)
+{
+    return paths.size;
+}
+
+void figure_route_set_count(unsigned int count)
+{
+    // only ever restores a count read before, so the paths up to it are there
+    paths.size = count;
+}
+
 void figure_route_add(figure *f)
 {
     f->routing_path_id = 0;

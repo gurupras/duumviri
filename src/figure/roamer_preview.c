@@ -3,6 +3,7 @@
 #include "building/industry.h"
 #include "building/properties.h"
 #include "building/rotation.h"
+#include "core/buffer.h"
 #include "core/config.h"
 #include "figure/figure.h"
 #include "figure/movement.h"
@@ -10,12 +11,14 @@
 #include "map/building.h"
 #include "map/grid.h"
 #include "map/road_access.h"
+#include "map/routing.h"
 
 #include <string.h>
 
 #define TOTAL_ROAMERS 4
 #define MAX_STORED_BUILDING_TYPES 2
 #define SHOWN_BUILDING_OFFSET 12
+#define ROUTE_COUNTER_BYTES 16
 
 static struct {
     grid_u8 travelled_tiles;
@@ -246,6 +249,14 @@ void figure_roamer_preview_create(building_type b_type, int x, int y)
 
     int should_return = fig_type != FIGURE_SCHOOL_CHILD;
 
+    // The roamers walk real routes, but what is shown belongs to one player's screen: the
+    // count of routes searched and the paths kept are saved with the city, so put them back
+    uint8_t counted[ROUTE_COUNTER_BYTES];
+    buffer counters;
+    buffer_init(&counters, counted, ROUTE_COUNTER_BYTES);
+    map_routing_save_state(&counters);
+    unsigned int num_paths = figure_route_count();
+
     for (int i = 0; i < TOTAL_ROAMERS; i++) {
         figure roamer;
 
@@ -300,6 +311,10 @@ void figure_roamer_preview_create(building_type b_type, int x, int y)
                 FIGURE_ROAMER_PREVIEW_ENTRY_TILE : FIGURE_ROAMER_PREVIEW_ENTRY_EXIT_TILE;
         }
     }
+
+    figure_route_set_count(num_paths);
+    buffer_reset(&counters);
+    map_routing_load_state(&counters);
 }
 
 void figure_roamer_preview_create_all_for_building_type(building_type type)
