@@ -212,9 +212,9 @@ static void tend_tame_city(void)
         for (int i = 1; i < building_count(); i++) {
             standing += building_get(i)->state == BUILDING_STATE_IN_USE;
         }
-        printf("coop: city at step %u: year %d month %d, population %d, treasury %d, buildings %d\n",
+        printf("coop: city at step %u: year %d month %d, population %d, treasury %d, buildings %d%s\n",
             coop_step_count(), game_time_year(), game_time_month(), city_population(),
-            city_finance_treasury(), standing);
+            city_finance_treasury(), standing, city_victory_holds_city() ? ", standing still" : "");
         fflush(stdout);
         next_report += TAME_REPORT_STEPS;
     }
