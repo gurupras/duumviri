@@ -494,7 +494,16 @@ int game_file_load_saved_game(const char *filename)
 
 int game_file_write_saved_game(const char *filename)
 {
-    return game_file_io_write_saved_game(filename);
+    // A drag in progress is drawn into the map. A shared city runs on and can be saved during it
+    int dragging = building_construction_is_shared() && building_construction_in_progress();
+    if (dragging) {
+        building_construction_lift_preview();
+    }
+    int result = game_file_io_write_saved_game(filename);
+    if (dragging) {
+        building_construction_redraw_preview();
+    }
+    return result;
 }
 
 int game_file_quicksave(void)
