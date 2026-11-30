@@ -17,7 +17,8 @@
  *
  * Before that it also checks building where animals rest, and makes drags with the mouse through the
  * city window, answering the confirmation dialog both ways: a shared city must not change before the
- * command arrives, and then has to end up like a lone player's.
+ * command arrives, and then has to end up like a lone player's. Every tool of the build menu is then
+ * played with at random through the mouse and keys, where the city may only change through commands.
  *
  * @return 0 if the checks passed, 1 if one failed, 2 if the run could not be done
  */
