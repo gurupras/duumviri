@@ -190,7 +190,7 @@ static void draw_top(int x, int y, int grid_offset)
     if (!map_property_is_draw_tile(grid_offset)) {
         return;
     }
-    if (map_sprite_bridge_at(grid_offset)) {
+    if (map_sprite_bridge_at(grid_offset) && map_terrain_is(grid_offset, TERRAIN_WATER)) {
         city_draw_bridge(x, y, draw_context.scale, grid_offset);
         return;
     }
