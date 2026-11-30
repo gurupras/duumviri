@@ -2,6 +2,7 @@
 
 #include "assets/assets.h"
 #include "building/barracks.h"
+#include "building/construction.h"
 #include "building/culture.h"
 #include "../building/distribution.h"
 #include "building/house_evolution.h"
@@ -557,6 +558,10 @@ static void init(int grid_offset)
         (screen_height() <= 720 && b->type == BUILDING_GRAND_TEMPLE_MARS)) { // longest window is mars grand temple at 736px height
         context.height_blocks = calc_bound(context.height_blocks, 0, 26);
     }
+    const building *shown = building_get(context.building_id);
+    context.building_sequence = shown->created_sequence;
+    context.building_type = shown->type;
+
     // dialog placement
     int s_width = screen_width();
     int s_height = screen_height();
@@ -573,11 +578,38 @@ static void init(int grid_offset)
     }
 }
 
+// In a shared city the other player goes on building while this window is open, and a new building
+// can take the number of the one it is about
+static int shown_building_is_gone(void)
+{
+    if (!building_construction_is_shared() || context.type != BUILDING_INFO_BUILDING) {
+        return 0;
+    }
+    const building *b = building_get(context.building_id);
+    if (b->created_sequence != context.building_sequence || (b->state != BUILDING_STATE_IN_USE &&
+        b->state != BUILDING_STATE_CREATED && b->state != BUILDING_STATE_MOTHBALLED)) {
+        return 1;
+    }
+    // a house changes its type as it grows or declines
+    return b->type != context.building_type &&
+        !(building_is_house(b->type) && building_is_house(context.building_type));
+}
+
+static void close_window_of_gone_building(void)
+{
+    window_building_info_reset_previous_context();
+    game_state_set_overlay(original_overlay);
+    window_city_show();
+}
+
 static void draw_background(void)
 {
     window_city_draw_panels();
     window_city_draw();
     context.risk_icons.active = 0;
+    if (shown_building_is_gone()) {
+        return;
+    }
     if (context.type == BUILDING_INFO_NONE) {
         window_building_draw_no_people(&context);
     } else if (context.type == BUILDING_INFO_TERRAIN) {
@@ -869,6 +901,9 @@ static void draw_background(void)
 
 static void draw_foreground(void)
 {
+    if (shown_building_is_gone()) {
+        return;
+    }
     building *b = building_get(context.building_id);
     // building-specific buttons
     init_context_buttons(&context);
@@ -1097,6 +1132,10 @@ static int handle_specific_building_info_mouse(const mouse *m)
 
 static void handle_input(const mouse *m, const hotkeys *h)
 {
+    if (shown_building_is_gone()) {
+        close_window_of_gone_building();
+        return;
+    }
     int handled = 0;
     // general buttons
     if (context.terrain_type == TERRAIN_INFO_RUBBLE && context.rubble_building_id) {
@@ -1142,6 +1181,9 @@ static void handle_input(const mouse *m, const hotkeys *h)
 
 static void get_tooltip(tooltip_context *c)
 {
+    if (shown_building_is_gone()) {
+        return;
+    }
     int text_id = 0, group_id = 0, translation = 0;
     const uint8_t *precomposed_text = 0;
     building *b = building_get(context.building_id);

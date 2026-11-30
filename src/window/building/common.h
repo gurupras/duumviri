@@ -48,6 +48,8 @@ typedef struct {
     int help_id;
     int can_play_sound;
     int building_id;
+    int building_sequence; // which building was there when the window opened
+    int building_type;
     int has_road_access;
     int worker_percentage;
     int has_reservoir_pipes;
