@@ -1,0 +1,193 @@
+#include "coop.h"
+
+#include "core/config.h"
+#include "core/image_group.h"
+#include "core/string.h"
+#include "graphics/generic_button.h"
+#include "graphics/graphics.h"
+#include "graphics/image.h"
+#include "graphics/panel.h"
+#include "graphics/text.h"
+#include "graphics/window.h"
+#include "input/input.h"
+#include "net/coop.h"
+#include "translation/translation.h"
+#include "window/main_menu.h"
+#include "window/text_input.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define ADDRESS_CHARS "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:_"
+#define MAX_BUTTONS 4
+
+static void button_host(const generic_button *button);
+static void button_address(const generic_button *button);
+static void button_join(const generic_button *button);
+static void button_choose_city(const generic_button *button);
+static void button_stop(const generic_button *button);
+static void button_back(const generic_button *button);
+
+// one set for each thing the player can be doing
+static generic_button start_buttons[] = {
+    {192, 96, 256, 25, button_host, 0, TR_COOP_HOST},
+    {192, 186, 256, 25, button_address, 0, TR_COOP_ADDRESS_HINT},
+    {192, 226, 256, 25, button_join, 0, TR_COOP_JOIN},
+    {192, 330, 256, 25, button_back, 0, TR_COOP_BACK},
+};
+
+static generic_button host_buttons[] = {
+    {192, 290, 256, 25, button_choose_city, 0, TR_COOP_CHOOSE_CITY},
+    {192, 330, 256, 25, button_stop, 0, TR_COOP_STOP},
+};
+
+static generic_button guest_buttons[] = {
+    {192, 330, 256, 25, button_stop, 0, TR_BUTTON_CANCEL},
+};
+
+static struct {
+    unsigned int focus_button_id;
+    translation_key error;
+} data;
+
+static generic_button *current_buttons(unsigned int *num_buttons)
+{
+    if (coop_get_status() == COOP_OFF) {
+        *num_buttons = sizeof(start_buttons) / sizeof(generic_button);
+        return start_buttons;
+    }
+    if (coop_is_guest()) {
+        *num_buttons = sizeof(guest_buttons) / sizeof(generic_button);
+        return guest_buttons;
+    }
+    *num_buttons = sizeof(host_buttons) / sizeof(generic_button);
+    return host_buttons;
+}
+
+static void draw_background(void)
+{
+    graphics_reset_dialog();
+    graphics_reset_clip_rectangle();
+    image_draw_fullscreen_background(image_group(GROUP_INTERMEZZO_BACKGROUND));
+}
+
+static void draw_message(translation_key message, int y)
+{
+    text_draw_multiline(translation_for(message), 144, y, 352, 1, FONT_NORMAL_BLACK, 0);
+}
+
+static void draw_foreground(void)
+{
+    graphics_in_dialog();
+    // drawn each time, as what it says changes when the other player arrives or leaves
+    outer_panel_draw(112, 32, 26, 22);
+    text_draw_centered(translation_for(TR_MAIN_MENU_COOP), 112, 50, 416, FONT_LARGE_BLACK, 0);
+
+    unsigned int num_buttons;
+    generic_button *buttons = current_buttons(&num_buttons);
+    const char *address = config_get_string(CONFIG_STRING_COOP_ADDRESS);
+
+    if (buttons == start_buttons) {
+        text_draw_centered(translation_for(TR_COOP_ADDRESS), 112, 160, 416, FONT_NORMAL_BLACK, 0);
+        if (data.error) {
+            draw_message(data.error, 262);
+        } else if (coop_end_reason()) {
+            draw_message(TR_COOP_DISCONNECTED, 262);
+            text_draw_multiline(string_from_ascii(coop_end_reason()), 144, 282, 352, 1, FONT_NORMAL_BLACK, 0);
+        }
+    } else if (buttons == guest_buttons) {
+        draw_message(TR_COOP_WAITING_FOR_CITY, 120);
+    } else {
+        draw_message(coop_is_connected() ? TR_COOP_GUEST_CONNECTED : TR_COOP_WAITING_FOR_GUEST, 120);
+    }
+
+    for (unsigned int i = 0; i < num_buttons; i++) {
+        const generic_button *b = &buttons[i];
+        large_label_draw_custom_size(b->x, b->y, b->width, b->height);
+        if (data.focus_button_id == i + 1) {
+            graphics_shade_rect(b->x, b->y, b->width, b->height, 2);
+        }
+        const uint8_t *label = b->left_click_handler == button_address && *address ?
+            string_from_ascii(address) : translation_for(b->parameter1);
+        text_draw_centered(label, b->x, b->y + 7, b->width, FONT_NORMAL_GREEN, 0);
+    }
+    graphics_reset_dialog();
+}
+
+static void handle_input(const mouse *m, const hotkeys *h)
+{
+    unsigned int num_buttons;
+    generic_button *buttons = current_buttons(&num_buttons);
+    if (generic_buttons_handle_mouse(mouse_in_dialog(m), 0, 0, buttons, num_buttons, &data.focus_button_id)) {
+        return;
+    }
+    if (input_go_back_requested(m, h)) {
+        // a game being hosted keeps waiting; joining is given up
+        if (coop_is_guest()) {
+            coop_close();
+        }
+        window_main_menu_show(0);
+    }
+}
+
+static void button_host(const generic_button *button)
+{
+    data.error = coop_host(COOP_DEFAULT_PORT) ? 0 : TR_COOP_HOST_FAILED;
+}
+
+static void set_address(const uint8_t *text)
+{
+    char address[CONFIG_STRING_VALUE_MAX];
+    snprintf(address, sizeof(address), "%s", (const char *) text);
+    config_set_string(CONFIG_STRING_COOP_ADDRESS, address);
+    data.error = 0;
+}
+
+static void button_address(const generic_button *button)
+{
+    // the longest address that still has room for the default port
+    static uint8_t text[CONFIG_STRING_VALUE_MAX - sizeof(COOP_DEFAULT_PORT)];
+    string_copy(string_from_ascii(config_get_string(CONFIG_STRING_COOP_ADDRESS)), text, sizeof(text));
+    window_text_input_expanded_show(translation_for(TR_COOP_ADDRESS_HINT), string_from_ascii("192.168.1.20"),
+        text, sizeof(text), set_address, ADDRESS_CHARS);
+}
+
+static void button_join(const generic_button *button)
+{
+    const char *typed = config_get_string(CONFIG_STRING_COOP_ADDRESS);
+    char address[CONFIG_STRING_VALUE_MAX + sizeof(COOP_DEFAULT_PORT)];
+    if (strchr(typed, ':')) {
+        snprintf(address, sizeof(address), "%s", typed);
+    } else {
+        snprintf(address, sizeof(address), "%s:%s", typed, COOP_DEFAULT_PORT);
+    }
+    data.error = *typed && coop_join(address) ? 0 : TR_COOP_JOIN_FAILED;
+}
+
+static void button_choose_city(const generic_button *button)
+{
+    window_main_menu_show(0);
+}
+
+static void button_stop(const generic_button *button)
+{
+    coop_close();
+}
+
+static void button_back(const generic_button *button)
+{
+    window_main_menu_show(0);
+}
+
+void window_coop_show(void)
+{
+    data.focus_button_id = 0;
+    data.error = 0;
+    window_type window = {
+        WINDOW_COOP,
+        draw_background,
+        draw_foreground,
+        handle_input
+    };
+    window_show(&window);
+}

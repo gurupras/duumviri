@@ -3,6 +3,7 @@
 #include "assets/assets.h"
 #include "building/construction.h"
 #include "city/view.h"
+#include "city/warning.h"
 #include "core/buffer.h"
 #include "core/dir.h"
 #include "core/log.h"
@@ -20,6 +21,7 @@
 #include "graphics/window.h"
 #include "platform/file_manager.h"
 #include "platform/net.h"
+#include "translation/translation.h"
 #include "window/city.h"
 
 #include <inttypes.h>
@@ -29,7 +31,7 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 8
+#define PROTOCOL_VERSION 9
 // before the saved game: random seed, hash interval, whether it repairs, pause, speed, the host's rules
 #define SNAPSHOT_HEADER_SIZE (24 + GAME_RULES_SIZE)
 #define VERSION_LENGTH 64
@@ -44,7 +46,7 @@
 #define MAX_STEPS_PER_FRAME 40
 #define DEFAULT_HASH_INTERVAL 25
 #define SILENCE_TIMEOUT_MILLIS 30000
-#define WAIT_NOTICE_MILLIS 5000
+#define PING_MILLIS 5000 // how long an end may be quiet before it says it is still there
 // give up when this many differences in a row each follow a new city by fewer than SETTLED_STEPS
 #define MAX_QUICK_REPAIRS 3
 #define SETTLED_STEPS 2000
@@ -57,7 +59,7 @@ typedef enum {
     MESSAGE_COMMAND, // guest: command
     MESSAGE_STEP, // host: step number, whether a tick runs, commands to apply first
     MESSAGE_DONE, // guest: step number, whether there is a hash, state hash
-    MESSAGE_WAIT // host: still there, the city comes once the host is looking at it
+    MESSAGE_PING // either: still there
 } message_type;
 
 typedef enum {
@@ -101,6 +103,9 @@ static struct {
     int has_rules; // host: this guest has been given rules
     int quick_repairs;
     uint32_t repairs;
+    char end_reason[160]; // why the last connection ended
+    int closing; // this player is ending co-op
+    int shared; // both players have had a city over this connection
     uint8_t rules[GAME_RULES_SIZE]; // host: the rules this guest plays by
 } data = { .listener = PLATFORM_NET_INVALID, .peer = PLATFORM_NET_INVALID, .hash_interval = DEFAULT_HASH_INTERVAL };
 
@@ -135,6 +140,11 @@ static void queue_free(byte_queue *queue)
     memset(queue, 0, sizeof(byte_queue));
 }
 
+static void tell_player(translation_key message)
+{
+    city_warning_show_custom(translation_for(message), NEW_WARNING_SLOT);
+}
+
 // The city is about to be replaced: a drag in progress cannot continue on the new one
 static void prepare_to_load(void)
 {
@@ -151,8 +161,13 @@ static void drop_peer(const char *reason)
         return;
     }
     log_info("Co-op: connection ended:", reason, (int) data.step);
+    snprintf(data.end_reason, sizeof(data.end_reason), "%s", reason);
     platform_net_close(data.peer);
     data.peer = PLATFORM_NET_INVALID;
+    // only someone who was sharing the city needs to hear that it ended
+    if (!data.closing && data.shared) {
+        tell_player(data.is_host ? TR_COOP_GUEST_LEFT : TR_COOP_HOST_LOST);
+    }
     queue_free(&data.in);
     queue_free(&data.out);
     game_command_set_handler(0);
@@ -171,6 +186,7 @@ static void drop_peer(const char *reason)
     data.num_commands = 0;
     data.repairing = 0;
     data.replaced = 0;
+    data.shared = 0;
     data.unanswered_cities = 0;
     data.has_rules = 0;
     data.quick_repairs = 0;
@@ -426,9 +442,11 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
     }
     if (repair) {
         city_view_set_camera(camera_x, camera_y);
+        tell_player(TR_COOP_REPAIRING);
     }
     data.hash_interval = interval;
     data.state = STATE_PLAYING;
+    data.shared = 1;
     game_command_set_handler(send_command);
     uint8_t reply[8];
     buffer_init(&buf, reply, sizeof(reply));
@@ -540,6 +558,12 @@ static void receive_ready(buffer *buf)
         states_differ();
         return;
     }
+    if (data.repairing) {
+        tell_player(TR_COOP_REPAIRING);
+    } else if (!data.shared) {
+        tell_player(TR_COOP_GUEST_JOINED);
+    }
+    data.shared = 1;
     data.state = STATE_PLAYING;
     data.repairing = 0;
     data.replaced = 0;
@@ -564,6 +588,9 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
 {
     buffer buf;
     buffer_init(&buf, (void *) payload, size);
+    if (type == MESSAGE_PING && !size) {
+        return; // receiving it was enough to show the other end is there
+    }
     if (data.is_host) {
         if (type == MESSAGE_HELLO) {
             receive_hello(&buf, size);
@@ -585,8 +612,6 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
             receive_snapshot(payload, size);
         } else if (type == MESSAGE_STEP) {
             receive_step(&buf, size);
-        } else if (type == MESSAGE_WAIT && (data.state == STATE_GREETING || data.state == STATE_PLAYING) && !size) {
-            // receiving it was enough to show the host is there
         } else if (type == MESSAGE_REFUSE) {
             char reason[160];
             snprintf(reason, sizeof(reason), "the host refused: %.*s", size < 120 ? (int) size : 120,
@@ -677,14 +702,9 @@ static void send_step(int run_tick)
 static int is_timed_out(void)
 {
     time_millis now = time_get_millis();
-    if (data.out.size && now - data.last_sent > SILENCE_TIMEOUT_MILLIS) {
-        return 1;
-    }
-    // a paused game is silent, so silence only counts while an answer is due
-    int waiting = data.is_host ?
-        data.state == STATE_GREETING || (data.state == STATE_LOADING && data.snapshot_hash) || data.done < data.step :
-        data.state == STATE_GREETING;
-    return waiting && now - data.last_received > SILENCE_TIMEOUT_MILLIS;
+    // each end says something now and then, even in a paused game, so silence means the other one is gone
+    return now - data.last_received > SILENCE_TIMEOUT_MILLIS ||
+        (data.out.size && now - data.last_sent > SILENCE_TIMEOUT_MILLIS);
 }
 
 static void accept_guest(void)
@@ -720,8 +740,6 @@ static int run_session(int ticks)
     if (data.is_host && data.state == STATE_LOADING) {
         if (!data.snapshot_hash && window_is(WINDOW_CITY)) {
             start_snapshot();
-        } else if (!data.snapshot_hash && time_get_millis() - data.last_sent > WAIT_NOTICE_MILLIS) {
-            send_message(MESSAGE_WAIT, 0, 0);
         }
         // the city stands still until both have it
         ticks = 0;
@@ -736,6 +754,9 @@ static int run_session(int ticks)
                 break;
             }
         }
+    }
+    if (data.peer != PLATFORM_NET_INVALID && !data.out.size && time_get_millis() - data.last_sent > PING_MILLIS) {
+        send_message(MESSAGE_PING, 0, 0);
     }
     if (data.peer != PLATFORM_NET_INVALID) {
         flush_output();
@@ -762,6 +783,16 @@ void coop_city_replaced(void)
     data.replaced = 1;
     data.quick_repairs = 0;
     data.done = data.step;
+}
+
+int coop_is_connected(void)
+{
+    return data.peer != PLATFORM_NET_INVALID;
+}
+
+const char *coop_end_reason(void)
+{
+    return data.end_reason[0] ? data.end_reason : 0;
 }
 
 int coop_is_guest(void)
@@ -863,11 +894,14 @@ void coop_set_hash_interval(int steps)
 
 void coop_close(void)
 {
+    data.closing = 1;
     drop_peer("co-op closed");
+    data.closing = 0;
     building_construction_redraw_preview();
     platform_net_close(data.listener);
     data.listener = PLATFORM_NET_INVALID;
     data.state = STATE_OFF;
+    data.end_reason[0] = 0; // ended on purpose
 }
 
 coop_status coop_get_status(void)

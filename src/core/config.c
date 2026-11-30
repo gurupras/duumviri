@@ -153,6 +153,7 @@ static const char *ini_keys[] = {
 
 static const char *ini_string_keys[] = {
     "ui_language_dir",
+    "coop_address",
 };
 
 static int values[CONFIG_MAX_ENTRIES];

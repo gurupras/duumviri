@@ -14,6 +14,8 @@
  * does the same when the host loads a game or starts another mission.
  */
 
+#define COOP_DEFAULT_PORT "7733"
+
 typedef enum {
     COOP_OFF,
     COOP_WAITING, // the host has no guest yet; the guest has no city yet
@@ -43,6 +45,16 @@ void coop_set_hash_interval(int steps);
 void coop_close(void);
 
 coop_status coop_get_status(void);
+
+/**
+ * @return Whether the other player is connected
+ */
+int coop_is_connected(void);
+
+/**
+ * @return Why the last connection ended, or 0 if none has since co-op was started or closed
+ */
+const char *coop_end_reason(void);
 
 /**
  * To be called before the city is replaced by loading a game or starting a scenario. A host
