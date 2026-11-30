@@ -17,7 +17,6 @@
 #include "city/resource.h"
 #include "core/config.h"
 #include "core/direction.h"
-#include "core/time.h"
 #include "empire/city.h"
 #include "game/command.h"
 #include "game/resource.h"
@@ -28,6 +27,7 @@
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "map/water.h"
+#include "net/coop.h"
 #include "scenario/allowed_building.h"
 
 #include <stdio.h>
@@ -43,8 +43,11 @@
 #define REACH 22
 #define DRAG_TILES 3
 #define MONEY 10000000
-#define ARCHES 8
-#define ANSWER_LIMIT_MILLIS 20000
+// more than every case and attempt together: one taken down counts as placed until the city notes it is gone
+#define ARCHES 32
+// The host is at most 128 steps ahead of this player, so a command that went unanswered for this many
+// is lost. Counted in steps, as how long they take depends on the machine.
+#define ANSWER_LIMIT_STEPS 400
 #define SETTLE_STEPS 100
 
 #define BUILT_TERRAIN (TERRAIN_BUILDING | TERRAIN_ROAD | TERRAIN_AQUEDUCT | TERRAIN_WALL | TERRAIN_GATEHOUSE | \
@@ -108,7 +111,7 @@ static struct {
     int waiting;
     resource_type marker_resource;
     int marker;
-    time_millis asked;
+    unsigned int asked_step;
     unsigned int settle_frames;
     int spots[GRID_SIZE * GRID_SIZE];
     int num_spots;
@@ -387,6 +390,9 @@ static int find_built(built_area *area, building_type type, int *found_type)
     area->x_min = area->y_min = GRID_SIZE;
     area->x_max = area->y_max = -1;
     *found_type = 0;
+    // the city lives on until the answer comes, so something may have appeared nearby by itself
+    int reach_of_spot = size_of(type) > DRAG_TILES ? size_of(type) : DRAG_TILES;
+    int at_spot = 0;
     for (int y = data.y - REACH; y <= data.y + REACH; y++) {
         for (int x = data.x - REACH; x <= data.x + REACH; x++) {
             if (!map_grid_is_inside(x, y, 1)) {
@@ -401,6 +407,8 @@ static int find_built(built_area *area, building_type type, int *found_type)
             if (!added && !new_building && !new_plaza) {
                 continue;
             }
+            at_spot |= x >= data.x - 1 && x <= data.x + reach_of_spot &&
+                y >= data.y - 1 && y <= data.y + reach_of_spot;
             if (new_building) {
                 building *b = building_main(building_get(building_id));
                 if (b->type == type || (type == BUILDING_DRAGGABLE_RESERVOIR && b->type == BUILDING_RESERVOIR)) {
@@ -428,6 +436,9 @@ static int find_built(built_area *area, building_type type, int *found_type)
             }
         }
     }
+    if (!at_spot && !*found_type) {
+        area->num_tiles = 0;
+    }
     // those that are terrain rather than buildings
     int terrain = type == BUILDING_ROAD || type == BUILDING_AQUEDUCT || type == BUILDING_WALL ||
         type == BUILDING_HIGHWAY || type == BUILDING_GARDENS || type == BUILDING_OVERGROWN_GARDENS ||
@@ -452,7 +463,7 @@ static void ask_for_answer(void)
 {
     data.marker = data.marker % 99 + 1;
     game_command_issue(GAME_COMMAND_SET_IMPORT_OVER, data.marker_resource, data.marker);
-    data.asked = time_get_millis();
+    data.asked_step = coop_step_count();
     data.waiting = 1;
 }
 
@@ -549,9 +560,9 @@ static void after_building(void)
     int found_type;
     if (!find_built(&data.area[data.num_built], type, &found_type)) {
         if (c->type == BUILDING_REPAIR_LAND) {
-            printf("BUILDS repair: FAILED at %d,%d\n", data.x, data.y);
-            data.case_failed = 1;
-            data.stage = STAGE_DEMOLISHING;
+            if (!can_retry()) {
+                printf("BUILDS repair: FAILED at %d,%d\n", data.x, data.y);
+            }
         } else if (is_main && (c->need == NEEDS_ROAD_UNDER || c->need == NEEDS_WALL_UNDER)) {
             if (!can_retry()) {
                 printf("BUILDS %s (%d) rotation %d: FAILED, refused on top of %s at %d,%d\n", name_of(c->type),
@@ -562,12 +573,15 @@ static void after_building(void)
         }
         return;
     }
-    if (!found_type) {
-        printf("BUILDS %s (%d) rotation %d: FAILED, %s at %d,%d built something else\n", name_of(c->type),
-            c->type, c->rotation, name_of(type), data.x, data.y);
-        data.case_failed = 1;
-    }
     data.num_built++;
+    if (!found_type) {
+        // take it down; it only counts if it keeps happening
+        if (!can_retry()) {
+            printf("BUILDS %s (%d) rotation %d: FAILED, %s at %d,%d built something else\n", name_of(c->type),
+                c->type, c->rotation, name_of(type), data.x, data.y);
+        }
+        return;
+    }
     if (!is_main && !data.case_failed) {
         data.part++;
         data.spots_tried = 0;
@@ -686,14 +700,25 @@ static void start_case(void)
     data.stage = STAGE_NEXT_PART;
 }
 
-// The ruin the host left behind is repaired, and then cleared away like anything else
+static int is_ruin_to_repair(int grid_offset)
+{
+    unsigned int id = map_building_rubble_building_id(grid_offset);
+    return id && map_terrain_is(grid_offset, TERRAIN_RUBBLE) && building_get(id)->type == BUILDING_PREFECTURE &&
+        building_can_repair(building_get(id));
+}
+
+// The ruin the host left behind is repaired, and then cleared away like anything else. The city may
+// have ruins of its own that cannot be repaired just then, so another attempt takes the next one.
 static void repair_ruin(void)
 {
+    int num_ruins = 0;
+    for (int i = 0; i < data.num_spots; i++) {
+        num_ruins += is_ruin_to_repair(data.spots[i]);
+    }
+    int skip = num_ruins ? data.attempt % num_ruins : 0;
     for (int i = 0; i < data.num_spots; i++) {
         int grid_offset = data.spots[i];
-        unsigned int id = map_building_rubble_building_id(grid_offset);
-        if (id && map_terrain_is(grid_offset, TERRAIN_RUBBLE) && building_get(id)->type == BUILDING_PREFECTURE &&
-            building_can_repair(building_get(id))) {
+        if (is_ruin_to_repair(grid_offset) && !skip--) {
             data.x = map_grid_offset_to_x(grid_offset);
             data.y = map_grid_offset_to_y(grid_offset);
             data.part_type[0] = BUILDING_PREFECTURE;
@@ -725,8 +750,15 @@ int game_headless_coop_builds_frame(void)
     }
     if (data.waiting) {
         if (city_resource_import_over(data.marker_resource) != data.marker) {
-            if (time_get_millis() - data.asked > ANSWER_LIMIT_MILLIS) {
-                printf("BUILDS no answer from the host, giving up\n");
+            // a city sent again starts counting afresh
+            if (coop_step_count() < data.asked_step) {
+                data.asked_step = coop_step_count();
+            }
+            if (coop_step_count() - data.asked_step > ANSWER_LIMIT_STEPS) {
+                const build_case *c = &data.cases[data.current < data.num_cases ? data.current : 0];
+                printf("BUILDS no answer from the host, giving up on %s (%d) rotation %d: "
+                    "asked at step %u, nothing by step %u\n", name_of(c->type), c->type, c->rotation,
+                    data.asked_step, coop_step_count());
                 data.failed++;
                 data.stage = STAGE_DONE;
                 return 1;
@@ -749,6 +781,7 @@ int game_headless_coop_builds_frame(void)
                 data.stage = STAGE_SETTLING;
             } else if (data.cases[data.current].type == BUILDING_REPAIR_LAND) {
                 data.num_built = 0;
+                data.retrying = 0;
                 data.case_failed = 0;
                 data.demolish_tries = 0;
                 repair_ruin();

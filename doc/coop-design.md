@@ -315,7 +315,11 @@ play the given number of steps in the new city.
 
 Given to both, `--builds` instead has the guest place everything the build menu offers, in each
 rotation, and demolish it again (the host first enables the whole menu), reporting what could not be
-placed or demolished.
+placed or demolished. The host runs a tick only when the guest is close behind, so that answers come
+soon on a busy computer too. A command counts as lost when many more steps than the guest can be
+behind have run without it. Since the city lives on meanwhile, only what appears where the guest
+clicked is taken for what it built, and a case fails only after several attempts. A game that gets no
+processor time for half a minute loses the connection and the check does not finish.
 
 `--previews` first places drags of many building tools both directly and as build commands, with
 the executing side holding another tool's preview, and compares the saved city and passability grids.

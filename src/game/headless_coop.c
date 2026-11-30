@@ -201,7 +201,11 @@ static int run_host(const headless_coop_options *options)
             // the city is only sent from the map, so close whatever popped up
             window_city_show();
         }
-        if (!coop_run(1)) {
+        // The build check waits for an answer to each command, which comes after the steps the guest
+        // is behind with. Time waits for the guest, or a slow machine would take all day.
+        int ticks = !options->builds || coop_get_status() != COOP_PLAYING ||
+            coop_step_count() < (coop_matched_count() + 2) * options->hash_interval;
+        if (!coop_run(ticks)) {
             // alone again, the city goes on
             // as in the game, it waits while this player drags
             if (joined && !building_construction_in_progress()) {
@@ -308,6 +312,10 @@ static int run_guest(const headless_coop_options *options)
                 break;
             }
         }
+    }
+    // a computer too busy to run the game for half a minute loses the connection like any other
+    if (coop_end_reason()) {
+        printf("coop: the connection ended: %s\n", coop_end_reason());
     }
     printf("coop: guest %s after %u steps, %u drags, %u builds and %u turns (%u in a drag)\n",
         joined ? "left" : "never joined", coop_step_count(), drags, builds, turns, turns_in_drag);
