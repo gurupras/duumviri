@@ -47,6 +47,9 @@ int game_file_quicksave(void);
 /** Loads the most recently modified quicksave, or any save if none exist. Returns a FILE_LOAD_* result. */
 int game_file_quickload(void);
 
+/** Saves the city under the monthly autosave's name. Returns true on success. */
+int game_file_make_monthly_autosave(void);
+
 int game_file_make_yearly_autosave(void);
 
 /**

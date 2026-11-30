@@ -15,4 +15,14 @@ void game_headless_coop_saves_print(const char *label);
  */
 int game_headless_coop_saves_write(const char *name);
 
+/**
+ * Notes the autosaves among the saved games, which a guest's co-op game must leave as they are
+ */
+void game_headless_coop_saves_note_own(void);
+
+/**
+ * @return 0, with a message, if an autosave of the player's own changed since it was noted
+ */
+int game_headless_coop_saves_check_own(void);
+
 #endif // GAME_HEADLESS_COOP_SAVES_H

@@ -88,6 +88,9 @@ typedef struct {
     size_t capacity;
 } byte_queue;
 
+// outlives the connection, unlike what follows
+static int city_from_host;
+
 static struct {
     session_state state;
     int is_host;
@@ -335,6 +338,7 @@ static int load_snapshot(uint64_t seed, int paused, int speed)
     if (result != FILE_LOAD_SUCCESS) {
         return 0;
     }
+    city_from_host = !data.is_host;
     game_undo_disable();
     window_city_show();
     // loading starts the city running at the default speed
@@ -850,8 +854,16 @@ static int run_session(int ticks)
     return !data.is_host || data.state == STATE_LOADING || data.state == STATE_PLAYING;
 }
 
+int coop_city_is_from_host(void)
+{
+    return city_from_host;
+}
+
 void coop_city_replaced(void)
 {
+    if (!data.loading_snapshot) {
+        city_from_host = 0;
+    }
     if (!data.is_host || data.loading_snapshot ||
         (data.state != STATE_LOADING && data.state != STATE_PLAYING) ||
         (!data.shared && !data.unanswered_cities)) { // the guest has no city to hold yet

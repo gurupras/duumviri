@@ -6,6 +6,7 @@
 #include "city/finance.h"
 #include "city/population.h"
 #include "city/ratings.h"
+#include "core/config.h"
 #include "core/dir.h"
 #include "core/file.h"
 #include "game/campaign.h"
@@ -15,11 +16,61 @@
 #include "platform/file_manager.h"
 #include "scenario/property.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 #define DRAG_LENGTH 6
 #define REFERENCE_NAME "drag-reference.svx"
+#define MAX_BACKUPS 20
+
+static struct {
+    uint64_t files[MAX_BACKUPS + 2];
+    int next_slot;
+} own;
+
+// 0 for a file that is not there
+static uint64_t hash_saved_game(const char *name)
+{
+    FILE *fp = file_open(dir_append_location(name, PATH_LOCATION_SAVEGAME), "rb");
+    if (!fp) {
+        return 0;
+    }
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for (int c = fgetc(fp); c != EOF; c = fgetc(fp)) {
+        hash = (hash ^ c) * UINT64_C(1099511628211);
+    }
+    file_close(fp);
+    return hash;
+}
+
+static void hash_own(uint64_t *files)
+{
+    files[0] = hash_saved_game("autosave.svx");
+    files[1] = hash_saved_game("autosave-year.svx");
+    for (int i = 0; i < MAX_BACKUPS; i++) {
+        char name[FILE_NAME_MAX];
+        snprintf(name, sizeof(name), "autosave-year-bak-%d.svx", i);
+        files[i + 2] = hash_saved_game(name);
+    }
+}
+
+void game_headless_coop_saves_note_own(void)
+{
+    hash_own(own.files);
+    own.next_slot = config_get(CONFIG_GENERAL_NEXT_AUTOSAVE_SLOT);
+}
+
+int game_headless_coop_saves_check_own(void)
+{
+    uint64_t files[MAX_BACKUPS + 2];
+    hash_own(files);
+    if (memcmp(files, own.files, sizeof(files)) || own.next_slot != config_get(CONFIG_GENERAL_NEXT_AUTOSAVE_SLOT)) {
+        printf("SAVES guest: FAILED, an autosave of the player's own changed\n");
+        return 0;
+    }
+    return 1;
+}
 
 void game_headless_coop_saves_print(const char *label)
 {

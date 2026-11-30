@@ -288,8 +288,11 @@ videos, sounds and pictures, and a city it saves on its own does not belong to t
   autosave, is an ordinary save, which holds the campaign, mission, ranks and savings. Either player
   can host it later. The city sent between the two (`coop-host.svx`, `coop-guest.svx` among the saved
   games) is deleted once loaded, so that quickload and the load dialog show only the player's games.
-  A drag in progress is drawn into the map, so it is lifted while a shared city is saved. A guest's
-  autosaves go by the same names as in its own games and overwrite them.
+  A drag in progress is drawn into the map, so it is lifted while a shared city is saved. A city a
+  guest got from the host, also one it plays on alone after the connection ends, is autosaved as
+  `autosave-coop.svx` and `autosave-coop-year.svx` (backups `autosave-coop-year-bak-N.svx`, by the
+  year, without moving on the guest's own backup count), and the save at a mission's start has
+  ` (co-op)` added to its name, so the guest's own autosaves stay as they were.
 - Only the host replaces the city. A guest is refused loading or quickloading a game and restarting
   or replaying a mission, and a guest who leaves the city leaves the co-op game. A new city takes
   the guest out of whatever it was watching.
@@ -332,7 +335,7 @@ Given to both, `--saves` checks saving for a later game. The host waits for the 
 loading, as from the menu, and autosaves are on, so each side needs a data and user directory of its
 own. The host at the end, and the guest half way through, save by name (`resume-host.svx`,
 `resume-guest.svx`) and by quicksave while dragging a road, and the file must equal one saved with
-the drag put away. A host prints the campaign, ranks, savings and size of the city it loads, and each
+the drag put away. A guest also fails if one of its own autosaves or its backup count changed. A host prints the campaign, ranks, savings and size of the city it loads, and each
 side the same when saving. To check resuming, host each saved file in a new run and compare these
 lines.
 
