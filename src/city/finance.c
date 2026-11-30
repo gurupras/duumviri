@@ -1009,7 +1009,8 @@ int city_finance_spawn_tourist(void)
     if (!city_festival_games_active()) {
         return 0;
     }
-    int tick_increase = random_byte() % city_data.ratings.culture;
+    // a city with no culture draws no tourists
+    int tick_increase = city_data.ratings.culture > 0 ? random_byte() % city_data.ratings.culture : 0;
     city_data.finance.tourist_spawn_delay += tick_increase;
     if (city_data.finance.tourist_spawn_delay > 500) {
         figure_spawn_tourist();
