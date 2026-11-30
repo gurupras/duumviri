@@ -189,6 +189,11 @@ with each snapshot. Both machines use them, host included, until the connection 
 own settings are kept, and are what the options window shows, changes and saves; changes take effect
 in single player. The autosave options stay local. Changing rules during a shared
 game needs a command and is not done.
+The game speed and the campaign savings kept in `c3.inf` follow the shared city, so the player who
+joined has them set aside: they come back when the connection ends, and quitting mid-game saves
+them rather than the city's (`setting_keep_own_progress()`). The host's are its own and follow the
+city. A crash saves no settings. Winning a mission together does not advance the joined player's own
+progress in a custom campaign (`campaign_player_data.xml`).
 
 **Build previews** (`src/building/construction.*`) A
 preview writes into the live map: terrain, building ids, the aqueduct and bridge grids and their

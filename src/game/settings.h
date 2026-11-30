@@ -66,6 +66,11 @@ set_difficulty setting_own_difficulty(void);
  * The player's own are kept, can still be changed and are what gets saved.
  */
 void setting_use_shared_rules(set_difficulty difficulty, int gods_enabled);
+/**
+ * For the player who joins a shared city: the game speed and the campaign savings become the city's
+ * until setting_restore_own_rules(). The player's own are what gets saved meanwhile.
+ */
+void setting_keep_own_progress(void);
 void setting_restore_own_rules(void);
 void setting_increase_difficulty(void);
 void setting_decrease_difficulty(void);
