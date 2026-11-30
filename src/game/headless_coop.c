@@ -22,6 +22,7 @@
 #include "map/bookmark.h"
 #include "map/grid.h"
 #include "net/coop.h"
+#include "platform/renderer.h"
 #include "window/city.h"
 
 #include <inttypes.h>
@@ -161,6 +162,7 @@ static void frame(int number)
     if (number % FRAMES_PER_DRAW == 0) {
         game_animation_update();
         window_draw(0);
+        platform_renderer_render(); // unshown drawing piles up in the renderer
     }
 }
 

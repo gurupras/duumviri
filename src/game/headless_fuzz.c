@@ -19,6 +19,7 @@
 #include "map/building.h"
 #include "map/grid.h"
 #include "map/terrain.h"
+#include "platform/renderer.h"
 #include "window/advisors.h"
 #include "window/building_info.h"
 #include "window/city.h"
@@ -277,6 +278,7 @@ static void frame(int millis)
     data.now += millis;
     time_set_millis(data.now);
     window_draw(0);
+    platform_renderer_render(); // unshown drawing piles up in the renderer
     // nothing is ever built: construction is tested on its own
     if (building_construction_type() != BUILDING_NONE) {
         building_construction_cancel();
