@@ -191,7 +191,7 @@ static void frame(int number)
         turns++;
         turns_in_drag += building_construction_in_progress();
     }
-    int playing = coop_get_status() == COOP_PLAYING && !checking_builds;
+    int playing = (coop_get_status() == COOP_PLAYING || coop_is_recording()) && !checking_builds;
     if (playing && number % FRAMES_PER_COMMAND == 0) {
         issue_random_command();
     }
@@ -649,6 +649,101 @@ static int run_guest(const headless_coop_options *options)
     return joined ? 0 : 2;
 }
 
+static int run_record(const headless_coop_options *options)
+{
+    coop_set_hash_interval(options->hash_interval);
+    // as from the menu: recording starts first, then the player loads a game
+    if (!coop_record(options->record_file)) {
+        return 2;
+    }
+    if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
+        fprintf(stderr, "coop: unable to load %s\n", options->save_file);
+        return 2;
+    }
+    window_city_show();
+    coop_run(0);
+    unsigned int steps = 0; // in the cities left behind
+    unsigned int cities = 1;
+    int replaced = 0;
+    int desynced = 0;
+    unsigned int last_step = 0;
+    time_millis last_progress = system_get_ticks();
+    for (int number = 0; coop_is_recording() && (coop_step_count() < (unsigned int) options->steps ||
+        (options->new_city_step && !replaced)); number++) {
+        frame(number);
+        if (tame) {
+            tend_tame_city();
+        }
+        if (number % FRAMES_PER_DRAW == FRAMES_PER_DRAW / 2) {
+            city_view_scroll(next_input(400) - 200, next_input(400) - 200);
+        }
+        if (options->new_city_step && !replaced &&
+            coop_step_count() >= (unsigned int) options->new_city_step) {
+            steps += coop_step_count();
+            if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
+                break;
+            }
+            cities++;
+            replaced = 1;
+        }
+        if (options->desync_step && !desynced && coop_step_count() >= (unsigned int) options->desync_step) {
+            // a tick the recording knows nothing about
+            building_construction_lift_preview();
+            game_tick_run();
+            building_construction_redraw_preview();
+            desynced = 1;
+        }
+        if (!window_is(WINDOW_CITY)) {
+            // time only passes on the map, so close whatever popped up
+            window_city_show();
+        }
+        coop_run(1);
+        if (coop_step_count() != last_step) {
+            last_step = coop_step_count();
+            last_progress = system_get_ticks();
+        } else if (system_get_ticks() - last_progress > IDLE_LIMIT_MILLIS) {
+            break;
+        }
+    }
+    steps += coop_step_count();
+    int finished = coop_is_recording() && coop_step_count() >= (unsigned int) options->steps;
+    coop_close();
+    int ok = finished && !coop_recording_problem();
+    printf("coop: recorded %u steps in %u cities, %u drags, %u builds and %u turns (%u in a drag), %s\n",
+        steps, cities, drags, builds, turns, turns_in_drag, ok ? "saved" : "BROKE OFF");
+    if (coop_recording_problem()) {
+        printf("coop: the recording stopped: %s\n", coop_recording_problem());
+    }
+    return ok ? 0 : 1;
+}
+
+static int run_replay(const headless_coop_options *options)
+{
+    change_own_rules(); // the recorded rules must win
+    if (!coop_replay_start(options->replay_file)) {
+        printf("coop: unable to replay: %s\n", coop_recording_problem());
+        return 2;
+    }
+    coop_replay_status status = COOP_REPLAY_GOING;
+    for (int number = 1; status == COOP_REPLAY_GOING; number++) {
+        time_set_millis(system_get_ticks());
+        status = coop_replay_next();
+        if (number % FRAMES_PER_DRAW == 0) {
+            game_animation_update();
+            window_draw(0);
+            platform_renderer_render();
+        }
+    }
+    static const char *OUTCOMES[] = {
+        0, "reached the end", "CUT SHORT", "STATES DIFFER", "BROKEN RECORDING"
+    };
+    const coop_replay_totals *totals = coop_replay_progress();
+    printf("coop: replayed %u steps in %u cities, %u comparisons matched, %s\n",
+        totals->steps, totals->cities, totals->checks, OUTCOMES[status]);
+    coop_close();
+    return status == COOP_REPLAY_DONE && totals->checks ? 0 : 1;
+}
+
 int game_headless_coop_run(const headless_coop_options *options)
 {
     input_seed = options->seed;
@@ -659,7 +754,9 @@ int game_headless_coop_run(const headless_coop_options *options)
         setting_toggle_monthly_autosave();
     }
     config_set(CONFIG_GP_CH_YEARLY_AUTOSAVE, options->saves);
-    int result = options->host_address ? run_host(options) : run_guest(options);
+    int result = options->record_file ? run_record(options) :
+        options->replay_file ? run_replay(options) :
+        options->host_address ? run_host(options) : run_guest(options);
     fflush(stdout);
     return result;
 }

@@ -2449,6 +2449,16 @@ static translation_string all_strings[] = {
     {TR_COOP_NAMED_WAITING_FOR_CITY, "Connected to <name>. The city appears once the host is on a city map."},
     {TR_COOP_NAMED_WAITING_FOR_HOST, "Waiting for <name> to choose what comes next."},
     {TR_COOP_NAMED_WAITS_FOR_MAP, "<name> is waiting: return to the city map"},
+    {TR_COOP_RECORD, "Record my game"},
+    {TR_COOP_RECORDING, "Recording is on. Play as usual: every city you play is recorded until you stop "
+        "or exit the game. Undo is off, and the rules in your game options stay as they are now."},
+    {TR_COOP_RECORDING_FILE, "The recording is saved with your saved games:"},
+    {TR_COOP_STOP_RECORDING, "Stop recording"},
+    {TR_COOP_RECORD_FAILED, "Unable to create the recording file."},
+    {TR_COOP_RECORDING_STOPPED, "Recording stopped:"},
+    {TR_COOP_RECORDING_FAILED, "The recording stopped because of a problem"},
+    {TR_COOP_RECORDING_CITY, "Recording this city"},
+    {TR_COOP_RECORDING_SAVED, "Recording saved"},
     {TR_WARNING_RACE_BET_ALREADY_PLACED, "A bet has already been placed on this race."}
 };
 

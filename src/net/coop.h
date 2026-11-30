@@ -12,6 +12,9 @@
  * same steps, so only the commands travel. The guest reports a hash of its state, which the host
  * compares with its own. If they differ, the host sends its city again and both reload it. It
  * does the same when the host loads a game or starts another mission.
+ *
+ * A player alone can have their game recorded: it runs as a host's does, with a file in the
+ * guest's place. A replay reads that file as a guest would, and compares the city as it goes.
  */
 
 #define COOP_DEFAULT_PORT "7733"
@@ -42,6 +45,9 @@ int coop_join(const char *address);
  */
 void coop_set_hash_interval(int steps);
 
+/**
+ * Ends co-op, a recording or a replay
+ */
 void coop_close(void);
 
 coop_status coop_get_status(void);
@@ -137,5 +143,51 @@ int coop_states_differ(void);
  * @return A hash of the whole city
  */
 uint64_t coop_state_hash(void);
+
+/**
+ * Starts recording this player's own game: every city played from here on, until coop_close().
+ * The co-op status stays COOP_OFF meanwhile, and time stops and runs as it does when playing alone.
+ * @param path The file to write, or 0 for a new one among the saved games
+ * @return 1 on success
+ */
+int coop_record(const char *path);
+
+int coop_is_recording(void);
+
+/**
+ * @return The path of the file being recorded, or else of the last one, empty if there was none
+ */
+const char *coop_recording_path(void);
+
+/**
+ * @return Why a recording stopped by itself or a replay could not start, or 0
+ */
+const char *coop_recording_problem(void);
+
+typedef enum {
+    COOP_REPLAY_GOING,
+    COOP_REPLAY_DONE, // reached the end of the recording
+    COOP_REPLAY_CUT_SHORT, // the file stops without having been ended, as after a crash
+    COOP_REPLAY_DIFFERS, // the city is not the one that was recorded
+    COOP_REPLAY_BROKEN // the file makes no sense
+} coop_replay_status;
+
+typedef struct {
+    unsigned int cities;
+    unsigned int steps;
+    unsigned int checks; // comparisons that matched
+} coop_replay_totals;
+
+/**
+ * @return 1 on success
+ */
+int coop_replay_start(const char *path);
+
+/**
+ * Plays the next entry of the recording
+ */
+coop_replay_status coop_replay_next(void);
+
+const coop_replay_totals *coop_replay_progress(void);
 
 #endif // NET_COOP_H

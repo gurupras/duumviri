@@ -238,7 +238,8 @@ static void set_text_for_warnings(void)
 static void set_file_menu_items(void)
 {
     menu_bar_item *file = &menu[INDEX_FILE];
-    int hosting = coop_get_status() != COOP_OFF && !coop_is_guest();
+    // a recording is stopped from the same screen
+    int hosting = (coop_get_status() != COOP_OFF && !coop_is_guest()) || coop_is_recording();
     menu_item *items = hosting ? menu_file_hosting : menu_file;
     if (file->items == items) {
         return;

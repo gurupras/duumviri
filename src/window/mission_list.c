@@ -19,6 +19,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "net/coop.h"
 #include "widget/minimap.h"
 #include "window/mission_briefing.h"
 #include "window/mission_selection.h"
@@ -157,7 +158,7 @@ static void generate_list(void)
         int scenarios_on_last_mission = mission_info ? mission_info->total_scenarios : 0;
 
         // the lookup resolves an inherited rank from the city's, which a shared city must keep
-        if (!game_command_is_passed_on()) {
+        if (!game_command_is_passed_on() || coop_is_preparing_city()) {
             city_emperor_set_rank(rank);
         }
         mission_info = game_campaign_get_current_mission(current_scenario_id);

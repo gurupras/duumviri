@@ -18,6 +18,7 @@
 #include "game/file_io.h"
 #include "game/rules.h"
 #include "game/settings.h"
+#include "game/speed.h"
 #include "game/state.h"
 #include "game/system.h"
 #include "game/tick.h"
@@ -26,6 +27,7 @@
 #include "graphics/window.h"
 #include "map/bookmark.h"
 #include "net/coop_name.h"
+#include "net/recording_file.h"
 #include "platform/file_manager.h"
 #include "platform/net.h"
 #include "sound/speech.h"
@@ -64,6 +66,13 @@
 // give up when this many differences in a row each follow a new city by fewer than SETTLED_STEPS
 #define MAX_QUICK_REPAIRS 3
 #define SETTLED_STEPS 2000
+// step, hash, number of parts
+#define CHECK_HEADER_SIZE 14
+// a recording tells the parts of the city apart in every so manyth comparison, as that takes room
+#define CHECKS_PER_PARTS 10
+#define VIEW_VALUES 5 // camera x and y, scale, width and height in tiles
+// steps enough for any commands still waiting when a recorded city is left
+#define MAX_LAST_STEPS 8
 
 typedef enum {
     MESSAGE_HELLO = 1, // guest: magic, protocol, game version, picture numbering, name
@@ -135,6 +144,12 @@ static struct {
     int map_seen; // the host has been on the map of the current city
     int guest_kept_out; // a guest waits for the host to go back to the map
     uint8_t rules[GAME_RULES_SIZE]; // host: the rules this guest plays by
+    int recording; // a host with a file in the guest's place
+    int replaying; // a guest with a file in the host's place
+    char recording_path[FILE_NAME_MAX + 64]; // a folder and a name in it
+    const char *recording_problem;
+    int view[VIEW_VALUES]; // what was last recorded of the player's view
+    coop_replay_totals replayed;
 } data = { .listener = PLATFORM_NET_INVALID, .peer = PLATFORM_NET_INVALID, .hash_interval = DEFAULT_HASH_INTERVAL };
 
 static int queue_append(byte_queue *queue, const void *bytes, size_t size)
@@ -193,10 +208,67 @@ static void apply_command(const game_command *command)
 static void prepare_to_load(void)
 {
     building_construction_set_shared(1);
+    if (data.recording) {
+        // alone, what the player is looking at or doing stops time as ever
+        game_speed_set_shared(0);
+    }
     if (building_construction_in_progress()) {
         building_construction_cancel();
     }
     building_construction_lift_preview();
+}
+
+// Back to playing alone: commands apply as they are given again, and this player's own rules count
+static void play_alone(void)
+{
+    game_command_set_handler(0);
+    if (data.is_host) {
+        // what was waiting to be applied still is
+        if (data.num_commands) {
+            building_construction_lift_preview();
+        }
+        for (int i = 0; i < data.num_commands; i++) {
+            apply_command(&data.commands[i]);
+        }
+    }
+    data.num_commands = 0;
+    data.repairing = 0;
+    data.replaced = 0;
+    data.shared = 0;
+    data.unanswered_cities = 0;
+    data.has_rules = 0;
+    data.quick_repairs = 0;
+    building_construction_set_shared(0);
+    game_rules_restore();
+}
+
+static void end_recording(const char *problem)
+{
+    data.recording = 0;
+    int finished = recording_file_finish();
+    if (!problem && !finished) {
+        problem = "unable to finish writing the recording";
+    }
+    if (problem) {
+        log_error("Recording stopped:", problem, (int) data.step);
+    } else {
+        log_info("Recording saved:", data.recording_path, 0);
+    }
+    data.recording_problem = problem;
+    data.state = STATE_OFF;
+    play_alone();
+    tell_player(problem ? TR_COOP_RECORDING_FAILED : TR_COOP_RECORDING_SAVED);
+    window_invalidate();
+}
+
+// Adds to the recording, which ends if that fails
+static int record(recording_entry_type type, const void *payload, size_t size)
+{
+    const char *problem = recording_file_write(type, payload, size);
+    if (problem) {
+        end_recording(problem);
+    }
+    return !problem;
 }
 
 static void drop_peer(const char *reason)
@@ -219,28 +291,8 @@ static void drop_peer(const char *reason)
     data.other_name[0] = 0;
     queue_free(&data.in);
     queue_free(&data.out);
-    game_command_set_handler(0);
-    if (data.is_host) {
-        // carry on alone: what was waiting to be applied still is
-        data.state = STATE_LISTENING;
-        if (data.num_commands) {
-            building_construction_lift_preview();
-        }
-        for (int i = 0; i < data.num_commands; i++) {
-            apply_command(&data.commands[i]);
-        }
-    } else {
-        data.state = STATE_OFF;
-    }
-    data.num_commands = 0;
-    data.repairing = 0;
-    data.replaced = 0;
-    data.shared = 0;
-    data.unanswered_cities = 0;
-    data.has_rules = 0;
-    data.quick_repairs = 0;
-    building_construction_set_shared(0);
-    game_rules_restore();
+    data.state = data.is_host ? STATE_LISTENING : STATE_OFF;
+    play_alone();
 }
 
 static void flush_output(void)
@@ -304,19 +356,69 @@ static uint64_t read_hash(buffer *buf)
     return low | high << 32;
 }
 
-uint64_t coop_state_hash(void)
+// Fills in a hash for each part of the city, and returns one for the whole
+static uint64_t hash_city(uint64_t *piece, int *line, int *num_pieces)
 {
-    static uint64_t piece[SAVEGAME_MAX_HASHED_PIECES];
-    static int line[SAVEGAME_MAX_HASHED_PIECES];
-    int num_pieces = game_file_io_hash_state(piece, line);
+    *num_pieces = game_file_io_hash_state(piece, line);
     uint64_t hash = UINT64_C(14695981039346656037);
-    for (int i = 0; i < num_pieces; i++) {
+    for (int i = 0; i < *num_pieces; i++) {
         hash = (hash ^ piece[i]) * UINT64_C(1099511628211);
     }
     // both screens must also agree on whether and how fast time passes
     hash = (hash ^ game_state_is_paused()) * UINT64_C(1099511628211);
     hash = (hash ^ setting_game_speed()) * UINT64_C(1099511628211);
     return hash;
+}
+
+uint64_t coop_state_hash(void)
+{
+    static uint64_t piece[SAVEGAME_MAX_HASHED_PIECES];
+    static int line[SAVEGAME_MAX_HASHED_PIECES];
+    int num_pieces;
+    return hash_city(piece, line, &num_pieces);
+}
+
+// What a replay is compared with. The parts tell where it differs.
+static void record_check(int with_parts)
+{
+    static uint64_t piece[SAVEGAME_MAX_HASHED_PIECES];
+    static int line[SAVEGAME_MAX_HASHED_PIECES];
+    static uint8_t payload[CHECK_HEADER_SIZE + 8 * SAVEGAME_MAX_HASHED_PIECES];
+    int num_pieces;
+    uint64_t hash = hash_city(piece, line, &num_pieces);
+    if (!with_parts) {
+        num_pieces = 0;
+    }
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    buffer_write_u32(&buf, data.step);
+    write_hash(&buf, hash);
+    buffer_write_u16(&buf, num_pieces);
+    for (int i = 0; i < num_pieces; i++) {
+        write_hash(&buf, piece[i]);
+    }
+    record(RECORDING_CHECK, payload, CHECK_HEADER_SIZE + 8 * (size_t) num_pieces);
+}
+
+// Where the player looks, so that a replay can show the same
+static void record_view(void)
+{
+    int view[VIEW_VALUES];
+    city_view_get_camera_in_pixels(&view[0], &view[1]);
+    view[2] = city_view_get_scale();
+    city_view_get_viewport_size_tiles(&view[3], &view[4]);
+    if (memcmp(view, data.view, sizeof(view)) == 0) {
+        return;
+    }
+    memcpy(data.view, view, sizeof(view));
+    uint8_t payload[4 + 4 * VIEW_VALUES];
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    buffer_write_u32(&buf, data.step);
+    for (int i = 0; i < VIEW_VALUES; i++) {
+        buffer_write_i32(&buf, view[i]);
+    }
+    record(RECORDING_VIEW, payload, sizeof(payload));
 }
 
 // The host applies its own commands at the next step, like the guest's
@@ -327,7 +429,11 @@ static void queue_command(const game_command *command)
         return;
     }
     // no command is lost: parting applies the waiting ones and tells the player, and this one follows
-    drop_peer("too many commands waiting");
+    if (data.recording) {
+        end_recording("too many commands waiting");
+    } else {
+        drop_peer("too many commands waiting");
+    }
     apply_command(command);
 }
 
@@ -378,16 +484,25 @@ static int load_snapshot(uint64_t seed, int paused, int speed)
     return 1;
 }
 
+static void snapshot_failed(const char *reason)
+{
+    if (data.recording) {
+        end_recording(reason);
+    } else {
+        drop_peer(reason);
+    }
+}
+
 static void start_snapshot(void)
 {
     prepare_to_load();
     if (!game_file_write_saved_game(snapshot_path())) {
-        drop_peer("unable to save the city");
+        snapshot_failed("unable to save the city");
         return;
     }
     FILE *fp = file_open(snapshot_path(), "rb");
     if (!fp) {
-        drop_peer("unable to read the snapshot");
+        snapshot_failed("unable to read the snapshot");
         return;
     }
     fseek(fp, 0, SEEK_END);
@@ -422,7 +537,22 @@ static void start_snapshot(void)
     }
     if (!read || !load_snapshot(seed, paused, speed)) {
         free(payload);
-        drop_peer("unable to prepare the snapshot");
+        snapshot_failed("unable to prepare the snapshot");
+        return;
+    }
+    if (data.recording) {
+        // the file has the city as soon as it is written
+        data.state = STATE_PLAYING;
+        data.shared = 1;
+        game_command_set_handler(queue_command);
+        memset(data.view, 0, sizeof(data.view));
+        if (record(RECORDING_CITY, payload, size + SNAPSHOT_HEADER_SIZE)) {
+            record_check(1);
+        }
+        free(payload);
+        if (data.recording) {
+            tell_player(TR_COOP_RECORDING_CITY);
+        }
         return;
     }
     send_message(MESSAGE_SNAPSHOT, payload, size + SNAPSHOT_HEADER_SIZE);
@@ -628,6 +758,9 @@ static void receive_step(buffer *buf, size_t size)
         read_command(buf, &commands[i]);
     }
     run_step(run_tick, commands, count);
+    if (data.peer == PLATFORM_NET_INVALID) {
+        return; // a replay reports to nobody
+    }
 
     uint8_t reply[13];
     buffer out;
@@ -811,9 +944,16 @@ static void send_step(int run_tick)
     for (int i = 0; i < count; i++) {
         write_command(&buf, &data.commands[i]);
     }
-    send_message(MESSAGE_STEP, payload, 7 + (size_t) count * COMMAND_SIZE);
-    if (data.peer == PLATFORM_NET_INVALID) {
-        return;
+    size_t size = 7 + (size_t) count * COMMAND_SIZE;
+    if (data.recording) {
+        if (!record(RECORDING_STEP, payload, size)) {
+            return;
+        }
+    } else {
+        send_message(MESSAGE_STEP, payload, size);
+        if (data.peer == PLATFORM_NET_INVALID) {
+            return;
+        }
     }
     // running the step can issue further commands, which wait for the next one
     static game_command commands[MAX_COMMANDS_PER_STEP];
@@ -821,8 +961,25 @@ static void send_step(int run_tick)
     data.num_commands -= count;
     memmove(data.commands, data.commands + count, data.num_commands * sizeof(game_command));
     run_step(run_tick, commands, count);
-    if (data.step % data.hash_interval == 0) {
+    if (data.recording) {
+        data.done = data.step; // there is nobody to wait for
+        if (data.step % data.hash_interval == 0) {
+            record_check(data.step % (data.hash_interval * CHECKS_PER_PARTS) == 0);
+        }
+    } else if (data.step % data.hash_interval == 0) {
         data.hashes[data.step % (MAX_STEPS_AHEAD + 1)] = coop_state_hash();
+    }
+}
+
+// Records what is still waiting to be applied, and the city as it is left
+static void record_city_end(void)
+{
+    for (int i = 0; i < MAX_LAST_STEPS && data.recording && data.num_commands; i++) {
+        send_step(0);
+    }
+    if (data.recording) {
+        building_construction_lift_preview();
+        record_check(1);
     }
 }
 
@@ -891,14 +1048,14 @@ static int run_session(int ticks)
         handle_input(MAX_STEPS_PER_FRAME);
     }
     // after the input, so that what a guest sent before leaving is handled first
-    if (data.is_host && data.state != STATE_OFF) {
+    if (data.is_host && data.state != STATE_OFF && !data.recording) {
         accept_guest();
     }
     if (data.state == STATE_OFF) {
         return 0;
     }
     int held_now = 0;
-    if (data.is_host) {
+    if (data.is_host && !data.recording) {
         if (data.holding && !game_state_is_paused()) {
             data.holding = 0; // the host started time by hand
         }
@@ -967,8 +1124,13 @@ void coop_city_replaced(void)
         (!data.shared && !data.unanswered_cities)) { // the guest has no city to hold yet
         return;
     }
-    // tells the guest why the city stands still
-    if (data.state == STATE_PLAYING) {
+    if (data.recording && data.state == STATE_PLAYING) {
+        record_city_end();
+        if (!data.recording) {
+            return;
+        }
+    } else if (data.state == STATE_PLAYING) {
+        // tells the guest why the city stands still
         send_message(MESSAGE_HOLD, 0, 0);
         if (data.peer == PLATFORM_NET_INVALID) {
             return;
@@ -1013,11 +1175,21 @@ int coop_is_guest(void)
 int coop_run(int ticks)
 {
     int had_peer = data.peer != PLATFORM_NET_INVALID;
+    int was_recording = data.recording;
     int handled = run_session(ticks);
     // These ticks were counted for a shared city. Alone, the city waits for a drag to end, and a
-    // tick now would be undone on the map when the drag is.
-    if (had_peer && data.peer == PLATFORM_NET_INVALID) {
+    // tick now would be undone on the map when the drag is. Some may have run before a recording ended.
+    if ((had_peer && data.peer == PLATFORM_NET_INVALID) || (was_recording && !data.recording)) {
         handled = 1;
+    }
+    if (data.recording && data.state == STATE_PLAYING) {
+        record_view();
+    }
+    if (data.recording) {
+        const char *problem = recording_file_flush();
+        if (problem) {
+            end_recording(problem);
+        }
     }
     building_construction_redraw_preview();
     return handled;
@@ -1112,6 +1284,21 @@ void coop_set_hash_interval(int steps)
 
 void coop_close(void)
 {
+    data.recording_problem = 0;
+    if (data.recording) {
+        if (data.state == STATE_PLAYING) {
+            record_city_end();
+        }
+        if (data.recording) {
+            end_recording(0);
+        }
+    }
+    if (data.replaying) {
+        data.replaying = 0;
+        recording_file_close();
+        data.state = STATE_OFF;
+        play_alone();
+    }
     data.closing = 1;
     drop_peer("co-op closed");
     data.closing = 0;
@@ -1147,7 +1334,7 @@ int coop_waits_for_guest(void)
 
 int coop_can_wait_for_guest(void)
 {
-    return data.is_host && data.state != STATE_OFF && !data.had_guest;
+    return data.is_host && data.state != STATE_OFF && !data.had_guest && !data.recording;
 }
 
 int coop_guest_is_kept_out(void)
@@ -1157,7 +1344,7 @@ int coop_guest_is_kept_out(void)
 
 coop_status coop_get_status(void)
 {
-    if (data.state == STATE_OFF) {
+    if (data.state == STATE_OFF || data.recording) {
         return COOP_OFF;
     }
     if (data.state == STATE_PLAYING) {
@@ -1184,4 +1371,183 @@ unsigned int coop_matched_count(void)
 int coop_states_differ(void)
 {
     return data.differ;
+}
+
+// A new file among the saved games, named after the time
+static void choose_recording_path(void)
+{
+    char name[40] = "recording";
+    time_t now = time(0);
+    const struct tm *local = localtime(&now);
+    if (local) {
+        strftime(name, sizeof(name), "recording-%Y-%m-%d %H-%M-%S", local);
+    }
+    char directory[FILE_NAME_MAX];
+    snprintf(directory, sizeof(directory), "%s",
+        platform_file_manager_get_directory_for_location(PATH_LOCATION_SAVEGAME, 0));
+    snprintf(data.recording_path, sizeof(data.recording_path), "%s%s.%s", directory, name, RECORDING_EXTENSION);
+    // one begun in the same second must not be written over
+    for (int number = 2; number < 100; number++) {
+        FILE *fp = file_open(data.recording_path, "rb");
+        if (!fp) {
+            break;
+        }
+        file_close(fp);
+        snprintf(data.recording_path, sizeof(data.recording_path), "%s%s (%d).%s",
+            directory, name, number, RECORDING_EXTENSION);
+    }
+}
+
+int coop_record(const char *path)
+{
+    coop_close();
+    if (path) {
+        snprintf(data.recording_path, sizeof(data.recording_path), "%s", path);
+    } else {
+        choose_recording_path();
+    }
+    recording_origin origin = { .protocol = PROTOCOL_VERSION, .assets = assets_fingerprint() };
+    snprintf(origin.build_id, sizeof(origin.build_id), "%s", system_build_id());
+    if (!recording_file_create(data.recording_path, &origin)) {
+        log_error("Unable to create the recording", data.recording_path, 0);
+        data.recording_path[0] = 0;
+        return 0;
+    }
+    data.recording = 1;
+    data.is_host = 1;
+    // the first city is taken once the player is looking at one
+    data.state = STATE_LOADING;
+    data.snapshot_hash = 0;
+    data.step = 0;
+    data.done = 0;
+    data.differ = 0;
+    data.repairs = 0;
+    data.wait_for_guest = 0;
+    data.had_guest = 0;
+    data.arrived = 0;
+    data.hold_due = 0;
+    data.map_seen = 0;
+    log_info("Recording to", data.recording_path, 0);
+    return 1;
+}
+
+int coop_is_recording(void)
+{
+    return data.recording;
+}
+
+const char *coop_recording_path(void)
+{
+    return data.recording_path;
+}
+
+const char *coop_recording_problem(void)
+{
+    return data.recording_problem;
+}
+
+int coop_replay_start(const char *path)
+{
+    coop_close();
+    recording_origin origin;
+    if (!recording_file_open(path, &origin)) {
+        data.recording_problem = "not a recording this version can read";
+        return 0;
+    }
+    if (origin.protocol != PROTOCOL_VERSION) {
+        recording_file_close();
+        data.recording_problem = "recorded by a version of the game that plays co-op differently";
+        return 0;
+    }
+    // other differences may leave the city the same, which the comparisons will show
+    if (strncmp(origin.build_id, system_build_id(), sizeof(origin.build_id) - 1) != 0) {
+        log_info("Replay: recorded by another version of the game:", origin.build_id, 0);
+    }
+    if (origin.assets != assets_fingerprint()) {
+        log_info("Replay: recorded with other graphics files", 0, 0);
+    }
+    data.replaying = 1;
+    data.is_host = 0;
+    data.state = STATE_GREETING;
+    data.step = 0;
+    data.differ = 0;
+    data.shared = 0;
+    data.other_name[0] = 0; // nobody to announce
+    memset(&data.replayed, 0, sizeof(data.replayed));
+    return 1;
+}
+
+static coop_replay_status replay_check(const uint8_t *payload, size_t size)
+{
+    static uint64_t piece[SAVEGAME_MAX_HASHED_PIECES];
+    static int line[SAVEGAME_MAX_HASHED_PIECES];
+    if (data.state != STATE_PLAYING || size < CHECK_HEADER_SIZE) {
+        return COOP_REPLAY_BROKEN;
+    }
+    buffer buf;
+    buffer_init(&buf, (void *) payload, size);
+    uint32_t step = buffer_read_u32(&buf);
+    uint64_t recorded = read_hash(&buf);
+    int num_recorded = buffer_read_u16(&buf);
+    if (step != data.step || size != CHECK_HEADER_SIZE + 8 * (size_t) num_recorded) {
+        return COOP_REPLAY_BROKEN;
+    }
+    int num_pieces;
+    if (hash_city(piece, line, &num_pieces) == recorded) {
+        data.replayed.checks++;
+        return COOP_REPLAY_GOING;
+    }
+    log_error("Replay: the city differs from the recorded one at step", 0, (int) step);
+    for (int i = 0; i < num_recorded && i < num_pieces; i++) {
+        if (read_hash(&buf) != piece[i]) {
+            log_error("Replay: it differs in the part saved at this line of file_io.c:", 0, line[i]);
+        }
+    }
+    data.differ = 1;
+    return COOP_REPLAY_DIFFERS;
+}
+
+coop_replay_status coop_replay_next(void)
+{
+    if (!data.replaying) {
+        return COOP_REPLAY_BROKEN;
+    }
+    recording_entry entry;
+    int result = recording_file_read(&entry);
+    if (result <= 0) {
+        return result ? COOP_REPLAY_BROKEN : COOP_REPLAY_CUT_SHORT;
+    }
+    switch (entry.type) {
+        case RECORDING_CITY:
+            data.snapshot_hash = 0;
+            receive_snapshot(entry.payload, entry.size);
+            if (!data.snapshot_hash) {
+                return COOP_REPLAY_BROKEN;
+            }
+            data.replayed.cities++;
+            break;
+        case RECORDING_STEP: {
+            uint32_t step = data.step;
+            buffer buf;
+            buffer_init(&buf, (void *) entry.payload, entry.size);
+            receive_step(&buf, entry.size);
+            if (data.step != step + 1) {
+                return COOP_REPLAY_BROKEN;
+            }
+            data.replayed.steps++;
+            break;
+        }
+        case RECORDING_CHECK:
+            return replay_check(entry.payload, entry.size);
+        case RECORDING_VIEW:
+            break;
+        case RECORDING_END:
+            return COOP_REPLAY_DONE;
+    }
+    return COOP_REPLAY_GOING;
+}
+
+const coop_replay_totals *coop_replay_progress(void)
+{
+    return &data.replayed;
 }

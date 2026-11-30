@@ -16,17 +16,23 @@ typedef struct {
     int saves; // both: save the city in every way a player can, and print what was saved
     int tame; // both: only input a city survives, and the host reports how the city is doing
     int wait; // host: checks the choice to keep time stopped until the guest has joined
+    const char *record_file; // plays alone for the given number of steps, recording into this file
+    const char *replay_file; // replays this recording instead
 } headless_coop_options;
 
 /**
- * Plays one side of a co-op game without a window, to test it with two processes.
+ * Plays one side of a co-op game without a window, to test it with two processes, or records
+ * or replays a game of one player.
  *
  * Both sides issue random commands and draw the city now and then, and the guest scrolls its
  * view around. The host stops after the given number of steps, or, when checking the build
- * menu, once the guest has left.
+ * menu, once the guest has left. A recording run issues the same commands and stops after
+ * the given number of steps; with a desync step, it changes the city once behind the
+ * recording's back, which a replay must notice.
  *
- * @return 0 if the states matched throughout, 1 if not or the game broke off, 2 if it
- *         could not start
+ * @return 0 if the states matched throughout (recording: the run was recorded; replaying: the
+ *         recording was played to its end), 1 if not or the game broke off, 2 if it could
+ *         not start
  */
 int game_headless_coop_run(const headless_coop_options *options);
 

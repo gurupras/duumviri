@@ -97,6 +97,8 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->coop_saves = 0;
     output_args->coop_tame = 0;
     output_args->coop_wait = 0;
+    output_args->coop_record = 0;
+    output_args->coop_replay = 0;
     output_args->headless_fixtures = 0;
     output_args->headless_fuzz_events = 0;
     output_args->headless_fuzz_seed = 1;
@@ -183,6 +185,10 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->coop_tame = 1;
         } else if (strcmp(argv[i], "--wait") == 0) {
             output_args->coop_wait = 1;
+        } else if (strcmp(argv[i], "--record") == 0 && i + 1 < argc) {
+            output_args->coop_record = argv[++i];
+        } else if (strcmp(argv[i], "--replay") == 0 && i + 1 < argc) {
+            output_args->coop_replay = argv[++i];
         } else if (strcmp(argv[i], "--new-city") == 0 && i + 1 < argc) {
             output_args->coop_new_city_step = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--sweep") == 0) {
@@ -259,6 +265,9 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         print_log("          [--builds] on both has the guest place and demolish everything the build menu offers");
         print_log("          [--tame] on both keeps the random input mild, so that the city stays alive");
         print_log("          [--wait] on the host checks that time can wait for the guest");
+        print_log("--record FILE, --replay FILE");
+        print_log("          With --headless, records a test game played alone, or replays a recording and");
+        print_log("          compares the cities. --desync STEP and --new-city STEP work with --record too");
         print_log("The last argument, if present, is interpreted as data directory for the Caesar 3 installation");
     }
     return ok;

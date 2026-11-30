@@ -1,6 +1,7 @@
 #include "coop.h"
 
 #include "core/config.h"
+#include "core/file.h"
 #include "core/image_group.h"
 #include "core/string.h"
 #include "graphics/button.h"
@@ -28,6 +29,7 @@ static void button_name(const generic_button *button);
 static void button_host(const generic_button *button);
 static void button_address(const generic_button *button);
 static void button_join(const generic_button *button);
+static void button_record(const generic_button *button);
 static void button_choose_city(const generic_button *button);
 static void button_return(const generic_button *button);
 static void button_wait(const generic_button *button);
@@ -40,24 +42,35 @@ static generic_button start_buttons[] = {
     {192, 120, 256, 25, button_host, 0, TR_COOP_HOST},
     {192, 186, 256, 25, button_address, 0, TR_COOP_ADDRESS_HINT},
     {192, 226, 256, 25, button_join, 0, TR_COOP_JOIN},
-    {192, 330, 256, 25, button_back, 0, TR_COOP_BACK},
+    {192, 262, 256, 25, button_record, 0, TR_COOP_RECORD},
+    {192, 378, 256, 25, button_back, 0, TR_COOP_BACK},
 };
 
 // The last one, a box to tick with its text beside it, is only there while no guest has joined
 static generic_button host_buttons[] = {
     {192, 84, 256, 25, button_choose_city, 0, TR_COOP_CHOOSE_CITY},
-    {192, 330, 256, 25, button_stop, 0, TR_COOP_STOP},
+    {192, 378, 256, 25, button_stop, 0, TR_COOP_STOP},
     {144, 266, 352, 40, button_wait, 0, TR_COOP_WAIT_FOR_GUEST},
 };
 
 static generic_button host_in_city_buttons[] = {
     {192, 84, 256, 25, button_return, 0, TR_COOP_RETURN_TO_CITY},
-    {192, 330, 256, 25, button_stop, 0, TR_COOP_STOP},
+    {192, 378, 256, 25, button_stop, 0, TR_COOP_STOP},
     {144, 266, 352, 40, button_wait, 0, TR_COOP_WAIT_FOR_GUEST},
 };
 
 static generic_button guest_buttons[] = {
-    {192, 330, 256, 25, button_stop, 0, TR_BUTTON_CANCEL},
+    {192, 378, 256, 25, button_stop, 0, TR_BUTTON_CANCEL},
+};
+
+static generic_button recording_buttons[] = {
+    {192, 84, 256, 25, button_choose_city, 0, TR_COOP_CHOOSE_CITY},
+    {192, 378, 256, 25, button_stop, 0, TR_COOP_STOP_RECORDING},
+};
+
+static generic_button recording_in_city_buttons[] = {
+    {192, 84, 256, 25, button_return, 0, TR_COOP_RETURN_TO_CITY},
+    {192, 378, 256, 25, button_stop, 0, TR_COOP_STOP_RECORDING},
 };
 
 static struct {
@@ -76,6 +89,10 @@ static void find_own_addresses(void)
 
 static generic_button *current_buttons(unsigned int *num_buttons)
 {
+    if (coop_is_recording()) {
+        *num_buttons = sizeof(recording_buttons) / sizeof(generic_button);
+        return data.in_city ? recording_in_city_buttons : recording_buttons;
+    }
     if (coop_get_status() == COOP_OFF) {
         *num_buttons = sizeof(start_buttons) / sizeof(generic_button);
         return start_buttons;
@@ -131,6 +148,37 @@ static void draw_host(void)
     }
 }
 
+// The name of the recording, without the folder it is in
+static void draw_recording_name(int y)
+{
+    text_draw_centered(string_from_ascii(file_remove_path(coop_recording_path())), 112, y, 416,
+        FONT_NORMAL_BLACK, 0);
+}
+
+static void draw_recording(void)
+{
+    draw_message(TR_COOP_RECORDING, 130);
+    draw_message(TR_COOP_RECORDING_FILE, 248);
+    draw_recording_name(290);
+}
+
+// What there is to know about what was last tried, if anything
+static void draw_last_outcome(void)
+{
+    if (data.error) {
+        draw_message(data.error, 300);
+    } else if (coop_end_reason()) {
+        draw_message(TR_COOP_DISCONNECTED, 300);
+        text_draw_multiline(string_from_ascii(coop_end_reason()), 144, 320, 352, 1, FONT_NORMAL_BLACK, 0);
+    } else if (coop_recording_problem()) {
+        draw_message(TR_COOP_RECORDING_STOPPED, 300);
+        text_draw_multiline(string_from_ascii(coop_recording_problem()), 144, 320, 352, 1, FONT_NORMAL_BLACK, 0);
+    } else if (*coop_recording_path()) {
+        draw_message(TR_COOP_RECORDING_FILE, 300);
+        draw_recording_name(342);
+    }
+}
+
 static void draw_checkbox(const generic_button *b, int checked, int focused)
 {
     button_border_draw(b->x, b->y + 4, 20, 20, focused);
@@ -145,7 +193,7 @@ static void draw_foreground(void)
 {
     graphics_in_dialog();
     // drawn each time, as what it says changes when the other player arrives or leaves
-    outer_panel_draw(112, 32, 26, 22);
+    outer_panel_draw(112, 32, 26, 25);
     text_draw_centered(translation_for(TR_MAIN_MENU_COOP), 112, 50, 416, FONT_LARGE_BLACK, 0);
 
     unsigned int num_buttons;
@@ -154,12 +202,9 @@ static void draw_foreground(void)
 
     if (buttons == start_buttons) {
         text_draw_centered(translation_for(TR_COOP_ADDRESS), 112, 160, 416, FONT_NORMAL_BLACK, 0);
-        if (data.error) {
-            draw_message(data.error, 262);
-        } else if (coop_end_reason()) {
-            draw_message(TR_COOP_DISCONNECTED, 262);
-            text_draw_multiline(string_from_ascii(coop_end_reason()), 144, 282, 352, 1, FONT_NORMAL_BLACK, 0);
-        }
+        draw_last_outcome();
+    } else if (coop_is_recording()) {
+        draw_recording();
     } else if (buttons == guest_buttons) {
         draw_message_about_other(TR_COOP_NAMED_WAITING_FOR_CITY, TR_COOP_WAITING_FOR_CITY, 120);
     } else {
@@ -256,6 +301,11 @@ static void button_join(const generic_button *button)
     data.error = *typed && coop_join(address) ? 0 : TR_COOP_JOIN_FAILED;
 }
 
+static void button_record(const generic_button *button)
+{
+    data.error = coop_record(0) ? 0 : TR_COOP_RECORD_FAILED;
+}
+
 static void button_choose_city(const generic_button *button)
 {
     window_main_menu_show(0);
@@ -282,6 +332,11 @@ static void button_stop(const generic_button *button)
 
 static void button_back(const generic_button *button)
 {
+    // over a city when what it was opened for ended by itself
+    if (data.in_city) {
+        window_go_back();
+        return;
+    }
     window_main_menu_show(0);
 }
 

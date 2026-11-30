@@ -354,6 +354,33 @@ campaign. The name is left out of the comparison.
   back to the city, which stays held until the host's next one arrives. A guest who loses the host
   while the city is held gets the decision or the end screen again and plays on alone.
 
+**Recording** (`src/net/recording_file.*`) A player alone can record a game, to be replayed by two
+machines later. "Record my game" in the multiplayer window starts it, and it uses what co-op uses
+with a file in the guest's place.
+
+- The player's city becomes a shared one: commands go through the queue and run between steps, a
+  drag in progress is previewed apart from the city, undo is off, the cheats a shared city refuses
+  are refused, and the rules are fixed as they stand when each city is first taken. Menus still stop
+  time as when playing alone.
+- Recording begins when the player is looking at a city, and goes on through loading other games,
+  starting missions and the main menu until it is stopped or the game exits. Each new city is written
+  whole, as a guest would be sent it. Before the city is replaced, commands still waiting are
+  applied and written, and the city is compared once more.
+- The file is `recording-YYYY-MM-DD HH-MM-SS.augrec` among the saved games. Its header holds the
+  protocol version, the build id and the picture fingerprint. Entries, each with its time since the
+  start: a city, a step with its commands, a hash of the city (every so many steps, with a hash of
+  each saved piece in every tenth), what the player was looking at (scroll position, zoom and view
+  size, written when it changes) and an end mark.
+- It is flushed every frame, so after a crash it lacks at most the last moments. A file without the
+  end mark is reported as cut short. A failed write, or reaching 512 MB, ends the recording with a
+  warning; the city plays on.
+- It holds a game of one player. A two-player game is not recorded.
+
+Replay exists only in the headless test run: it loads each city, runs the steps as a guest runs the
+host's, and compares the hashes, stopping at the first difference. It reads files of its own protocol
+version only. Another build or other pictures are only logged, since the comparisons tell whether it
+mattered. Dividing a recording between two players' machines is not done.
+
 **Testing** `augustus --headless SAVE DATA_DIR` runs a save twice and compares a hash of every
 saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second process loading FILE can
 be compared with it. `--commands` also issues a fixed list of player commands during each run, after
@@ -402,6 +429,11 @@ own. The host at the end, and the guest half way through, save by name (`resume-
 the drag put away. A guest also fails if one of its own autosaves or its backup count changed. A host prints the campaign, ranks, savings and size of the city it loads, and each
 side the same when saving. To check resuming, host each saved file in a new run and compare these
 lines.
+
+`--record FILE` plays the test game of one machine, doing what the two would, and records it;
+`--ticks`, `--clock-seed`, `--hash-interval`, `--new-city` and `--desync` (an extra tick the
+recording does not know of) apply. `--replay FILE` replays it, given any save to start the game
+with, and exits with 0 only if it reached the end with every comparison matching.
 
 `--previews` first places drags of many building tools both directly and as build commands, with
 the executing side holding another tool's preview, and compares the saved city and passability grids.
