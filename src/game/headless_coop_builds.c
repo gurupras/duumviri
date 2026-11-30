@@ -36,6 +36,8 @@
 #define MAX_CASES 800
 #define MAX_SPOTS 40
 #define MAX_DEMOLISH_TRIES 4
+// a bridge stays as long as anyone is on it
+#define MAX_BRIDGE_DEMOLISH_TRIES 200
 #define MAX_PARTS 3
 // the city lives on during the check: someone may walk onto a spot, or a building may burn down
 #define MAX_ATTEMPTS 3
@@ -342,14 +344,22 @@ static int looks_possible(const build_case *c, building_type type, int x, int y)
     return possible;
 }
 
+// What goes under needs the whole footprint of what follows
+static int has_room(const build_case *c, int x, int y)
+{
+    int size = size_of(c->type);
+    return is_free(x, y, size) &&
+        !(building_is_military(c->type) && map_tiles_exists_outskirts(x, y, size));
+}
+
 // Finds somewhere for a part, other than where the earlier ones went
-static int find_spot(const build_case *c, building_type type)
+static int find_spot(const build_case *c, building_type type, int under)
 {
     while (data.spot_index < data.num_spots) {
         int grid_offset = data.spots[data.spot_index++];
         int x = map_grid_offset_to_x(grid_offset);
         int y = map_grid_offset_to_y(grid_offset);
-        if (looks_possible(c, type, x, y)) {
+        if (under ? has_room(c, x, y) : looks_possible(c, type, x, y)) {
             data.x = x;
             data.y = y;
             return 1;
@@ -407,6 +417,10 @@ static int find_built(built_area *area, building_type type, int *found_type)
             if (!added && !new_building && !new_plaza) {
                 continue;
             }
+            // a fire of the city's own, which nobody can clear while it burns
+            if (new_building && building_get(building_id)->type == BUILDING_BURNING_RUIN) {
+                continue;
+            }
             at_spot |= x >= data.x - 1 && x <= data.x + reach_of_spot &&
                 y >= data.y - 1 && y <= data.y + reach_of_spot;
             if (new_building) {
@@ -458,6 +472,19 @@ static int tiles_left(const built_area *area)
     return left;
 }
 
+static void print_tiles_left(const built_area *area)
+{
+    for (int i = 0; i < area->num_tiles; i++) {
+        int grid_offset = area->tiles[i];
+        int left = map_terrain_get(grid_offset) & area->added[i];
+        if (left) {
+            int id = map_building_at(grid_offset);
+            printf("BUILDS left at %d,%d: terrain 0x%x building %d\n", map_grid_offset_to_x(grid_offset),
+                map_grid_offset_to_y(grid_offset), left, id ? building_get(id)->type : 0);
+        }
+    }
+}
+
 // A change of this threshold follows the command just issued; seeing it means that one was dealt with
 static void ask_for_answer(void)
 {
@@ -503,10 +530,21 @@ static void build_part(void)
     const build_case *c = &data.cases[data.current];
     building_type type = data.part_type[data.part];
     int is_main = data.part == data.num_parts - 1;
-    int x_end = data.x;
-    int y_end = data.y;
+    // what goes on top of the part just built stays on its spot; anything else looks for its own
+    int under = !is_main && (c->need == NEEDS_ROAD_UNDER || c->need == NEEDS_WALL_UNDER);
+    int on_top = is_main && (c->need == NEEDS_ROAD_UNDER || c->need == NEEDS_WALL_UNDER);
+    if (!on_top) {
+        if (!find_spot(c, type, under) || data.spots_tried >= MAX_SPOTS) {
+            if (!can_retry()) {
+                printf("BUILDS %s (%d) rotation %d: FAILED to place %s after %d spots\n", name_of(c->type),
+                    c->type, c->rotation, name_of(type), data.spots_tried);
+            }
+            return;
+        }
+        data.spots_tried++;
+    }
     // walls and roads go under the whole of what follows
-    if (!is_main && (c->need == NEEDS_ROAD_UNDER || c->need == NEEDS_WALL_UNDER)) {
+    if (under) {
         int size = size_of(c->type);
         remember_map();
         if (c->type == BUILDING_PLAZA || c->type == BUILDING_ROADBLOCK) {
@@ -526,27 +564,13 @@ static void build_part(void)
         data.stage = STAGE_BUILDING;
         return;
     }
-    // what goes on top of the part just built stays on its spot; anything else looks for its own
-    int on_top = is_main && (c->need == NEEDS_ROAD_UNDER || c->need == NEEDS_WALL_UNDER);
-    if (!on_top) {
-        if (!find_spot(c, type) || data.spots_tried >= MAX_SPOTS) {
-            if (!can_retry()) {
-                printf("BUILDS %s (%d) rotation %d: FAILED to place %s after %d spots\n", name_of(c->type),
-                    c->type, c->rotation, name_of(type), data.spots_tried);
-            }
-            return;
-        }
-        data.spots_tried++;
-        x_end = data.x;
-        y_end = data.y;
-    }
     remember_map();
-    int x_start = x_end;
-    int y_start = y_end;
+    int x_end = data.x;
+    int y_end = data.y;
     if (!on_top && is_dragged(type)) {
         x_end += DRAG_TILES - 1;
     }
-    issue_build(type, x_start, y_start, x_end, y_end, is_main ? c->rotation : 0,
+    issue_build(type, data.x, data.y, x_end, y_end, is_main ? c->rotation : 0,
         BUILDING_CONSTRUCTION_ASK_NOTHING);
     data.stage = STAGE_BUILDING;
 }
@@ -623,12 +647,16 @@ static void demolish(void)
         data.demolish_tries = 0;
         return;
     }
-    if (data.demolish_tries >= MAX_DEMOLISH_TRIES) {
+    int max_tries = area->question == BUILDING_CONSTRUCTION_ASK_DELETE_BRIDGE ?
+        MAX_BRIDGE_DEMOLISH_TRIES : MAX_DEMOLISH_TRIES;
+    if (data.demolish_tries >= max_tries) {
         const build_case *c = &data.cases[data.current];
-        printf("BUILDS %s (%d) rotation %d: FAILED to demolish %d tiles in %d,%d to %d,%d (question %d)\n",
-            name_of(c->type), c->type, c->rotation, tiles_left(area), area->x_min, area->y_min, area->x_max,
-            area->y_max, area->question);
-        data.case_failed = 1;
+        print_tiles_left(area);
+        if (!can_retry()) {
+            printf("BUILDS %s (%d) rotation %d: FAILED to demolish %d tiles in %d,%d to %d,%d (question %d)\n",
+                name_of(c->type), c->type, c->rotation, tiles_left(area), area->x_min, area->y_min, area->x_max,
+                area->y_max, area->question);
+        }
         data.num_built--;
         data.demolish_tries = 0;
         return;
