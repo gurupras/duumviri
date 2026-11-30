@@ -14,6 +14,7 @@
 #include "game/headless_fixtures.h"
 #include "game/headless_fuzz.h"
 #include "game/headless_preview.h"
+#include "game/headless_round_trip.h"
 #include "game/resource.h"
 #include "game/settings.h"
 #include "game/tick.h"
@@ -525,6 +526,9 @@ int game_headless_run(const headless_options *options)
         headless_fuzz_options fuzz = { options->save_file, options->fuzz_events, options->fuzz_seed,
             options->game_seed, options->fuzz_window, options->fuzz_trace };
         return game_headless_fuzz(&fuzz);
+    }
+    if (options->round_trip_file) {
+        return load(options, options->save_file) ? game_headless_round_trip(options->round_trip_file) : 2;
     }
     if (options->previews) {
         return game_headless_preview_run(options);

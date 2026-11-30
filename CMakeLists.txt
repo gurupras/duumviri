@@ -479,6 +479,7 @@ set(GAME_FILES
     ${PROJECT_SOURCE_DIR}/src/game/game.c
     ${PROJECT_SOURCE_DIR}/src/game/headless.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_preview.c
+    ${PROJECT_SOURCE_DIR}/src/game/headless_round_trip.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_coop.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_coop_builds.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_coop_saves.c

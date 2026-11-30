@@ -22,6 +22,7 @@ typedef struct {
     unsigned int fuzz_seed;
     const char *fuzz_window; // optional
     int fuzz_trace;
+    const char *round_trip_file; // instead of comparing runs, see headless_round_trip.h
 } headless_options;
 
 /**

@@ -37,6 +37,7 @@ typedef struct {
     int headless_fuzz_seed;
     const char *headless_fuzz_window;
     int headless_fuzz_trace;
+    const char *headless_round_trip;
 } augustus_args;
 
 int platform_parse_arguments(int argc, char **argv, augustus_args *output_args);
