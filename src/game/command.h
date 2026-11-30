@@ -70,6 +70,11 @@ typedef enum {
     GAME_COMMAND_SET_PAUSED, // 0 or 1
     GAME_COMMAND_SET_SPEED, // one of game_speeds, in percent
     GAME_COMMAND_CHEAT, // game_cheat_type, then its values
+    GAME_COMMAND_SET_CITY_MINT_OUTPUT, // building id, resource: denarii or gold; the progress is lost
+    GAME_COMMAND_ADD_MONUMENT_MODULE, // grand temple or pantheon id, module: 1 or 2
+    GAME_COMMAND_RECALL_DEPOT_CART, // figure id of the cart pusher
+    GAME_COMMAND_HOLD_GAMES, // games id
+    GAME_COMMAND_PLACE_RACE_BET, // race horse, amount from the personal savings
     GAME_COMMAND_MAX
 } game_command_type;
 

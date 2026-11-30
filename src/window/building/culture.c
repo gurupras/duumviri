@@ -4,6 +4,7 @@
 #include "building/caravanserai.h"
 #include "building/market.h"
 #include "building/monument.h"
+#include "game/command.h"
 #include "city/buildings.h"
 #include "city/constants.h"
 #include "city/data_private.h"
@@ -27,7 +28,6 @@
 #include "window/race_bet.h"
 
 #define GOD_PANTHEON 5
-#define MODULE_COST 1000
 
 static void button_add_module_prompt(const generic_button *button);
 static void button_hold_games(const generic_button *button);
@@ -1319,9 +1319,7 @@ static void add_module(int selection)
         return;
     }
     sound_speech_play_file("wavs/oracle.wav");
-    building *b = building_get(data.building_id);
-    city_finance_process_construction(MODULE_COST);
-    building_monument_add_module(b, data.module_choices[selection - 1]);
+    game_command_issue(GAME_COMMAND_ADD_MONUMENT_MODULE, data.building_id, data.module_choices[selection - 1]);
 }
 
 static void generate_module_image_id(int index)

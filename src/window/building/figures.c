@@ -17,6 +17,7 @@
 #include "figure/trader.h"
 #include "figuretype/depot.h"
 #include "figuretype/trader.h"
+#include "game/command.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
 #include "graphics/graphics.h"
@@ -872,6 +873,6 @@ void window_building_play_figure_phrase(building_info_context *c)
 static void depot_recall(const generic_button *button)
 {
     int figure_id = button->parameter1;
-    figure_depot_recall(figure_get(figure_id));
+    game_command_issue(GAME_COMMAND_RECALL_DEPOT_CART, figure_id, 0);
     window_city_show();
 }

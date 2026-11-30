@@ -229,6 +229,11 @@ issues a command instead of placing directly.
 - A building info window closes when the other player removes or replaces the building it is about,
   so its orders cannot reach another one (a new building can take the freed number and is told apart
   by `created_sequence`).
+- The rubble window's Repair button issues this command for its one tile. The other buttons of the
+  building windows and popups that change the city have commands of their own: the city mint's output,
+  a grand temple's module (charged once even if both players pick one), recalling depot carts,
+  holding games (which games are selected is the window's own until then) and the race bet (the
+  first one counts).
 - Placement reads gameplay options (clearing trees, gates, roads under warehouses, bridges,
   wolves, grand temples, barracks), which are the host's on both machines (see "Rules").
 - The tile numbers assume both machines view the city from the same side (shared rotation).

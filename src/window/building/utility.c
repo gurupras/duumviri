@@ -276,7 +276,15 @@ void window_building_draw_burning_ruin(building_info_context *c)
 
 static void trigger_building_repair(complex_button *button)
 {
-    building_repair_at(button->parameters[0]);
+    // as the repair tool does on one tile, the button having stated the question already
+    building_construction_order order = {
+        .type = BUILDING_REPAIR_LAND,
+        .start_grid_offset = button->parameters[0],
+        .end_grid_offset = button->parameters[0],
+        .rotation = { .road_orientation = 1 },
+        .confirmed = BUILDING_CONSTRUCTION_ASK_REPAIR
+    };
+    game_command_issue_build(&order);
     window_invalidate();
     window_go_back();
 }
