@@ -36,6 +36,7 @@
 #include "window/advisor/health.h"
 #include "window/city.h"
 #include "window/config.h"
+#include "window/coop.h"
 #include "window/file_dialog.h"
 #include "window/hotkey_config.h"
 #include "window/main_menu.h"
@@ -70,6 +71,7 @@ static void menu_file_replay_map(int param);
 static void menu_file_load_game(int param);
 static void menu_file_save_game(int param);
 static void menu_file_delete_game(int param);
+static void menu_file_play_together(int param);
 static void menu_file_exit_to_main_menu(int param);
 static void menu_file_exit_game(int param);
 
@@ -94,6 +96,17 @@ static menu_item menu_file[] = {
     {1, 3, menu_file_load_game, 0},
     {1, 4, menu_file_save_game, 0},
     {1, 6, menu_file_delete_game, 0},
+    {CUSTOM_TRANSLATION, TR_BUTTON_BACK_TO_MAIN_MENU, menu_file_exit_to_main_menu, 0},
+    {1, 5, menu_file_exit_game, 0},
+};
+
+// the same, with the way back to the address a hosted game is joined by
+static menu_item menu_file_hosting[] = {
+    {1, 2, menu_file_replay_map, 0},
+    {1, 3, menu_file_load_game, 0},
+    {1, 4, menu_file_save_game, 0},
+    {1, 6, menu_file_delete_game, 0},
+    {CUSTOM_TRANSLATION, TR_MAIN_MENU_COOP, menu_file_play_together, 0},
     {CUSTOM_TRANSLATION, TR_BUTTON_BACK_TO_MAIN_MENU, menu_file_exit_to_main_menu, 0},
     {1, 5, menu_file_exit_game, 0},
 };
@@ -138,6 +151,7 @@ static menu_bar_item menu[] = {
     {4, menu_advisors, 13},
 };
 
+static const int INDEX_FILE = 0;
 static const int INDEX_OPTIONS = 1;
 static const int INDEX_HELP = 2;
 typedef struct {
@@ -221,8 +235,25 @@ static void set_text_for_warnings(void)
     menu_update_text(&menu[INDEX_HELP], 2, setting_warnings() ? 6 : 5);
 }
 
+static void set_file_menu_items(void)
+{
+    menu_bar_item *file = &menu[INDEX_FILE];
+    int hosting = coop_get_status() != COOP_OFF && !coop_is_guest();
+    menu_item *items = hosting ? menu_file_hosting : menu_file;
+    if (file->items == items) {
+        return;
+    }
+    file->items = items;
+    file->num_items = hosting ? sizeof(menu_file_hosting) / sizeof(menu_item) :
+        sizeof(menu_file) / sizeof(menu_item);
+    // measured again for the new items
+    file->calculated_width_blocks = 0;
+    file->calculated_height_blocks = 0;
+}
+
 static void init(void)
 {
+    set_file_menu_items();
     set_text_for_monthly_autosave();
     set_text_for_yearly_autosave();
     set_text_for_tooltips();
@@ -930,6 +961,14 @@ static void menu_file_delete_game(int param)
     clear_state();
     window_go_back();
     window_file_dialog_show(FILE_TYPE_SAVED_GAME, FILE_DIALOG_DELETE);
+}
+
+static void menu_file_play_together(int param)
+{
+    clear_state();
+    building_construction_clear_type();
+    window_go_back();
+    window_coop_show_in_city();
 }
 
 static void menu_file_confirm_exit(int accepted, int checked)

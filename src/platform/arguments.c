@@ -96,6 +96,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->coop_builds = 0;
     output_args->coop_saves = 0;
     output_args->coop_tame = 0;
+    output_args->coop_wait = 0;
     output_args->headless_fixtures = 0;
     output_args->headless_fuzz_events = 0;
     output_args->headless_fuzz_seed = 1;
@@ -180,6 +181,8 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->coop_saves = 1;
         } else if (strcmp(argv[i], "--tame") == 0) {
             output_args->coop_tame = 1;
+        } else if (strcmp(argv[i], "--wait") == 0) {
+            output_args->coop_wait = 1;
         } else if (strcmp(argv[i], "--new-city") == 0 && i + 1 < argc) {
             output_args->coop_new_city_step = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--sweep") == 0) {
@@ -255,6 +258,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         print_log("          [--new-city STEP] on the host loads SAVE again, which the guest must follow");
         print_log("          [--builds] on both has the guest place and demolish everything the build menu offers");
         print_log("          [--tame] on both keeps the random input mild, so that the city stays alive");
+        print_log("          [--wait] on the host checks that time can wait for the guest");
         print_log("The last argument, if present, is interpreted as data directory for the Caesar 3 installation");
     }
     return ok;

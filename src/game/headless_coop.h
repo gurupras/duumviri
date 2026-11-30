@@ -15,6 +15,7 @@ typedef struct {
     int builds; // both: only the guest acts, placing and demolishing everything the build menu offers
     int saves; // both: save the city in every way a player can, and print what was saved
     int tame; // both: only input a city survives, and the host reports how the city is doing
+    int wait; // host: checks the choice to keep time stopped until the guest has joined
 } headless_coop_options;
 
 /**

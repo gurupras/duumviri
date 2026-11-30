@@ -121,6 +121,14 @@ static struct {
     char end_reason[160]; // why the last connection ended
     int closing; // this player is ending co-op
     int shared; // both players have had a city over this connection
+    // host only; the first three last as long as the game is hosted
+    int wait_for_guest; // the host's choice to keep time stopped until a guest has joined
+    int had_guest; // a guest has had a city since hosting began
+    int holding; // time is stopped by that choice, and nobody has started it again
+    int arrived; // the host has been told about joining for the current city
+    int hold_due; // time is to be stopped, if chosen, when the host is next on the map
+    int map_seen; // the host has been on the map of the current city
+    int guest_kept_out; // a guest waits for the host to go back to the map
     uint8_t rules[GAME_RULES_SIZE]; // host: the rules this guest plays by
 } data = { .listener = PLATFORM_NET_INVALID, .peer = PLATFORM_NET_INVALID, .hash_interval = DEFAULT_HASH_INTERVAL };
 
@@ -647,6 +655,12 @@ static void receive_ready(buffer *buf)
     data.state = STATE_PLAYING;
     data.repairing = 0;
     data.replaced = 0;
+    data.had_guest = 1;
+    if (data.holding) {
+        // a command like any other, so that both start at the same step
+        data.holding = 0;
+        game_command_issue(GAME_COMMAND_SET_PAUSED, 0, 0);
+    }
     log_info("Co-op: the guest has the city", 0, 0);
 }
 
@@ -810,6 +824,30 @@ static void accept_guest(void)
     data.last_received = data.last_sent = time_get_millis();
 }
 
+// Stops time on the host's map if chosen, while nobody has joined. Returns whether it did.
+static int hold_time(void)
+{
+    // a city the host paused stays the host's to start
+    if (!data.wait_for_guest || game_state_is_paused()) {
+        return 0;
+    }
+    game_state_pause();
+    data.holding = 1;
+    tell_player(TR_COOP_TIME_HELD);
+    return 1;
+}
+
+// A guest gets the city only while the host is on the map, so a host looking at something else is told
+static void watch_for_kept_out_guest(void)
+{
+    int kept_out = data.state == STATE_LOADING && !data.snapshot_hash && data.map_seen &&
+        !window_is(WINDOW_CITY);
+    if (kept_out != data.guest_kept_out) {
+        data.guest_kept_out = kept_out;
+        window_invalidate();
+    }
+}
+
 static int run_session(int ticks)
 {
     if (data.state == STATE_OFF) {
@@ -824,6 +862,27 @@ static int run_session(int ticks)
     }
     if (data.state == STATE_OFF) {
         return 0;
+    }
+    int held_now = 0;
+    if (data.is_host) {
+        if (data.holding && !game_state_is_paused()) {
+            data.holding = 0; // the host started time by hand
+        }
+        if (window_is(WINDOW_CITY)) {
+            data.map_seen = 1;
+            if (!data.had_guest && (data.state == STATE_LISTENING || data.state == STATE_GREETING)) {
+                if (!data.arrived) {
+                    data.arrived = 1;
+                    data.hold_due = 1;
+                    tell_player(TR_COOP_JOIN_ANY_TIME);
+                }
+                if (data.hold_due) {
+                    data.hold_due = 0;
+                    held_now = hold_time();
+                }
+            }
+        }
+        watch_for_kept_out_guest();
     }
     if (data.is_host && data.state == STATE_LOADING) {
         if (!data.snapshot_hash && window_is(WINDOW_CITY)) {
@@ -851,8 +910,9 @@ static int run_session(int ticks)
     if (data.peer != PLATFORM_NET_INVALID && is_timed_out()) {
         drop_peer("no answer");
     }
-    // without a guest, or before one has connected properly, the host plays as usual
-    return !data.is_host || data.state == STATE_LOADING || data.state == STATE_PLAYING;
+    // without a guest, or before one has connected properly, the host plays as usual, though
+    // ticks counted for a frame in which time was stopped are dropped
+    return !data.is_host || data.state == STATE_LOADING || data.state == STATE_PLAYING || held_now;
 }
 
 int coop_city_is_from_host(void)
@@ -864,6 +924,9 @@ void coop_city_replaced(void)
 {
     if (!data.loading_snapshot) {
         city_from_host = 0;
+        // another city, or none: what was done on arriving at the last one is to be done again
+        data.arrived = 0;
+        data.map_seen = 0;
     }
     if (!data.is_host || data.loading_snapshot ||
         (data.state != STATE_LOADING && data.state != STATE_PLAYING) ||
@@ -957,6 +1020,11 @@ int coop_host(const char *address)
     data.step = 0;
     data.differ = 0;
     data.repairs = 0;
+    data.wait_for_guest = 0;
+    data.had_guest = 0;
+    data.arrived = 0;
+    data.hold_due = 0;
+    data.map_seen = 0;
     log_info("Co-op: waiting for a guest on", address, 0);
     return 1;
 }
@@ -1010,6 +1078,39 @@ void coop_close(void)
     data.listener = PLATFORM_NET_INVALID;
     data.state = STATE_OFF;
     data.end_reason[0] = 0; // ended on purpose
+    if (data.holding) {
+        game_state_unpause(); // nobody left to wait for
+        data.holding = 0;
+    }
+    if (data.guest_kept_out) {
+        data.guest_kept_out = 0;
+        window_invalidate();
+    }
+}
+
+void coop_set_wait_for_guest(int wait)
+{
+    data.wait_for_guest = wait;
+    if (!wait && data.holding) {
+        data.holding = 0;
+        game_command_issue(GAME_COMMAND_SET_PAUSED, 0, 0);
+    }
+    data.hold_due = 1; // the choice takes effect on the city in play too
+}
+
+int coop_waits_for_guest(void)
+{
+    return data.wait_for_guest;
+}
+
+int coop_can_wait_for_guest(void)
+{
+    return data.is_host && data.state != STATE_OFF && !data.had_guest;
+}
+
+int coop_guest_is_kept_out(void)
+{
+    return data.guest_kept_out;
 }
 
 coop_status coop_get_status(void)

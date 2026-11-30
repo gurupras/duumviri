@@ -32,6 +32,7 @@ typedef struct {
     int coop_builds;
     int coop_saves;
     int coop_tame;
+    int coop_wait;
     int headless_fixtures;
     int headless_fuzz_events;
     int headless_fuzz_seed;

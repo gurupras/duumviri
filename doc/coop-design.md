@@ -149,14 +149,31 @@ bookmarks and graph. Joining, rejoining and a new mission start the guest with t
 
 **Connection** (`src/net/coop.*`, `src/platform/net.*`, first version) "Play together" in the main
 menu (`src/window/coop.*`) hosts on port 7733 on every network address of the computer, or joins an
-address typed in; the port may be left out, and the address is remembered. While waiting, the host's screen lists up to four IPv4 addresses
+address typed in; the port may be left out, and the address is remembered. Hosting does not wait for
+anyone: the host chooses a city and plays, and the other player joins now or later. Until then the
+host's screen lists up to four IPv4 addresses
 of this computer (interfaces that are up; no loopback or self-assigned ones): first the one used to reach
 other networks, which is the one to type on a home network, then any in 100.64.0.0/10 (Tailscale and
-similar VPNs), then other tunnels, then the rest. The host then starts a
-mission or loads a game as usual, and the guest waits on that screen for the city. The same is
+similar VPNs), then other tunnels, then the rest. "Choose a city" leads to the main menu, to start a
+mission or load a game as usual; a guest who joins earlier waits on that screen for the city. In a
+hosted city the File menu opens the same screen again, over the city and without disturbing it, and a
+message on first reaching the map points there. The same is
 available from the command line: `--host [ADDRESS:]PORT` waits for a guest while the host plays,
 `--join HOST:PORT` joins. A message in the city says when the other player joins or leaves, when
-the host is lost, and when the cities were repaired. Once the host is looking at the
+the host is lost, and when the cities were repaired.
+
+Until a guest has had a city, the host's screen offers to keep time stopped until the other player
+has joined (off when hosting begins). A city then pauses as the host reaches its map, and building
+works. Once the guest has loaded it, a pause command starts time on both. The host can start time by
+hand before that, and clearing the choice does too, as does ending co-op; a city the host had paused
+stays paused. The choice means nothing after a guest has been there, so a guest leaving changes
+nothing.
+
+The city goes to the guest only while the host is on the map, since loading it shows the map. Should
+the host be anywhere else while a city is in play, a label at the top of the screen says the other
+player is waiting, except over an open menu (`coop_guest_is_kept_out()`, drawn with the warnings).
+
+Once the host is looking at the
 city it saves a snapshot, picks a new random seed, and both load them. The host then sends steps
 (commands, then usually one tick) and runs at most 128 steps ahead of the guest. The guest sends
 back a state hash every 25 steps. That limit also caps the speed over a slow link, at about 128
@@ -336,7 +353,9 @@ and draw the city now and then, the guest scrolls around, and the host stops aft
 joins. The host exits with 1 if the cities ever differ. Given to both, `--desync STEP` makes the
 guest run an extra tick, which must be repaired exactly once, and `--rejoin STEP` makes it leave
 and join again. `--new-city STEP` on the host loads SAVE again at that step, after which both must
-play the given number of steps in the new city.
+play the given number of steps in the new city. `--wait` on the host checks the choice to keep time
+stopped before anyone has joined, that time starts once the guest has the city, and, if the guest
+leaves during the run, that the choice no longer stops it.
 
 Given to both, `--builds` instead has the guest place everything the build menu offers, in each
 rotation, and demolish it again (the host first enables the whole menu), reporting what could not be
