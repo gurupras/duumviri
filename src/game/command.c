@@ -307,15 +307,13 @@ static int dispatch_troops(void)
     return 1;
 }
 
-static int set_empire_service(int formation_id, int serving)
+static int set_empire_service(int order_id, int serving)
 {
-    if (formation_id <= 0 || formation_id >= formation_count() || !is_between(serving, 0, 1)) {
+    int formation_id = formation_legion_from_order_id(order_id);
+    if (!formation_id || !is_between(serving, 0, 1)) {
         return 0;
     }
     const formation *m = formation_get(formation_id);
-    if (!m->in_use || !m->is_legion) {
-        return 0;
-    }
     if (m->empire_service != serving) {
         formation_toggle_empire_service(formation_id);
     }
@@ -578,13 +576,14 @@ static int set_barracks_delivery(int building_id, int accepted)
 }
 
 // A legion that takes orders: one in the city that has not left for a distant battle
-static formation *ordered_legion(int formation_id)
+static formation *ordered_legion(int order_id)
 {
-    if (formation_id <= 0 || formation_id >= formation_count()) {
+    int formation_id = formation_legion_from_order_id(order_id);
+    if (!formation_id) {
         return 0;
     }
     formation *m = formation_get(formation_id);
-    return m->in_use && m->is_legion && !m->in_distant_battle ? m : 0;
+    return !m->in_distant_battle ? m : 0;
 }
 
 static int move_legion(int formation_id, int grid_offset)
@@ -1063,8 +1062,20 @@ static void issue(const game_command *command)
     }
 }
 
+static int is_legion_order(game_command_type type)
+{
+    return type == GAME_COMMAND_MOVE_LEGION || type == GAME_COMMAND_RETURN_LEGION_HOME ||
+        type == GAME_COMMAND_RETURN_LEGION_TO_STANDARD || type == GAME_COMMAND_SET_LEGION_LAYOUT ||
+        type == GAME_COMMAND_SET_EMPIRE_SERVICE;
+}
+
 void game_command_issue(game_command_type type, int arg0, int arg1)
 {
+    // The order is for the legion that has this number now, not for one that takes the number before
+    // the order is carried out. 0 stays 0: all legions.
+    if (arg0 && is_legion_order(type)) {
+        arg0 = formation_legion_order_id(arg0);
+    }
     game_command command = { type, { arg0, arg1 } };
     issue(&command);
 }

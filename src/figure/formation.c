@@ -1,5 +1,6 @@
 #include "formation.h"
 
+#include "building/building.h"
 #include "building/count.h"
 #include "building/monument.h"
 #include "city/data_private.h"
@@ -29,6 +30,9 @@
 #define BUFFER_SIZE_FOR_10_LEGIONS 128
 #define CURRENT_BUFFER_SIZE_PER_FORMATION 256
 #define MAX_LEGIONS_REGALIA 20 + 1 // +1 to keep indexing simple with 1 start
+// an order id holds the number of the formation in its lower bits and the legion's fort above them
+#define ORDER_ID_FORMATION_BITS 14
+#define ORDER_ID_FORMATION_MASK ((1 << ORDER_ID_FORMATION_BITS) - 1)
 
 static array(formation) formations;
 static struct {
@@ -36,6 +40,7 @@ static struct {
     int id_last_legion;
     int num_legions;
     unsigned int selected_formation;
+    int selected_order_id;
 } data;
 static int8_t available_regalia[MAX_LEGIONS_REGALIA] = { 1 };
 static void initialize_new_formation(formation *m, unsigned int position)
@@ -215,14 +220,51 @@ int formation_count(void)
     return formations.size;
 }
 
+int formation_legion_order_id(int formation_id)
+{
+    if (formation_id <= 0 || formation_id >= formation_count()) {
+        return -1;
+    }
+    const formation *m = formation_get(formation_id);
+    if (!m->in_use || !m->is_legion) {
+        return -1;
+    }
+    int fort = building_get(m->building_id)->created_sequence;
+    return ((fort + 1) << ORDER_ID_FORMATION_BITS) | formation_id;
+}
+
+int formation_legion_from_order_id(int order_id)
+{
+    if (order_id <= 0) {
+        return 0;
+    }
+    int formation_id = order_id & ORDER_ID_FORMATION_MASK;
+    int current = formation_legion_order_id(formation_id);
+    // a plain formation number means whichever legion has it now
+    if (current < 0 || (order_id != formation_id && order_id != current)) {
+        return 0;
+    }
+    return formation_id;
+}
+
 unsigned int formation_get_selected(void)
 {
+    if (!data.selected_formation ||
+        formation_legion_order_id(data.selected_formation) != data.selected_order_id) {
+        return 0;
+    }
     return data.selected_formation;
+}
+
+int formation_has_selection(void)
+{
+    return data.selected_formation != 0;
 }
 
 void formation_set_selected(int formation_id)
 {
     data.selected_formation = formation_id;
+    data.selected_order_id = formation_legion_order_id(formation_id);
 }
 
 void formation_toggle_empire_service(int formation_id)

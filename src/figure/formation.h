@@ -153,7 +153,29 @@ int formation_create_enemy(figure_type type, int x, int y, int layout, int orien
 formation *formation_get(int formation_id);
 int formation_count(void);
 
+/**
+ * The value orders name a legion by. Unlike its formation number, it does not name another legion
+ * once this one has been disbanded and its number taken again.
+ * @return The order id, or -1 if the formation is not a legion
+ */
+int formation_legion_order_id(int formation_id);
+
+/**
+ * @param order_id An order id, or a formation number for whichever legion has it now
+ * @return The formation number of the legion meant, or 0 if there is no such legion
+ */
+int formation_legion_from_order_id(int order_id);
+
+/**
+ * @return The selected legion, or 0 if none is selected or the selected one is gone
+ */
 unsigned int formation_get_selected(void);
+
+/**
+ * @return Whether a legion was selected, even one that is gone by now
+ */
+int formation_has_selection(void);
+
 void formation_set_selected(int formation_id);
 
 int formation_update_halted_state(formation *m);

@@ -368,6 +368,44 @@ static void check_refused_orders(void)
     expect("barracks delivery for a warehouse", GAME_COMMAND_SET_BARRACKS_DELIVERY, id, 0, 0);
 }
 
+static int last_legion(void)
+{
+    for (int i = formation_count() - 1; i > 0; i--) {
+        const formation *m = formation_get(i);
+        if (m->in_use && m->is_legion) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+static void remove_fort_of(int legion)
+{
+    building *fort = building_get(formation_get(legion)->building_id);
+    building *ground = building_get(fort->next_part_building_id);
+    map_building_tiles_remove(ground->id, ground->x, ground->y);
+    map_building_tiles_remove(fort->id, fort->x, fort->y);
+    building_delete(ground);
+    building_delete(fort);
+}
+
+// An order for a disbanded legion must not reach a new one that takes its number
+static void check_orders_for_gone_legion(void)
+{
+    add_legion();
+    int legion = last_legion();
+    int order = formation_legion_order_id(legion);
+    expect("order naming a legion", GAME_COMMAND_RETURN_LEGION_HOME, order, 0, 1);
+    remove_fort_of(legion);
+    expect("order for a disbanded legion", GAME_COMMAND_RETURN_LEGION_HOME, order, 0, 0);
+    add_legion();
+    require("legion number not taken again", last_legion() == legion);
+    expect("layout for the disbanded legion", GAME_COMMAND_SET_LEGION_LAYOUT, order, FORMATION_DOUBLE_LINE_1, 0);
+    expect("empire service for the disbanded legion", GAME_COMMAND_SET_EMPIRE_SERVICE, order, 1, 0);
+    expect("order for its successor", GAME_COMMAND_RETURN_LEGION_HOME, formation_legion_order_id(legion), 0, 1);
+    remove_fort_of(legion);
+}
+
 static void set_up_legion_orders(void)
 {
     if (!first_legion_at_home()) {
@@ -384,6 +422,7 @@ static void set_up_legion_orders(void)
     expect("legion home", GAME_COMMAND_RETURN_LEGION_HOME, legion, 0, 1);
     expect("every legion home", GAME_COMMAND_RETURN_LEGION_HOME, 0, 0, 1);
     expect("every legion to its standard", GAME_COMMAND_RETURN_LEGION_TO_STANDARD, 0, 0, 1);
+    check_orders_for_gone_legion();
 }
 
 static void expect_paste(const char *what, int building_id, int applies)

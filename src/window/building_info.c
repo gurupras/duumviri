@@ -99,6 +99,7 @@ static unsigned int focus_image_button_id;
 static unsigned int focus_mothball_image_button_id;
 static unsigned int focus_monument_construction_button_id;
 static int original_overlay;
+static int shown_legion_order_id;
 static int previous_overlay;
 
 static void init_context_buttons(building_info_context *c)
@@ -558,6 +559,9 @@ static void init(int grid_offset)
         (screen_height() <= 720 && b->type == BUILDING_GRAND_TEMPLE_MARS)) { // longest window is mars grand temple at 736px height
         context.height_blocks = calc_bound(context.height_blocks, 0, 26);
     }
+    if (context.type == BUILDING_INFO_LEGION) {
+        shown_legion_order_id = formation_legion_order_id(context.formation_id);
+    }
     const building *shown = building_get(context.building_id);
     context.building_sequence = shown->created_sequence;
     context.building_type = shown->type;
@@ -582,7 +586,13 @@ static void init(int grid_offset)
 // can take the number of the one it is about
 static int shown_building_is_gone(void)
 {
-    if (!building_construction_is_shared() || context.type != BUILDING_INFO_BUILDING) {
+    if (!building_construction_is_shared()) {
+        return 0;
+    }
+    if (context.type == BUILDING_INFO_LEGION) {
+        return formation_legion_order_id(context.formation_id) != shown_legion_order_id;
+    }
+    if (context.type != BUILDING_INFO_BUILDING) {
         return 0;
     }
     const building *b = building_get(context.building_id);

@@ -923,8 +923,22 @@ static void handle_input(const mouse *m, const hotkeys *h)
     widget_city_handle_input(m, h);
 }
 
+static void leave_military_view(void)
+{
+    formation_set_selected(0);
+    if (config_get(CONFIG_UI_SHOW_MILITARY_SIDEBAR) && widget_sidebar_military_exit()) {
+        return;
+    }
+    window_city_show();
+}
+
 static void handle_input_military(const mouse *m, const hotkeys *h)
 {
+    // in a shared city the other player can disband the legion
+    if (!formation_get_selected()) {
+        leave_military_view();
+        return;
+    }
     handle_hotkeys(h);
     if (widget_top_menu_handle_input(m, h)) {
         return;
@@ -994,7 +1008,7 @@ void window_city_draw(void)
 void window_city_show(void)
 {
     show_roamers_for_overlay(game_state_overlay());
-    if (formation_get_selected()) {
+    if (formation_has_selection()) {
         formation_set_selected(0);
         if (config_get(CONFIG_UI_SHOW_MILITARY_SIDEBAR) && widget_sidebar_military_exit()) {
             return;
