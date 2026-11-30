@@ -14,6 +14,7 @@ typedef struct {
     int new_city_step; // host: loads the save file again at this step, which the guest must follow
     int builds; // both: only the guest acts, placing and demolishing everything the build menu offers
     int saves; // both: save the city in every way a player can, and print what was saved
+    int tame; // both: only input a city survives, and the host reports how the city is doing
 } headless_coop_options;
 
 /**
