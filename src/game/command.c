@@ -905,7 +905,7 @@ int game_command_is_host_only(game_command_type type)
         type == GAME_COMMAND_CHEAT;
 }
 
-int game_command_execute(const game_command *command)
+static int execute(const game_command *command)
 {
     int arg0 = command->args[0];
     int arg1 = command->args[1];
@@ -1043,6 +1043,16 @@ int game_command_execute(const game_command *command)
         default:
             return 0;
     }
+}
+
+int game_command_execute(const game_command *command)
+{
+    int applied = execute(command);
+    if (applied) {
+        // an open window may show what changed, and in co-op the change arrives after it was drawn
+        window_request_refresh();
+    }
+    return applied;
 }
 
 int game_command_execute_for_other(const game_command *command)
