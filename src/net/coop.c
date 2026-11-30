@@ -4,6 +4,7 @@
 #include "building/construction.h"
 #include "city/message.h"
 #include "city/mission.h"
+#include "city/population.h"
 #include "city/view.h"
 #include "city/warning.h"
 #include "core/buffer.h"
@@ -11,6 +12,7 @@
 #include "core/log.h"
 #include "core/random.h"
 #include "core/time.h"
+#include "empire/empire.h"
 #include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
@@ -22,6 +24,7 @@
 #include "game/undo.h"
 #include "graphics/video.h"
 #include "graphics/window.h"
+#include "map/bookmark.h"
 #include "platform/file_manager.h"
 #include "platform/net.h"
 #include "sound/speech.h"
@@ -433,6 +436,37 @@ static void receive_hello(buffer *buf, size_t size)
     data.snapshot_hash = 0;
 }
 
+// What the save holds about one player's screen
+typedef struct {
+    int camera_x;
+    int camera_y;
+    int graph_order;
+    uint8_t bookmarks[32];
+    uint8_t empire_map[12];
+} own_view;
+
+static void keep_own_view(own_view *view)
+{
+    buffer buf;
+    city_view_get_camera(&view->camera_x, &view->camera_y);
+    view->graph_order = city_population_graph_order();
+    buffer_init(&buf, view->bookmarks, sizeof(view->bookmarks));
+    map_bookmark_save_state(&buf);
+    buffer_init(&buf, view->empire_map, sizeof(view->empire_map));
+    empire_save_state(&buf);
+}
+
+static void restore_own_view(own_view *view)
+{
+    buffer buf;
+    city_view_set_camera(view->camera_x, view->camera_y);
+    city_population_set_graph_order(view->graph_order);
+    buffer_init(&buf, view->bookmarks, sizeof(view->bookmarks));
+    map_bookmark_load_state(&buf);
+    buffer_init(&buf, view->empire_map, sizeof(view->empire_map));
+    empire_load_state(&buf);
+}
+
 static void receive_snapshot(const uint8_t *payload, size_t size)
 {
     if (data.state != STATE_GREETING && data.state != STATE_PLAYING) {
@@ -459,18 +493,18 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
     }
     sound_speech_stop();
     uint32_t interval = buffer_read_u32(&buf);
-    // a repair must not move the guest's view to where the host is looking
+    // a repair must leave the guest's screen alone, not copy the host's
     int repair = buffer_read_u32(&buf) && data.state == STATE_PLAYING;
     int paused = buffer_read_u32(&buf);
     int speed = buffer_read_u32(&buf);
-    int camera_x, camera_y;
-    city_view_get_camera(&camera_x, &camera_y);
+    own_view view;
+    keep_own_view(&view);
     if (!written || !interval || !game_rules_use(&buf) || !load_snapshot(seed, paused, speed)) {
         drop_peer("unable to load the city");
         return;
     }
     if (repair) {
-        city_view_set_camera(camera_x, camera_y);
+        restore_own_view(&view);
         tell_player(TR_COOP_REPAIRING);
     } else {
         // popups still waiting belong to the last city

@@ -3,10 +3,13 @@
 #include "building/building.h"
 #include "building/construction.h"
 #include "building/construction_clear.h"
+#include "city/population.h"
 #include "city/view.h"
+#include "core/buffer.h"
 #include "core/config.h"
 #include "core/random.h"
 #include "core/time.h"
+#include "empire/empire.h"
 #include "game/animation.h"
 #include "game/command.h"
 #include "game/file.h"
@@ -15,12 +18,14 @@
 #include "game/system.h"
 #include "game/tick.h"
 #include "graphics/window.h"
+#include "map/bookmark.h"
 #include "map/grid.h"
 #include "net/coop.h"
 #include "window/city.h"
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
 
 #define FRAMES_PER_COMMAND 3
 #define FRAMES_PER_DRAW 20
@@ -266,6 +271,32 @@ static void change_own_rules(void)
     config_set(CONFIG_GP_CH_DEFAULT_GAME_SPEED, !config_get(CONFIG_GP_CH_DEFAULT_GAME_SPEED));
 }
 
+#define OWN_VIEW_SIZE (32 + 12 + 4)
+
+static void read_own_view(uint8_t *view)
+{
+    buffer buf;
+    buffer_init(&buf, view, OWN_VIEW_SIZE);
+    map_bookmark_save_state(&buf);
+    empire_save_state(&buf);
+    buffer_write_i32(&buf, city_population_graph_order());
+}
+
+// Bookmarks, empire map and graph choices that the host does not have
+static void change_own_view(uint8_t *view)
+{
+    buffer buf;
+    buffer_init(&buf, view, OWN_VIEW_SIZE);
+    for (int i = 0; i < 11; i++) {
+        buffer_write_i32(&buf, 20 + i);
+    }
+    buffer_reset(&buf);
+    map_bookmark_load_state(&buf);
+    empire_load_state(&buf);
+    city_population_set_graph_order(!city_population_graph_order());
+    read_own_view(view);
+}
+
 static int run_guest(const headless_coop_options *options)
 {
     change_own_rules();
@@ -274,6 +305,9 @@ static int run_guest(const headless_coop_options *options)
     }
     int joined = 0;
     int desynced = 0;
+    int repaired = 0;
+    int view_lost = 0;
+    uint8_t own_view[OWN_VIEW_SIZE];
     int rejoined = 0;
     unsigned int last_step = 0;
     time_millis last_progress = system_get_ticks();
@@ -292,7 +326,15 @@ static int run_guest(const headless_coop_options *options)
             building_construction_lift_preview();
             game_tick_run();
             building_construction_redraw_preview();
+            change_own_view(own_view);
             desynced = 1;
+        }
+        // the repaired city starts counting its steps again
+        if (desynced && !repaired && coop_step_count() < (unsigned int) options->desync_step) {
+            uint8_t view[OWN_VIEW_SIZE];
+            read_own_view(view);
+            view_lost = memcmp(view, own_view, OWN_VIEW_SIZE) != 0;
+            repaired = 1;
         }
         if (options->rejoin_step && !rejoined && coop_step_count() >= (unsigned int) options->rejoin_step) {
             coop_close();
@@ -320,6 +362,10 @@ static int run_guest(const headless_coop_options *options)
     printf("coop: guest %s after %u steps, %u drags, %u builds and %u turns (%u in a drag)\n",
         joined ? "left" : "never joined", coop_step_count(), drags, builds, turns, turns_in_drag);
     coop_close();
+    if (view_lost) {
+        printf("coop: the repair replaced the guest's own bookmarks, empire map or graph\n");
+        return 1;
+    }
     if (joined && checking_builds) {
         return game_headless_coop_builds_report();
     }
