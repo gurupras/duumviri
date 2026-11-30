@@ -226,6 +226,8 @@ issues a command instead of placing directly.
   building again later succeeds. The command then returns 1. Only buildings that animals can block
   matter here: single buildings and reservoirs.
 - City warnings raised while it runs, such as why nothing was built, show only to the player who gave it: each command in a step says whether the guest gave it, and the other machine runs it with those warnings muted (city message alerts still show to both).
+- Open windows redraw after every command that changes the city, so they show what the other player
+  chose.
 - A building info window closes when the other player removes or replaces the building it is about,
   so its orders cannot reach another one (a new building can take the freed number and is told apart
   by `created_sequence`).
@@ -237,7 +239,8 @@ issues a command instead of placing directly.
   building windows and popups that change the city have commands of their own: the city mint's output,
   a grand temple's module (charged once even if both players pick one), recalling depot carts,
   holding games (which games are selected is the window's own until then) and the race bet (the
-  first one counts).
+  first one counts: an open bet window shows it, and a second bet given in the same moment gets a
+  warning).
 - Placement reads gameplay options (clearing trees, gates, roads under warehouses, bridges,
   wolves, grand temples, barracks), which are the host's on both machines (see "Rules").
 - The tile numbers assume both machines view the city from the same side (shared rotation).

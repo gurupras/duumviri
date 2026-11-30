@@ -2428,7 +2428,8 @@ static translation_string all_strings[] = {
     {TR_COOP_HOST_ONLY_MESSAGE, "Only the host can load a game or restart the mission."},
     {TR_COOP_OWN_ADDRESS, "This computer's addresses:"},
     {TR_COOP_WAITING_FOR_HOST, "Waiting for the host to choose what comes next."},
-    {TR_COOP_HOST_DECIDES, "The host decides what comes next."}
+    {TR_COOP_HOST_DECIDES, "The host decides what comes next."},
+    {TR_WARNING_RACE_BET_ALREADY_PLACED, "A bet has already been placed on this race."}
 };
 
 void translation_english(const translation_string **strings, int *num_strings)
