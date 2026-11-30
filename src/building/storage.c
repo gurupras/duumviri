@@ -618,6 +618,17 @@ static int states_remap(int state)
     }
 }
 
+// A save from before a resource existed has nothing for it, which leaves a quantity of 0. No order can
+// ask for 0, and a storage with it takes none of that resource even when set to accept it.
+static void set_missing_quantities(building_storage *storage)
+{
+    for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+        if (!storage->resource_state[r].quantity) {
+            storage->resource_state[r].quantity = BUILDING_STORAGE_QUANTITY_MAX;
+        }
+    }
+}
+
 void building_storage_load_state(buffer *buf, int version)
 {
     int storage_buf_size;
@@ -664,6 +675,7 @@ void building_storage_load_state(buffer *buf, int version)
             }
 
             if (s->in_use) {
+                set_missing_quantities(&s->storage);
                 highest_id_in_use = i;
             }
         }
@@ -716,6 +728,7 @@ void building_storage_load_state(buffer *buf, int version)
         }
 
         if (s->in_use) {
+            set_missing_quantities(&s->storage);
             highest_id_in_use = i;
         }
     }
