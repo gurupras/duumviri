@@ -501,6 +501,8 @@ static int fuzz_start(const headless_fuzz_options *options, const start_window *
     data.random = options->seed * 2654435761u + (unsigned int) index;
     data.now = 0;
     memset(data.hovered, 0, sizeof(data.hovered));
+    // every window leads back to the city, which takes long to sweep and has a start of its own
+    data.hovered[WINDOW_CITY] = start->type != START_FUNCTION || start->show != window_city_show;
     srand(options->seed);
     printf("START %s\n", start->name);
     fflush(stdout);
