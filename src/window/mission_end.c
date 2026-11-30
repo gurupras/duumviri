@@ -3,6 +3,7 @@
 #include "assets/assets.h"
 #include "city/emperor.h"
 #include "city/finance.h"
+#include "city/message.h"
 #include "city/population.h"
 #include "city/ratings.h"
 #include "city/victory.h"
@@ -287,6 +288,8 @@ static void draw_foreground(void)
 // In a co-op game the host chooses what comes next, and the guest waits in the city for it
 static void wait_for_the_host(void)
 {
+    // such as the news of the firing, which this player has just seen the end of
+    city_message_clear_queue();
     window_city_show();
     sound_music_update(1);
     city_warning_show_custom(translation_for(TR_COOP_WAITING_FOR_HOST), NEW_WARNING_SLOT);

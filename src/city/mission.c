@@ -17,6 +17,11 @@ int city_mission_should_save_start(void)
     }
 }
 
+int city_mission_is_starting(void)
+{
+    return !city_data.mission.start_saved_game_written;
+}
+
 void city_mission_tutorial_set_fire_message_shown(int shown)
 {
     city_data.mission.tutorial_fire_message_shown = shown;

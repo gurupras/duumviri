@@ -255,6 +255,12 @@ videos, sounds and pictures, and a city it saves on its own does not belong to t
   cities, on the host, and reach the guest with the new city. While the host prepares that city,
   looking a mission up sets the governor's rank as it does alone. Reviewing the briefing no longer
   processes the scenario's events again.
+- A guest receiving a city that has not run since the briefing is shown that briefing, as its review,
+  and then the messages the city already holds, such as the governor's new rank, as popups. Both are
+  on its own screen; closing a popup marks the message read through the usual command. A new city
+  drops popups still waiting from the last one, and so does leaving a mission end screen, so a firing
+  already seen is not announced again. A repair, or joining a city already running, shows none of
+  this.
 - The start of a mission is saved by both players after the same step, since the city records that
   it was done. Each writes its own file and never overwrites one.
 - Before the host loads a game or starts a scenario, and before it leaves the city (the mission end
