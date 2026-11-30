@@ -239,6 +239,7 @@ static struct {
     int caravanserai_button_y_offset;
     int y_permission_buttons;
     resource_list stored_resources;
+    trade_policy shown_policy; // the policy in force when the trade policy popup opened
 } data;
 
 uint8_t quantity_full_button_text[] = "32";
@@ -1784,12 +1785,20 @@ static void apply_policy_land(int selected_policy)
     sound_speech_play_file(land_trade_policy.wav_file);
 }
 
+static int land_policy_is_outdated(void)
+{
+    return city_trade_policy_get(LAND_TRADE_POLICY) != data.shown_policy ||
+        !building_monument_working(BUILDING_CARAVANSERAI);
+}
+
 static void button_caravanserai_policy(const generic_button *button)
 {
     if (building_monument_working(BUILDING_CARAVANSERAI)) {
+        data.shown_policy = city_trade_policy_get(LAND_TRADE_POLICY);
         window_option_popup_show(land_trade_policy.title, land_trade_policy.subtitle,
-            &land_trade_policy.items[1], 3, apply_policy_land, city_trade_policy_get(LAND_TRADE_POLICY),
+            &land_trade_policy.items[1], 3, apply_policy_land, data.shown_policy,
             TRADE_POLICY_COST, OPTION_MENU_SMALL_ROW);
+        window_option_popup_close_when(land_policy_is_outdated);
     }
 }
 
@@ -1891,12 +1900,20 @@ static void apply_policy_sea(int selected_policy)
     sound_speech_play_file(sea_trade_policy.wav_file);
 }
 
+static int sea_policy_is_outdated(void)
+{
+    return city_trade_policy_get(SEA_TRADE_POLICY) != data.shown_policy ||
+        !building_monument_working(BUILDING_LIGHTHOUSE);
+}
+
 static void button_lighthouse_policy(const generic_button *button)
 {
     if (building_monument_working(BUILDING_LIGHTHOUSE)) {
+        data.shown_policy = city_trade_policy_get(SEA_TRADE_POLICY);
         window_option_popup_show(sea_trade_policy.title, sea_trade_policy.subtitle,
-            &sea_trade_policy.items[1], 3, apply_policy_sea, city_trade_policy_get(SEA_TRADE_POLICY),
+            &sea_trade_policy.items[1], 3, apply_policy_sea, data.shown_policy,
             TRADE_POLICY_COST, OPTION_MENU_SMALL_ROW);
+        window_option_popup_close_when(sea_policy_is_outdated);
     }
 }
 

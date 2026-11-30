@@ -43,6 +43,7 @@ static struct {
     const uint8_t *custom_title;
     const uint8_t *custom_text;
     const uint8_t *checkbox_text;
+    int (*is_outdated)(void);
 } data;
 
 static int init(const uint8_t *custom_title, const uint8_t *custom_text,
@@ -53,6 +54,7 @@ static int init(const uint8_t *custom_title, const uint8_t *custom_text,
         return 0;
     }
     data.ok_clicked = 0;
+    data.is_outdated = 0;
     data.close_func = close_func;
     data.has_buttons = has_ok_cancel_buttons;
     data.custom_title = custom_title;
@@ -106,6 +108,12 @@ static void draw_foreground(void)
 
 static void handle_input(const mouse *m, const hotkeys *h)
 {
+    // looked at before the buttons, so that no click answers a question that no longer applies
+    if (data.is_outdated && data.is_outdated()) {
+        window_go_back();
+        data.close_func(0, 0);
+        return;
+    }
     if (data.checkbox_text && generic_buttons_handle_mouse(mouse_in_dialog(m), 0, 0, &checkbox, 1, &data.has_focus)) {
         return;
     }
@@ -171,4 +179,9 @@ void window_popup_dialog_show_confirmation(const uint8_t *custom_title, const ui
         };
         window_show(&window);
     }
+}
+
+void window_popup_dialog_close_when(int (*is_outdated)(void))
+{
+    data.is_outdated = is_outdated;
 }

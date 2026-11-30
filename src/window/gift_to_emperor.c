@@ -29,6 +29,8 @@ static generic_button buttons[] = {
 static unsigned int focus_button_id;
 
 static int selected_gift;
+// which gift of each size was on offer when the window opened: sending one moves its size on
+static int offered_gifts[GIFT_LAVISH + 1];
 
 static void init(void)
 {
@@ -37,6 +39,19 @@ static void init(void)
     while (selected_gift > GIFT_MODEST && !city_emperor_can_send_gift(selected_gift)) {
         selected_gift--;
     }
+    for (int size = GIFT_MODEST; size <= GIFT_LAVISH; size++) {
+        offered_gifts[size] = city_emperor_get_gift(size)->id;
+    }
+}
+
+static int a_gift_was_sent(void)
+{
+    for (int size = GIFT_MODEST; size <= GIFT_LAVISH; size++) {
+        if (city_emperor_get_gift(size)->id != offered_gifts[size]) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void draw_background(void)
@@ -105,6 +120,11 @@ static void draw_foreground(void)
 
 static void handle_input(const mouse *m, const hotkeys *h)
 {
+    // in co-op the other player may send a gift while this one is choosing
+    if (a_gift_was_sent()) {
+        window_advisors_show();
+        return;
+    }
     if (generic_buttons_handle_mouse(mouse_in_dialog(m), 0, 0, buttons, 5, &focus_button_id)) {
         return;
     }

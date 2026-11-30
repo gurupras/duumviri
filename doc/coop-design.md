@@ -210,7 +210,11 @@ backups, property bitfields and routing grids.
   redraws when `coop_run()` is done, and cancels a drag before loading.
 - Lift or cancel the drag before loading a city, or the old city's map is written over the new one.
 - The build sound is played when the command is applied, so a refused build is silent.
-- The popup choosing a temple's upgrade closes once the other player has chosen or the temple is gone.
+- Popups and windows asking about something that no longer applies close as if cancelled: a temple's
+  upgrade (chosen, or the temple gone), a trade policy (changed, or its monument stops working),
+  opening a trade route (opened), sending goods or troops (sent, or no longer possible), the city
+  mint's output (changed, or the mint gone), the festival and games windows (one ordered) and the
+  gift window (a gift sent). The donation window lowers its amount to what is left in savings.
 - Since time runs during a drag, message popups wait until the player lets go. Should another window
   open over a drag all the same, such as the victory dialog or one opened with a key, the drag is
   dropped on return to the city, so a later click cannot build from where it started.
