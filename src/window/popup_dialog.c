@@ -13,6 +13,7 @@
 #include "graphics/window.h"
 #include "input/input.h"
 #include "translation/translation.h"
+#include "window/city.h"
 
 #define GROUP 5
 
@@ -94,6 +95,7 @@ static void draw_background(void)
 
 static void draw_foreground(void)
 {
+    window_city_keep_map_current();
     graphics_in_dialog();
     if (data.checkbox_text) {
         button_border_draw(data.checkbox_start_width, 180, CHECKBOX_CHECK_SIZE, CHECKBOX_CHECK_SIZE, data.has_focus);

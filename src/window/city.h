@@ -9,6 +9,12 @@ void window_city_draw_all(void);
 void window_city_draw_panels(void);
 void window_city_draw(void);
 
+/**
+ * For a popup that draws the map behind itself only when all of it is redrawn: asks for that once
+ * the city has moved on, as it does behind a popup in a shared game
+ */
+void window_city_keep_map_current(void);
+
 void window_city_show(void);
 
 void window_city_military_show(int legion_formation_id);

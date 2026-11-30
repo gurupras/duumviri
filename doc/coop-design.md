@@ -282,6 +282,10 @@ issues a command instead of placing directly.
 - City warnings raised while it runs, such as why nothing was built, show only to the player who gave it: each command in a step says whether the guest gave it, and the other machine runs it with those warnings muted (city message alerts still show to both).
 - Open windows redraw after every command that changes the city, so they show what the other player
   chose.
+- Message and confirmation popups also redraw once the city's time has moved on. A popup draws the
+  map behind itself only when all of it is redrawn, which was enough while an open popup stopped time.
+  Other windows that stay still over the map, such as building info and the message list, redraw only
+  after commands.
 - A building info window closes when the other player removes or replaces the building it is about,
   so its orders cannot reach another one (a new building can take the freed number and is told apart
   by `created_sequence`).
