@@ -306,7 +306,8 @@ static void draw_foreground(void)
         }
     }
     widget_city_draw_construction_cost_and_size();
-    if (window_is(WINDOW_CITY)) {
+    // a popup would take the release of the button from a drag
+    if (window_is(WINDOW_CITY) && !building_construction_in_progress()) {
         city_message_process_queue();
     }
 }

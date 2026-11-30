@@ -1,5 +1,6 @@
 #include "message.h"
 
+#include "building/construction.h"
 #include "city/warning.h"
 #include "core/config.h"
 #include "core/encoding.h"
@@ -234,7 +235,8 @@ void city_message_post(int use_popup, int message_type, int param1, int param2)
     if (is_invasion_message(msg->message_type) && setting_game_speed() > 70) {
         setting_set_default_game_speed();
     }
-    if (!popups_deferred && ((use_popup && window_is(WINDOW_CITY)) || window_is(WINDOW_BUILDING_INFO))) {
+    int city_is_free = window_is(WINDOW_CITY) && !building_construction_player_is_dragging();
+    if (!popups_deferred && ((use_popup && city_is_free) || window_is(WINDOW_BUILDING_INFO))) {
         show_message_popup(id);
     } else if (use_popup) {
         // add to queue to be processed when player returns to city

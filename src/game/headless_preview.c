@@ -12,6 +12,7 @@
 #include "city/message.h"
 #include "city/view.h"
 #include "core/array.h"
+#include "core/config.h"
 #include "core/direction.h"
 #include "core/random.h"
 #include "core/time.h"
@@ -36,6 +37,7 @@
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "window/city.h"
+#include "window/message_list.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -1476,6 +1478,124 @@ static void random_play(void)
     }
 }
 
+// Drags a road across open land with the mouse, leaving the button held. x and y get where it ends.
+static int hold_road_drag(int *x, int *y)
+{
+    for (int attempt = 0; attempt < INTERFACE_CANDIDATES; attempt++) {
+        int tile_x, tile_y;
+        if (!pick_anchor(ON_OPEN_LAND, &tile_x, &tile_y)) {
+            break;
+        }
+        window_city_show();
+        building_construction_set_type(BUILDING_ROAD, 0);
+        city_view_go_to_grid_offset(map_grid_offset(tile_x, tile_y));
+        mouse_set_position(screen_width() / 3, screen_height() / 2);
+        frame();
+        point from, to;
+        if (!find_on_screen(tile_x, tile_y, &from) || !find_on_screen(tile_x + 3, tile_y, &to)) {
+            continue;
+        }
+        mouse_set_position(from.x, from.y);
+        frame();
+        mouse_set_left_down(1);
+        frame();
+        mouse_set_position(to.x, to.y);
+        frame();
+        if (building_construction_in_progress()) {
+            *x = to.x;
+            *y = to.y;
+            return 1;
+        }
+        mouse_set_left_down(0);
+        frame();
+    }
+    return 0;
+}
+
+/**
+ * Time runs while a player of a shared city drags, so things happen meanwhile. A message waits for
+ * the drag to end, and a window that opens anyway leaves no drag behind to build with the next click.
+ */
+static int check_interrupted_drag(void)
+{
+    if (!load_city()) {
+        return -1;
+    }
+    if (!building_menu_is_enabled(BUILDING_ROAD)) {
+        printf("DRAG: not tested (no roads in this city's menu)\n");
+        return 0;
+    }
+    int x, y, failed = 0;
+    seed = options->clock_seed * 4099u;
+    for (int i = 0; i < MESSAGE_FRAMES; i++) {
+        city_message_process_queue();
+    }
+    window_city_show();
+    int alerts = config_get(CONFIG_UI_MESSAGE_ALERTS);
+    config_set(CONFIG_UI_MESSAGE_ALERTS, 0);
+    building_construction_set_shared(1);
+    game_command_set_handler(queue_command);
+
+    int started = hold_road_drag(&x, &y);
+    played.count = 0;
+    building_construction_lift_preview();
+    city_message_post(1, MESSAGE_ROME_RAISES_WAGES, 0, 0);
+    building_construction_redraw_preview();
+    for (int i = 0; i < 20; i++) {
+        frame();
+    }
+    if (!window_is(WINDOW_CITY) || !building_construction_in_progress()) {
+        printf("DRAG: a message interrupted the drag\n");
+        failed++;
+    }
+    window_city_show();
+    mouse_set_left_down(0);
+    frame();
+    int builds = 0;
+    for (int i = 0; i < played.count; i++) {
+        builds += played.command[i].type == GAME_COMMAND_BUILD;
+    }
+    for (int i = 0; i < MESSAGE_FRAMES && window_is(WINDOW_CITY); i++) {
+        frame();
+    }
+    if (builds != 1 || window_is(WINDOW_CITY)) {
+        printf("DRAG: letting go issued %d builds and %s the waiting message\n", builds,
+            window_is(WINDOW_CITY) ? "did not show" : "showed");
+        failed++;
+    }
+
+    started &= hold_road_drag(&x, &y);
+    window_message_list_show();
+    frame();
+    mouse_set_left_down(0);
+    frame();
+    played.count = 0;
+    window_city_show();
+    frame();
+    mouse_set_position(x - 90, y + 60);
+    frame();
+    int still_dragging = building_construction_in_progress();
+    if (still_dragging || played.count || building_construction_type() != BUILDING_ROAD) {
+        printf("DRAG: after a window took the release: dragging %d, %d commands, tool %d\n", still_dragging,
+            played.count, building_construction_type());
+        failed++;
+    }
+
+    if (!started) {
+        printf("DRAG: holding the button started no drag\n");
+        failed++;
+    }
+
+    building_construction_cancel();
+    building_construction_clear_type();
+    game_command_set_handler(0);
+    building_construction_set_shared(0);
+    config_set(CONFIG_UI_MESSAGE_ALERTS, alerts);
+    printf("headless: 2 interrupted drags tested, %d failures\n", failed);
+    fflush(stdout);
+    return failed;
+}
+
 /**
  * Plays with every tool of the build menu through the mouse and keys in a shared city, where
  * nothing may change the city but the commands this issues.
@@ -1575,6 +1695,11 @@ int game_headless_preview_run(const headless_options *headless)
         return 2;
     }
     build_failures += play_failures;
+    int drag_failures = check_interrupted_drag();
+    if (drag_failures < 0) {
+        return 2;
+    }
+    build_failures += drag_failures;
     int scenarios = 0, failed = 0, unlifted_noticed = 0, preview_only = 0, untested_tools = 0;
     building_construction_set_shared(1);
     for (int i = 0; i < COUNT_OF(TOOLS); i++) {
