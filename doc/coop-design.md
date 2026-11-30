@@ -91,6 +91,8 @@ accepting a victory or going on to govern does that, on both machines at the sam
 Left: animation fields written by drawing and mission briefing loading the scenario while drawing.
 Showing a message popup marks the message read through a command; the queue of waiting popups is
 each player's own.
+Showing where a building's walkers would go (a personal option) searches real routes, so it puts
+back the count of routes searched and the list of paths, which are saved with the city.
 
 **Commands (roughly 100, against 35 in the fork)**
 Construction about 10, building settings 33, military 15, trade 13, imperial requests 6,
@@ -390,7 +392,8 @@ lines.
 `--previews` first places drags of many building tools both directly and as build commands, with
 the executing side holding another tool's preview, and compares the saved city and passability grids.
 It also checks that bad build commands, and random ones that are refused, change neither, and
-that building over resting sheep moves them. With every tool of the build menu it also moves,
+that building over resting sheep moves them. It shows the walkers' paths of every building in the
+save, which may change neither. With every tool of the build menu it also moves,
 drags, presses keys and answers questions at random, where the city may only change through the
 commands this issues. Then it plays drags twice, with and without
 previewing, while a second player builds and issues commands, and compares the same after every

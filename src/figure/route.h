@@ -8,6 +8,13 @@ void figure_route_clear_all(void);
 
 void figure_route_clean(void);
 
+/**
+ * The number of paths kept, which is saved with the city. Someone who borrows paths without
+ * changing the city, as the roaming path preview does, puts it back afterwards
+ */
+unsigned int figure_route_count(void);
+void figure_route_set_count(unsigned int count);
+
 void figure_route_add(figure *f);
 
 void figure_route_remove(figure *f);
