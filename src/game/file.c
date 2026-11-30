@@ -361,6 +361,10 @@ static int start_scenario(const uint8_t *scenario_name, const char *scenario_fil
             return 0;
         }
     }
+    if (!is_save_game) {
+        // not part of the campaign that the last city may have named
+        game_campaign_clear();
+    }
     scenario_set_player_name(setting_player_name());
 
     scenario_set_campaign_mission(mission);
@@ -481,9 +485,7 @@ int game_file_load_saved_game(const char *filename)
         game_campaign_restore();
         return result;
     }
-    if (!game_campaign_is_active()) {
-        game_campaign_clear();
-    }
+    game_campaign_drop_suspended();
     check_backward_compatibility();
     initialize_saved_game();
     building_storage_reset_building_ids();

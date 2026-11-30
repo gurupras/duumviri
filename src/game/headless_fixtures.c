@@ -724,20 +724,28 @@ static void set_up_cheats(void)
         !game_cheat_disabled_legions_consumption());
 }
 
-// A guest without the campaign's files writes no campaign name, which the cities must not differ by
+// A player without the campaign's files keeps the name the city came with, for later saves, and
+// the cities must not differ by the name
 static void check_campaign_files_not_needed(void)
 {
     int was_active = game_campaign_is_active();
+    char name[FILE_NAME_MAX];
+    snprintf(name, FILE_NAME_MAX, "%s", game_campaign_get_name());
     if (!was_active) {
         game_campaign_load(CAMPAIGN_ORIGINAL_NAME);
     }
     uint64_t with_campaign = coop_state_hash();
     game_campaign_suspend();
     require("city differs without the campaign's files", coop_state_hash() == with_campaign);
+    const char *absent = "no such campaign";
+    require("campaign without files loaded", !game_campaign_load(absent));
+    game_campaign_drop_suspended();
+    require("name of a campaign without files lost", strcmp(game_campaign_get_name(), absent) == 0);
+    game_campaign_suspend();
+    require("name kept for the next city", !*game_campaign_get_name());
     game_campaign_restore();
-    if (!was_active) {
-        game_campaign_clear();
-    }
+    require("name not restored", strcmp(game_campaign_get_name(), absent) == 0);
+    game_campaign_load(name);
 }
 
 int game_headless_fixtures_apply(int print)

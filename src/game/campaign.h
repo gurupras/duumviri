@@ -69,7 +69,8 @@ int game_campaign_is_original(void);
 
 /**
  * Gets the campaign filename.
- * @return The campaign filename if the campaign is active, 0 otherwise.
+ * @return The filename of the active campaign, or of the loaded city's campaign if its files could
+ *         not be loaded, or an empty string.
  */
 const char *game_campaign_get_name(void);
 
@@ -154,6 +155,12 @@ void game_campaign_suspend(void);
  * Restores a suspended campaign.
  */
 void game_campaign_restore(void);
+
+/**
+ * Forgets a suspended campaign. A campaign that could not be loaded since keeps its name, so
+ * that saves of the city still say which campaign it belongs to.
+ */
+void game_campaign_drop_suspended(void);
 
 /**
  * Clears the campaign data.
