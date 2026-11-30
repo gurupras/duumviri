@@ -20,6 +20,7 @@
 #include "graphics/renderer.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
+#include "platform/renderer.h"
 #include "window/advisors.h"
 #include "window/building_info.h"
 #include "window/city.h"
@@ -301,6 +302,7 @@ static void draw_frames(time_millis *now)
         *now += SWEEP_FRAME_MILLIS;
         time_set_millis(*now);
         window_draw(1);
+        platform_renderer_render(); // unshown drawing piles up in the renderer
     }
 }
 
