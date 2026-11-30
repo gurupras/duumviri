@@ -235,7 +235,8 @@ issues a command instead of placing directly.
   building windows and popups that change the city have commands of their own: the city mint's output,
   a grand temple's module (charged once even if both players pick one), recalling depot carts,
   holding games (which games are selected is the window's own until then) and the race bet (the
-  first one counts).
+  first one counts: an open bet window shows it, and a second bet given in the same moment gets a
+  warning).
 - Placement reads gameplay options (clearing trees, gates, roads under warehouses, bridges,
   wolves, grand temples, barracks), which are the host's on both machines (see "Rules").
 - The tile numbers assume both machines view the city from the same side (shared rotation).
