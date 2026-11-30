@@ -396,7 +396,7 @@ static void hover(building_type type, const drag *d)
 }
 
 // Plays one scenario. Fills samples, or compares against them. Returns the first different tick or -1.
-static int play(const tool *t, const test_case *s, preview_mode mode, sample *samples, int *line)
+static int play_ticks(const tool *t, const test_case *s, preview_mode mode, sample *samples, int *line)
 {
     static sample current;
     for (int tick = 0; tick < TICKS; tick++) {
@@ -469,6 +469,16 @@ static int play(const tool *t, const test_case *s, preview_mode mode, sample *sa
         }
     }
     return -1;
+}
+
+// A message waits for a drag to end, and showing it marks it read in the saved city. Only one side
+// of the comparison drags, so no message shows on either.
+static int play(const tool *t, const test_case *s, preview_mode mode, sample *samples, int *line)
+{
+    city_message_defer_popups(1);
+    int result = play_ticks(t, s, mode, samples, line);
+    city_message_defer_popups(0);
+    return result;
 }
 
 typedef enum {
