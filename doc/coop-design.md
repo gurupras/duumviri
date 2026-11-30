@@ -168,9 +168,13 @@ Each end sends something at least every 5 seconds, also in a paused game, and an
 nothing for 30 seconds ends the connection, so a guest whose connection died can join again. A
 hidden or minimized window stops being drawn, but its shared city keeps running.
 
-Not there yet: the game version and the numbering of pictures
-(asset names and frame counts, original graphics groups) are compared, not other data files; a
-guest's direct changes to the city are not blocked; campaign files are not shared.
+Joining compares a fingerprint of the code both games were built from (`cmake/build_id.cmake`,
+all of `src/`), so copies built from the same code match on any computer, with or without
+version history, and others are refused. It also compares the numbering of pictures (asset names and
+frame counts, original graphics groups).
+
+Not there yet: other data files are not compared; a guest's direct changes to the city are not
+blocked; campaign files are not shared.
 
 **Rules** (`src/game/rules.*`) The host's difficulty, gods setting, gameplay options and the two
 interface options the city logic reads (paved roads near granaries, deleting old messages) travel

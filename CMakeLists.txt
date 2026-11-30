@@ -916,6 +916,16 @@ else()
     find_package(SDL${SDL_VERSION}_mixer REQUIRED)
 endif()
 
+# the fingerprint of the code, made again whenever any of it changes
+file(GLOB_RECURSE BUILD_ID_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/*.c ${PROJECT_SOURCE_DIR}/src/*.h)
+add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/build_id.c
+    COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DOUTPUT=${CMAKE_BINARY_DIR}/build_id.c
+        -P ${PROJECT_SOURCE_DIR}/cmake/build_id.cmake
+    DEPENDS ${BUILD_ID_SOURCES} ${PROJECT_SOURCE_DIR}/cmake/build_id.cmake
+    VERBATIM)
+list(APPEND SOURCE_FILES ${CMAKE_BINARY_DIR}/build_id.c)
+
 if(${TARGET_PLATFORM} STREQUAL "android")
     add_library(${SHORT_NAME} SHARED ${SOURCE_FILES})
 elseif(${TARGET_PLATFORM} STREQUAL "ios")

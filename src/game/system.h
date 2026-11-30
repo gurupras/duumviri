@@ -16,6 +16,12 @@
 const char *system_version(void);
 
 /**
+ * Gets a fingerprint of the code the game was built from
+ * @return The same text for every build of the same code
+ */
+const char *system_build_id(void);
+
+/**
  * Gets the current processor architecture
  * @return Processor architecture
  */

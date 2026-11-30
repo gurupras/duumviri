@@ -31,12 +31,12 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 9
+#define PROTOCOL_VERSION 10
 // before the saved game: random seed, hash interval, whether it repairs, pause, speed, the host's rules
 #define SNAPSHOT_HEADER_SIZE (24 + GAME_RULES_SIZE)
-#define VERSION_LENGTH 64
-// magic, protocol, game version, picture numbering
-#define HELLO_SIZE (8 + VERSION_LENGTH + 8)
+#define BUILD_ID_LENGTH 64
+// magic, protocol, code fingerprint, picture numbering
+#define HELLO_SIZE (8 + BUILD_ID_LENGTH + 8)
 #define HEADER_SIZE 5 // payload size and message type
 #define MAX_PAYLOAD_FROM_GUEST 256
 #define MAX_PAYLOAD_FROM_HOST (32 * 1024 * 1024)
@@ -389,15 +389,15 @@ static void refuse(const char *reason)
 
 static void receive_hello(buffer *buf, size_t size)
 {
-    char version[VERSION_LENGTH] = { 0 };
+    char build_id[BUILD_ID_LENGTH] = { 0 };
     if (data.state != STATE_GREETING || size != HELLO_SIZE ||
         buffer_read_u32(buf) != PROTOCOL_MAGIC || buffer_read_u32(buf) != PROTOCOL_VERSION) {
         drop_peer("not a matching co-op game");
         return;
     }
-    buffer_read_raw(buf, version, VERSION_LENGTH);
-    version[VERSION_LENGTH - 1] = 0;
-    if (strcmp(version, system_version()) != 0) {
+    buffer_read_raw(buf, build_id, BUILD_ID_LENGTH);
+    build_id[BUILD_ID_LENGTH - 1] = 0;
+    if (strcmp(build_id, system_build_id()) != 0) {
         refuse("the host runs a different version of the game");
         return;
     }
@@ -877,8 +877,8 @@ int coop_join(const char *address)
     buffer_init(&buf, payload, sizeof(payload));
     buffer_write_u32(&buf, PROTOCOL_MAGIC);
     buffer_write_u32(&buf, PROTOCOL_VERSION);
-    snprintf((char *) payload + 8, VERSION_LENGTH, "%s", system_version());
-    buffer_set(&buf, 8 + VERSION_LENGTH);
+    snprintf((char *) payload + 8, BUILD_ID_LENGTH, "%s", system_build_id());
+    buffer_set(&buf, 8 + BUILD_ID_LENGTH);
     write_hash(&buf, assets_fingerprint());
     send_message(MESSAGE_HELLO, payload, sizeof(payload));
     flush_output();

@@ -690,7 +690,7 @@ static void setup(const augustus_args *args)
     system_setup_crash_handler();
     platform_log_setup();
 
-    SDL_Log("Augustus version %s, %s build", system_version(), system_architecture());
+    SDL_Log("Augustus version %s, %s build, code %s", system_version(), system_architecture(), system_build_id());
     SDL_Log("Running on: %s", system_OS());
 
     if (args->headless_save) {
