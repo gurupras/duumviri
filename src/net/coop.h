@@ -71,6 +71,12 @@ void coop_city_replaced(void);
 int coop_is_preparing_city(void);
 
 /**
+ * @return Whether the city in play came from a co-op host to this player, who joined. This holds
+ * after the connection ends, until another city replaces it
+ */
+int coop_city_is_from_host(void);
+
+/**
  * @return 1 for the player who joined, while connected
  */
 int coop_is_guest(void);

@@ -32,7 +32,6 @@
 #include "city/trade.h"
 #include "city/victory.h"
 #include "core/config.h"
-#include "core/dir.h"
 #include "core/random.h"
 #include "editor/editor.h"
 #include "empire/city.h"
@@ -120,7 +119,7 @@ static void advance_month(void)
     city_gods_update_blessings();
     tutorial_on_month_tick();
     if (setting_monthly_autosave()) {
-        game_file_write_saved_game(dir_append_location("autosave.svx", PATH_LOCATION_SAVEGAME));
+        game_file_make_monthly_autosave();
     }
 
     city_weather_update(game_time_month());

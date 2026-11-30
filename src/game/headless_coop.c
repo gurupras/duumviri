@@ -313,6 +313,9 @@ static void change_own_view(uint8_t *view)
 static int run_guest(const headless_coop_options *options)
 {
     change_own_rules();
+    if (options->saves) {
+        game_headless_coop_saves_note_own();
+    }
     if (!coop_join(options->join_address)) {
         return 2;
     }
@@ -388,7 +391,7 @@ static int run_guest(const headless_coop_options *options)
     if (joined && checking_builds) {
         return game_headless_coop_builds_report();
     }
-    if (joined && options->saves && saved != 1) {
+    if (joined && options->saves && (saved != 1 || !game_headless_coop_saves_check_own())) {
         return 1;
     }
     return joined ? 0 : 2;
