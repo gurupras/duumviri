@@ -13,6 +13,7 @@ typedef struct {
     int rejoin_step; // both: the guest leaves at this step and joins again
     int new_city_step; // host: loads the save file again at this step, which the guest must follow
     int builds; // both: only the guest acts, placing and demolishing everything the build menu offers
+    int saves; // both: save the city in every way a player can, and print what was saved
 } headless_coop_options;
 
 /**

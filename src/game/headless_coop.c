@@ -14,6 +14,7 @@
 #include "game/command.h"
 #include "game/file.h"
 #include "game/headless_coop_builds.h"
+#include "game/headless_coop_saves.h"
 #include "game/settings.h"
 #include "game/system.h"
 #include "game/tick.h"
@@ -34,6 +35,8 @@
 #define COMMANDS_PER_TURN 25
 #define IDLE_LIMIT_MILLIS 60000
 #define REJOIN_DELAY_MILLIS 200
+#define HOST_SAVE "resume-host.svx"
+#define GUEST_SAVE "resume-guest.svx"
 
 static unsigned int input_seed;
 static unsigned int drags;
@@ -163,11 +166,18 @@ static void frame(int number)
 
 static int run_host(const headless_coop_options *options)
 {
+    // as from the menu: the host waits for the guest first, then loads a game
+    if (options->saves && !coop_host(options->host_address)) {
+        return 2;
+    }
     if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
         fprintf(stderr, "coop: unable to load %s\n", options->save_file);
         return 2;
     }
     window_city_show();
+    if (options->saves) {
+        game_headless_coop_saves_print("loaded");
+    }
     for (int i = 0; i < options->solo_ticks; i++) {
         time_set_millis(system_get_ticks());
         coop_run(0);
@@ -178,7 +188,7 @@ static int run_host(const headless_coop_options *options)
         game_headless_coop_builds_prepare();
     }
     coop_set_hash_interval(options->hash_interval);
-    if (!coop_host(options->host_address)) {
+    if (!options->saves && !coop_host(options->host_address)) {
         return 2;
     }
     printf("coop: waiting\n");
@@ -245,8 +255,11 @@ static int run_host(const headless_coop_options *options)
         coop_run(0);
         wait_a_moment();
     }
+    // saved while still shared, to be resumed by another run
+    int saved = !options->saves ||
+        (coop_get_status() == COOP_PLAYING && game_headless_coop_saves_write(HOST_SAVE));
     unsigned int expected = (unsigned int) options->steps / options->hash_interval;
-    int ok = !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
+    int ok = saved && !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
         coop_matched_count() >= expected && (!options->rejoin_step || left) &&
         (!options->new_city_step || replaced) && (!options->builds || (left && coop_matched_count())) &&
         // a repair nobody asked for means the cities drifted apart by themselves
@@ -309,6 +322,7 @@ static int run_guest(const headless_coop_options *options)
     int view_lost = 0;
     uint8_t own_view[OWN_VIEW_SIZE];
     int rejoined = 0;
+    int saved = 0;
     unsigned int last_step = 0;
     time_millis last_progress = system_get_ticks();
     for (int number = 0; coop_get_status() != COOP_OFF; number++) {
@@ -320,6 +334,11 @@ static int run_guest(const headless_coop_options *options)
         joined |= coop_get_status() == COOP_PLAYING;
         if (checking_builds && coop_get_status() == COOP_PLAYING && game_headless_coop_builds_frame()) {
             break;
+        }
+        // the guest may keep the city too, here half way through
+        if (options->saves && !saved && coop_get_status() == COOP_PLAYING &&
+            coop_step_count() >= (unsigned int) options->steps / 2) {
+            saved = game_headless_coop_saves_write(GUEST_SAVE) ? 1 : -1;
         }
         if (options->desync_step && !desynced && coop_step_count() >= (unsigned int) options->desync_step) {
             // a tick the host knows nothing about
@@ -369,6 +388,9 @@ static int run_guest(const headless_coop_options *options)
     if (joined && checking_builds) {
         return game_headless_coop_builds_report();
     }
+    if (joined && options->saves && saved != 1) {
+        return 1;
+    }
     return joined ? 0 : 2;
 }
 
@@ -376,11 +398,11 @@ int game_headless_coop_run(const headless_coop_options *options)
 {
     input_seed = options->seed;
     checking_builds = options->builds;
-    // both sides may share one user directory
-    if (setting_monthly_autosave()) {
+    // both sides may share one user directory, except when checking saves, which also wants autosaves
+    if (setting_monthly_autosave() != options->saves) {
         setting_toggle_monthly_autosave();
     }
-    config_set(CONFIG_GP_CH_YEARLY_AUTOSAVE, 0);
+    config_set(CONFIG_GP_CH_YEARLY_AUTOSAVE, options->saves);
     int result = options->host_address ? run_host(options) : run_guest(options);
     fflush(stdout);
     return result;

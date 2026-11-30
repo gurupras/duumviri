@@ -93,6 +93,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->coop_rejoin_step = 0;
     output_args->coop_new_city_step = 0;
     output_args->coop_builds = 0;
+    output_args->coop_saves = 0;
     output_args->headless_fixtures = 0;
     output_args->headless_fuzz_events = 0;
     output_args->headless_fuzz_seed = 1;
@@ -171,6 +172,8 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->coop_rejoin_step = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--builds") == 0) {
             output_args->coop_builds = 1;
+        } else if (strcmp(argv[i], "--saves") == 0) {
+            output_args->coop_saves = 1;
         } else if (strcmp(argv[i], "--new-city") == 0 && i + 1 < argc) {
             output_args->coop_new_city_step = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--sweep") == 0) {
