@@ -53,15 +53,26 @@ static struct {
     int height_blocks;
 } data;
 
+// In co-op the other player may place the bet while this window is open
+static void show_placed_bet(void)
+{
+    if (city_data.games.chosen_horse) {
+        data.in_progress_bet = 1;
+        data.chosen_horse = city_data.games.chosen_horse;
+        data.bet_amount = city_data.games.bet_amount;
+    }
+}
+
 static int init(void)
 {
     if (window_is(WINDOW_RACE_BET)) {
         // don't show popup over popup
         return 0;
     }
-    data.in_progress_bet = city_data.games.chosen_horse ? 1 : 0;
-    data.chosen_horse = city_data.games.chosen_horse ? city_data.games.chosen_horse : NO_BET;
-    data.bet_amount = city_data.games.bet_amount ? city_data.games.bet_amount: 0;
+    data.in_progress_bet = 0;
+    data.chosen_horse = NO_BET;
+    data.bet_amount = 0;
+    show_placed_bet();
     data.width_blocks = 30;
     data.height_blocks = 25;
 
@@ -71,6 +82,7 @@ static int init(void)
 
 static void draw_background(void)
 {
+    show_placed_bet();
     window_draw_underlying_window();
 
     graphics_in_dialog_with_size(BLOCK_SIZE * data.width_blocks, BLOCK_SIZE * data.height_blocks);

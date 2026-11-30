@@ -895,8 +895,14 @@ static int hold_games(int games_id)
 
 static int place_race_bet(int horse, int amount)
 {
-    return is_between(horse, BLUE_HORSE, GREEN_HORSE) && is_between(amount, 1, city_emperor_personal_savings()) &&
-        city_games_place_bet(horse, amount);
+    if (!is_between(horse, BLUE_HORSE, GREEN_HORSE) || !is_between(amount, 1, city_emperor_personal_savings())) {
+        return 0;
+    }
+    if (!city_games_place_bet(horse, amount)) {
+        city_warning_show(WARNING_RACE_BET_ALREADY_PLACED, NEW_WARNING_SLOT);
+        return 0;
+    }
+    return 1;
 }
 
 int game_command_is_host_only(game_command_type type)
