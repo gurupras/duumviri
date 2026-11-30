@@ -74,7 +74,10 @@ host that carries on while a guest loads fresh would diverge.
   pool value surviving a load. Another came from a warning posted during a load
   popping up, and so being read, on one machine only; popups now wait until the load is done.
   A custom earthquake's tick count towards its next tile survived a load; every load and new
-  scenario now restarts it, so a load makes the earthquake advance at the next tick.
+  scenario now restarts it, so a load makes the earthquake advance at the next tick. A third
+  came from a building still naming a figure that had died: after a load that slot could lie past
+  the last saved figure, in memory still holding the earlier city's figure, so one machine saw it
+  alive and did not send a new one. The blocks of all game arrays are now zeroed (`core/array.c`).
   Not addressed: `building/granary.c` cache. A shared city
   ignores the cheat flags.
 - Scheduled and running games are lost on every load (upstream bug). Stage 3 must send them with

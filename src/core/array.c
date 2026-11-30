@@ -11,7 +11,9 @@ int array_add_blocks(void ***data, unsigned int *blocks, unsigned int items_per_
     }
     *data = new_block_pointer;
     for (unsigned int i = 0; i < num_blocks; i++) {
-        void *new_block = malloc((size_t) item_size * items_per_block);
+        // zeroed: ids kept by the city may point past the last item, which must read as unused
+        // and not as whatever an earlier city left in this memory
+        void *new_block = calloc(items_per_block, item_size);
         if (!new_block) {
             return 0;
         }
