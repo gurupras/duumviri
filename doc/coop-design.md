@@ -97,6 +97,9 @@ Showing where a building's walkers would go (a personal option) searches real ro
 back the count of routes searched and the list of paths, which are saved with the city.
 Scenario events count bridges by the shapes in the sprite grid, where other buildings keep the
 animation frames that drawing advances, so the count looks at bridge tiles only.
+An earthquake opening under a burning ruin removes the ruin's frame with it: on bare land the state
+hash would see what only one player had watched. Drawing no longer clears a value left on a land
+tile, as older versions could leave there.
 
 **Commands (roughly 100, against 35 in the fork)**
 Construction about 10, building settings 33, military 15, trade 13, imperial requests 6,
@@ -356,7 +359,9 @@ saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second proce
 be compared with it. `--commands` also issues a fixed list of player commands during each run, after
 checking that commands with out of range arguments change nothing. `--sweep` instead opens and draws
 the windows with commands discarded, and fails if any of them changes the state. It does not click or
-hover. `--fuzz N` does: it first rests the mouse all over each window it reaches (a command given by
+hover. It then fails if drawing the whole map changes the saved city, if drawing a land tile with a
+left over animation value does, or if an earthquake under a burning ruin leaves a different city
+once the ruin has been watched. `--fuzz N` does: it first rests the mouse all over each window it reaches (a command given by
 that alone is reported too), then feeds each window N random
 hovers, clicks, drags, scrolls and keys with commands discarded, and reports the input after which
 the state differs (`--fuzz-seed`,

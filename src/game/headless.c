@@ -15,6 +15,7 @@
 #include "game/headless_fuzz.h"
 #include "game/headless_preview.h"
 #include "game/headless_round_trip.h"
+#include "game/headless_view_state.h"
 #include "game/resource.h"
 #include "game/settings.h"
 #include "game/tick.h"
@@ -534,7 +535,9 @@ int game_headless_run(const headless_options *options)
         return game_headless_preview_run(options);
     }
     if (options->sweep) {
-        return run_sweep(options);
+        int windows = run_sweep(options);
+        int views = game_headless_view_state_run(options);
+        return windows > views ? windows : views;
     }
     if (options->commands) {
         int invalid_result = check_invalid_commands(options);

@@ -43,7 +43,7 @@ typedef struct {
  *
  * With sweep, no ticks are run. Each window in a list is opened and drawn on a freshly loaded
  * save, and the windows that change the state by doing so are reported, since in a co-op game
- * only one machine would see that change.
+ * only one machine would see that change. The checks of headless_view_state.h run after it.
  *
  * With a capture file, nothing is compared: the save runs once and the city is drawn into the
  * file as raw ARGB8888 frames, one every capture_interval ticks.
