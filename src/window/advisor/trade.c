@@ -99,6 +99,7 @@ static struct {
     unsigned int focus_button_id;
     resource_list list;
     trade_policy_type policy_type;
+    trade_policy shown_policy; // the policy in force when the popup opened
 } data;
 
 static void init(void)
@@ -286,6 +287,14 @@ static void apply_policy(int selected_policy)
     sound_speech_play_file(policy_options[data.policy_type].wav_file);
 }
 
+// The popup shows the policy in force when it opened, which the other player in co-op may change
+static int policy_is_outdated(void)
+{
+    return city_trade_policy_get(data.policy_type) != data.shown_policy ||
+        !building_monument_working(data.policy_type == LAND_TRADE_POLICY ?
+            BUILDING_CARAVANSERAI : BUILDING_LIGHTHOUSE);
+}
+
 static void show_policy(trade_policy_type policy_type)
 {
     data.policy_type = policy_type;
@@ -296,9 +305,11 @@ static void show_policy(trade_policy_type policy_type)
         policy_options[policy_type].items[1].image_id = base_policy_image + 2;
         policy_options[policy_type].items[2].image_id = base_policy_image + 3;
     }
+    data.shown_policy = city_trade_policy_get(policy_type);
     window_option_popup_show(policy_options[policy_type].title, policy_options[policy_type].subtitle,
-        policy_options[policy_type].items, 3, apply_policy, city_trade_policy_get(policy_type),
+        policy_options[policy_type].items, 3, apply_policy, data.shown_policy,
         TRADE_POLICY_COST, OPTION_MENU_SMALL_ROW);
+    window_option_popup_close_when(policy_is_outdated);
 }
 
 static void button_prices(const generic_button *button)

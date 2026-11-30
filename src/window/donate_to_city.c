@@ -44,6 +44,9 @@ static struct {
 
 static void draw_background(void)
 {
+    // in co-op the other player may give or spend savings while this window is open
+    data.amount = calc_bound(data.amount, 0, city_emperor_spendable_savings());
+
     window_advisors_draw_dialog_background();
 
     graphics_in_dialog();

@@ -38,6 +38,7 @@ static generic_button mint_conversion_buttons[] = {
 static struct {
     int city_mint_id;
     int city_mint_resource; // the output asked about
+    int asked_mint_id; // the mint asked about, as redrawing the panel resets city_mint_id
     unsigned int focus_button_id;
 } data;
 
@@ -558,7 +559,15 @@ static void city_mint_conversion_changed(int accepted, int checked)
     if (!accepted) {
         return;
     }
-    game_command_issue(GAME_COMMAND_SET_CITY_MINT_OUTPUT, data.city_mint_id, data.city_mint_resource);
+    game_command_issue(GAME_COMMAND_SET_CITY_MINT_OUTPUT, data.asked_mint_id, data.city_mint_resource);
+}
+
+// The other player in co-op may make the change, or demolish the mint, while it is being asked about
+static int mint_change_is_gone(void)
+{
+    const building *b = building_get(data.asked_mint_id);
+    return (b->state != BUILDING_STATE_IN_USE && b->state != BUILDING_STATE_MOTHBALLED) ||
+        b->output_resource_id == data.city_mint_resource;
 }
 
 static void set_city_mint_conversion(const generic_button *button)
@@ -566,8 +575,10 @@ static void set_city_mint_conversion(const generic_button *button)
     resource_type resource = button->parameter1;
     if (building_get(data.city_mint_id)->output_resource_id != resource) {
         data.city_mint_resource = resource;
+        data.asked_mint_id = data.city_mint_id;
         window_popup_dialog_show_confirmation(translation_for(TR_BUILDING_CITY_MINT_CHANGE_PRODUCTION),
             translation_for(TR_BUILDING_CITY_MINT_PROGRESS_WILL_BE_LOST), 0, city_mint_conversion_changed);
+        window_popup_dialog_close_when(mint_change_is_gone);
     }
 }
 

@@ -3205,6 +3205,12 @@ static void confirmed_open_trade_by_route(int accepted, int checked)
     }
 }
 
+// The other player in co-op may open the route while this one is being asked about it
+static int route_is_open(void)
+{
+    return empire_city_get(empire_city_get_for_trade_route(data.selected_trade_route))->is_open;
+}
+
 static void button_open_trade_by_route(int route_id)
 {
     int city_id = empire_city_get_for_trade_route(route_id);
@@ -3215,6 +3221,7 @@ static void button_open_trade_by_route(int route_id)
     data.selected_trade_route = route_id;
     if (empire_city_has_route_resources(city_id)) {
         window_popup_dialog_show(POPUP_DIALOG_OPEN_TRADE, confirmed_open_trade_by_route, 2);
+        window_popup_dialog_close_when(route_is_open);
     } else {
         window_plain_message_dialog_show(TR_EMPIRE_NO_RESOURCES_TITLE, TR_EMPIRE_NO_RESOURCES_TEXT, 1);
     }

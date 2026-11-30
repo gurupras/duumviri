@@ -771,6 +771,17 @@ static void confirm_send_troops(int accepted, int checked)
     }
 }
 
+// The other player in co-op may send what is being asked about, or use up what it needs
+static int goods_cannot_be_sent(void)
+{
+    return !scenario_request_can_comply(data.selected_request_id);
+}
+
+static int troops_cannot_be_sent(void)
+{
+    return !city_request_has_troop_request() || city_request_get_status(0) != CITY_REQUEST_STATUS_CONFIRM_SEND_LEGIONS;
+}
+
 static void confirm_send_goods(int accepted, int checked)
 {
     if (accepted) {
@@ -805,6 +816,7 @@ static void button_handle_request(const generic_button *button)
                 break;
             case CITY_REQUEST_STATUS_CONFIRM_SEND_LEGIONS:
                 window_popup_dialog_show(POPUP_DIALOG_SEND_TROOPS, confirm_send_troops, 2);
+                window_popup_dialog_close_when(troops_cannot_be_sent);
                 break;
             case CITY_REQUEST_STATUS_NOT_ENOUGH_RESOURCES:
                 game_command_issue(GAME_COMMAND_SET_STOCKPILED, r->resource, !city_resource_is_stockpiled(r->resource));
@@ -826,6 +838,7 @@ static void button_handle_request(const generic_button *button)
                         city_resource_is_stockpiled(r->resource) ? translation_for(TR_ADVISOR_KEEP_STOCKPILING) : 0,
                         confirm_send_goods);
                 }
+                window_popup_dialog_close_when(goods_cannot_be_sent);
                 break;
         }
     }

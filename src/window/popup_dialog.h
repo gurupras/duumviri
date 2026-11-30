@@ -24,4 +24,9 @@ void window_popup_dialog_show(popup_dialog_type type,
 void window_popup_dialog_show_confirmation(const uint8_t *custom_title, const uint8_t *custom_text,
     const uint8_t *checkbox_text, void (*close_func)(int accepted, int checked));
 
+/**
+ * Closes the dialog just shown, as if cancelled, once what it asks about no longer applies
+ */
+void window_popup_dialog_close_when(int (*is_outdated)(void));
+
 #endif // WINDOW_POPUP_DIALOG_H

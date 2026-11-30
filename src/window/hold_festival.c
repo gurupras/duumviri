@@ -146,6 +146,11 @@ static void draw_foreground(void)
 
 static void handle_input(const mouse *m, const hotkeys *h)
 {
+    // in co-op the other player may order a festival while this one is choosing
+    if (city_festival_is_planned()) {
+        window_advisors_show();
+        return;
+    }
     const mouse *m_dialog = mouse_in_dialog(m);
     int handled = 0;
     handled |= image_buttons_handle_mouse(m_dialog, 0, 0, image_buttons_bottom, active_image_buttons(),
