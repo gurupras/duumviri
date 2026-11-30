@@ -25,6 +25,9 @@ static struct {
     campaign_info campaign;
     char file_name[FILE_NAME_MAX];
     char suspended_filename[FILE_NAME_MAX];
+    // the campaign of the loaded city, if this player does not have its files
+    char absent_name[FILE_NAME_MAX];
+    char suspended_absent_name[FILE_NAME_MAX];
     campaign_mission_info mission_info;
 } data;
 
@@ -83,6 +86,7 @@ int game_campaign_load(const char *filename)
     }
 
     if (strcmp(filename, data.file_name) == 0) {
+        data.absent_name[0] = 0;
         data.active = 1;
         return 1;
     }
@@ -98,6 +102,8 @@ int game_campaign_load(const char *filename)
     }
     if (data.active) {
         snprintf(data.file_name, FILE_NAME_MAX, "%s", filename);
+    } else {
+        snprintf(data.absent_name, FILE_NAME_MAX, "%s", filename);
     }
     return data.active;
 }
@@ -119,8 +125,7 @@ int game_campaign_is_original(void)
 
 const char *game_campaign_get_name(void)
 {
-    static char disabled_file_name;
-    return data.active ? data.file_name : &disabled_file_name;
+    return data.active ? data.file_name : data.absent_name;
 }
 
 const campaign_info *game_campaign_get_info(void)
@@ -305,12 +310,26 @@ const campaign_scenario *game_campaign_get_scenario(int scenario_id)
 void game_campaign_suspend(void)
 {
     snprintf(data.suspended_filename, FILE_NAME_MAX, "%s", data.file_name);
+    snprintf(data.suspended_absent_name, FILE_NAME_MAX, "%s", data.absent_name);
+    data.absent_name[0] = 0;
     data.active = 0;
 }
 
 void game_campaign_restore(void)
 {
     game_campaign_load(data.suspended_filename);
+    snprintf(data.absent_name, FILE_NAME_MAX, "%s", data.suspended_absent_name);
+}
+
+void game_campaign_drop_suspended(void)
+{
+    if (data.active) {
+        return;
+    }
+    char name[FILE_NAME_MAX];
+    snprintf(name, FILE_NAME_MAX, "%s", data.absent_name);
+    game_campaign_clear();
+    snprintf(data.absent_name, FILE_NAME_MAX, "%s", name);
 }
 
 void game_campaign_clear(void)
@@ -331,6 +350,7 @@ void game_campaign_clear(void)
     data.mission_info.first_scenario = 0;
     data.mission_info.total_scenarios = 0;
     data.file_name[0] = 0;
+    data.absent_name[0] = 0;
     data.is_custom = 0;
     data.active = 0;
 }
