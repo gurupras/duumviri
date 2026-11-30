@@ -6,6 +6,7 @@
 #include "building/data_transfer.h"
 #include "building/distribution.h"
 #include "building/dock.h"
+#include "building/granary.h"
 #include "building/house_population.h"
 #include "building/menu.h"
 #include "building/monument.h"
@@ -17,12 +18,14 @@
 #include "city/emperor.h"
 #include "city/festival.h"
 #include "city/finance.h"
+#include "city/games.h"
 #include "city/gods.h"
 #include "city/houses.h"
 #include "city/labor.h"
 #include "city/message.h"
 #include "city/migration.h"
 #include "city/military.h"
+#include "city/race_bet.h"
 #include "city/ratings.h"
 #include "city/request.h"
 #include "city/resource.h"
@@ -32,8 +35,10 @@
 #include "city/warning.h"
 #include "core/direction.h"
 #include "empire/city.h"
+#include "figure/figure.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
+#include "figuretype/depot.h"
 #include "game/campaign.h"
 #include "game/cheats.h"
 #include "game/orientation.h"
@@ -55,6 +60,7 @@
 #define MAX_BUILD_ROTATION 3
 #define MAX_BUILD_VARIANT 63
 #define MAX_DEPOT_THRESHOLD 32
+#define MONUMENT_MODULE_COST 1000
 #define DEPOT_THRESHOLD_STEP 4
 
 static void (*issue_handler)(const game_command *command);
@@ -837,6 +843,63 @@ static int set_speed(int speed)
     return setting_set_game_speed(speed);
 }
 
+static int set_city_mint_output(int building_id, int resource)
+{
+    building *b = ordered_building(building_id);
+    if (!b || b->type != BUILDING_CITY_MINT || (resource != RESOURCE_DENARII && resource != RESOURCE_GOLD) ||
+        b->output_resource_id == resource) {
+        return 0;
+    }
+    b->output_resource_id = resource;
+    b->data.industry.progress = 0;
+    b->data.industry.age_months = 0;
+    b->data.industry.average_production_per_month = 0;
+    b->data.industry.production_current_month = 0;
+    return 1;
+}
+
+static int add_monument_module(int building_id, int module)
+{
+    building *b = ordered_building(building_id);
+    if (!b || (!building_monument_is_grand_temple(b->type) && b->type != BUILDING_PANTHEON) ||
+        !is_between(module, 1, 2) || !building_monument_add_module(b, module)) {
+        return 0;
+    }
+    // charged only once, even if both players chose a module
+    city_finance_process_construction(MONUMENT_MODULE_COST);
+    return 1;
+}
+
+static int recall_depot_cart(int figure_id)
+{
+    if (figure_id <= 0 || figure_id >= (int) figure_count()) {
+        return 0;
+    }
+    figure *f = figure_get(figure_id);
+    if (f->type != FIGURE_DEPOT_CART_PUSHER || f->state != FIGURE_STATE_ALIVE) {
+        return 0;
+    }
+    figure_depot_recall(f);
+    return 1;
+}
+
+static int hold_games(int games_id)
+{
+    if (!is_between(games_id, 1, MAX_GAMES) || city_festival_games_active() ||
+        city_festival_games_planning_time() || city_festival_games_cooldown() || !city_games_can_hold(games_id)) {
+        return 0;
+    }
+    city_games_select(games_id);
+    city_games_schedule(games_id);
+    return 1;
+}
+
+static int place_race_bet(int horse, int amount)
+{
+    return is_between(horse, BLUE_HORSE, GREEN_HORSE) && is_between(amount, 1, city_emperor_personal_savings()) &&
+        city_games_place_bet(horse, amount);
+}
+
 int game_command_is_host_only(game_command_type type)
 {
     return type == GAME_COMMAND_ACCEPT_VICTORY || type == GAME_COMMAND_CONTINUE_GOVERNING ||
@@ -968,6 +1031,16 @@ int game_command_execute(const game_command *command)
             }
             return game_cheat_execute(arg0, values, game_command_is_passed_on());
         }
+        case GAME_COMMAND_SET_CITY_MINT_OUTPUT:
+            return set_city_mint_output(arg0, arg1);
+        case GAME_COMMAND_ADD_MONUMENT_MODULE:
+            return add_monument_module(arg0, arg1);
+        case GAME_COMMAND_RECALL_DEPOT_CART:
+            return recall_depot_cart(arg0);
+        case GAME_COMMAND_HOLD_GAMES:
+            return hold_games(arg0);
+        case GAME_COMMAND_PLACE_RACE_BET:
+            return place_race_bet(arg0, arg1);
         default:
             return 0;
     }

@@ -10,13 +10,17 @@
 #include "building/warehouse.h"
 #include "city/constants.h"
 #include "city/emperor.h"
+#include "city/festival.h"
 #include "city/finance.h"
+#include "city/games.h"
 #include "city/military.h"
+#include "city/race_bet.h"
 #include "city/resource.h"
 #include "city/trade_policy.h"
 #include "city/victory.h"
 #include "city/view.h"
 #include "core/direction.h"
+#include "figure/action.h"
 #include "figure/figure.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
@@ -49,6 +53,9 @@
 #define ALL_LOADS 10000
 #define WAREHOUSE_SIZE 3
 #define FORT_GROUND_SIZE 4
+#define TEMPLE_MODULE_COST 1000
+#define GAMES_SAVINGS 100000
+#define IMPERIAL_GAMES 2
 
 static struct {
     int print;
@@ -443,6 +450,71 @@ static void set_up_depot_orders(void)
         current->condition.threshold == copied.condition.threshold);
 }
 
+static void set_up_mint_and_module_orders(void)
+{
+    add_working_monument(BUILDING_CITY_MINT);
+    add_working_monument(BUILDING_GRAND_TEMPLE_MARS);
+    building *mint = building_first_of_type(BUILDING_CITY_MINT);
+    building *temple = building_first_of_type(BUILDING_GRAND_TEMPLE_MARS);
+    if (!mint || !temple) {
+        return;
+    }
+    mint->output_resource_id = RESOURCE_DENARII;
+    mint->data.industry.progress = 5;
+    expect("mint already making coins", GAME_COMMAND_SET_CITY_MINT_OUTPUT, mint->id, RESOURCE_DENARII, 0);
+    expect("mint making pottery", GAME_COMMAND_SET_CITY_MINT_OUTPUT, mint->id, RESOURCE_POTTERY, 0);
+    expect("temple minting", GAME_COMMAND_SET_CITY_MINT_OUTPUT, temple->id, RESOURCE_GOLD, 0);
+    expect("mint making gold", GAME_COMMAND_SET_CITY_MINT_OUTPUT, mint->id, RESOURCE_GOLD, 1);
+    require("mint output not changed", mint->output_resource_id == RESOURCE_GOLD && !mint->data.industry.progress);
+
+    temple->monument.upgrades = 0;
+    int treasury = city_finance_treasury();
+    expect("module for a mint", GAME_COMMAND_ADD_MONUMENT_MODULE, mint->id, 1, 0);
+    expect("third module", GAME_COMMAND_ADD_MONUMENT_MODULE, temple->id, 3, 0);
+    expect("temple module", GAME_COMMAND_ADD_MONUMENT_MODULE, temple->id, 2, 1);
+    expect("second temple module", GAME_COMMAND_ADD_MONUMENT_MODULE, temple->id, 1, 0);
+    require("temple module not added and paid once",
+        temple->monument.upgrades == 2 && city_finance_treasury() == treasury - TEMPLE_MODULE_COST);
+}
+
+// Runs after the depot orders, which leave a depot
+static void set_up_depot_recall(void)
+{
+    const building *b = building_first_of_type(BUILDING_DEPOT);
+    if (!b) {
+        return;
+    }
+    figure *f = figure_create(FIGURE_DEPOT_CART_PUSHER, b->x, b->y, DIR_0_TOP);
+    f->building_id = b->id;
+    int id = f->id;
+    expect("recall a depot cart", GAME_COMMAND_RECALL_DEPOT_CART, id, 0, 1);
+    require("cart not recalled", f->action_state == FIGURE_ACTION_244_DEPOT_CART_PUSHER_CANCEL_ORDER);
+    figure_delete(f);
+    expect("recall a cart that is gone", GAME_COMMAND_RECALL_DEPOT_CART, id, 0, 0);
+}
+
+static void set_up_games_and_race_bet(void)
+{
+    if (!city_festival_games_active() && !city_festival_games_planning_time() && !city_festival_games_cooldown()) {
+        add_working_monument(BUILDING_COLOSSEUM);
+        city_emperor_add_personal_savings(GAMES_SAVINGS);
+        // a new warehouse, so that there is room however full the city is
+        add_warehouse();
+        require("no room for the games' goods",
+            store_goods(RESOURCE_WHEAT, city_games_resource_cost(IMPERIAL_GAMES, RESOURCE_WHEAT)) &&
+            store_goods(RESOURCE_OIL, city_games_resource_cost(IMPERIAL_GAMES, RESOURCE_OIL)));
+        require("games cannot be held", city_games_can_hold(IMPERIAL_GAMES));
+        expect("hold games", GAME_COMMAND_HOLD_GAMES, IMPERIAL_GAMES, 0, 1);
+        require("games not planned", city_festival_games_planning_time() &&
+            city_festival_selected_game_id() == IMPERIAL_GAMES);
+        expect("hold games twice or without goods", GAME_COMMAND_HOLD_GAMES, IMPERIAL_GAMES, 0, 0);
+    }
+    city_emperor_add_personal_savings(GAMES_SAVINGS);
+    int already = city_emperor_personal_savings() != city_emperor_spendable_savings();
+    expect("race bet", GAME_COMMAND_PLACE_RACE_BET, BLUE_HORSE, 10, !already);
+    expect("second race bet", GAME_COMMAND_PLACE_RACE_BET, RED_HORSE, 10, 0);
+}
+
 static void check_pasted_storage_orders(void)
 {
     building *b = building_first_of_type(BUILDING_WAREHOUSE);
@@ -645,6 +717,9 @@ int game_headless_fixtures_apply(int print)
     check_refused_orders();
     check_pasted_storage_orders();
     set_up_depot_orders();
+    set_up_mint_and_module_orders();
+    set_up_depot_recall();
+    set_up_games_and_race_bet();
     check_pasting_every_kind();
     set_up_rotation();
     set_up_victory();

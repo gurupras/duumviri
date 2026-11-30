@@ -25,7 +25,16 @@ typedef struct {
 int city_games_money_cost(int game_type_id);
 int city_games_resource_cost(int game_type_id, resource_type resource);
 
+/**
+ * @return Whether the city has what these games need: the venue, the money and the goods
+ */
+int city_games_can_hold(int game_id);
+void city_games_select(int game_id);
 void city_games_schedule(int game_id);
+/**
+ * @return Whether the bet was placed, which it is not if there already is one
+ */
+int city_games_place_bet(int horse, int amount);
 void city_games_decrement_month_counts(void);
 void city_games_decrement_duration(void);
 

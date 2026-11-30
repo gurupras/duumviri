@@ -893,7 +893,7 @@ static void depot_recall_all_cart_pushers(const generic_button *button)
         if (b->data.distribution.cartpusher_ids[i]) {
             figure *f = figure_get(b->data.distribution.cartpusher_ids[i]);
             if (f && f->state != FIGURE_STATE_DEAD) {
-                figure_depot_recall(f);
+                game_command_issue(GAME_COMMAND_RECALL_DEPOT_CART, b->data.distribution.cartpusher_ids[i], 0);
                 recalled_count++;
             }
         }

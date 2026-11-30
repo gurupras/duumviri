@@ -11,6 +11,7 @@
 #include "core/file.h"
 #include "core/string.h"
 #include "figure/figure.h"
+#include "game/command.h"
 #include "game/resource.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
@@ -36,6 +37,7 @@ static generic_button mint_conversion_buttons[] = {
 
 static struct {
     int city_mint_id;
+    int city_mint_resource; // the output asked about
     unsigned int focus_button_id;
 } data;
 
@@ -556,22 +558,14 @@ static void city_mint_conversion_changed(int accepted, int checked)
     if (!accepted) {
         return;
     }
-    building *city_mint = building_get(data.city_mint_id);
-    if (city_mint->output_resource_id == RESOURCE_DENARII) {
-        city_mint->output_resource_id = RESOURCE_GOLD;
-    } else {
-        city_mint->output_resource_id = RESOURCE_DENARII;
-    }
-    city_mint->data.industry.progress = 0;
-    city_mint->data.industry.age_months = 0;
-    city_mint->data.industry.average_production_per_month = 0;
-    city_mint->data.industry.production_current_month = 0;
+    game_command_issue(GAME_COMMAND_SET_CITY_MINT_OUTPUT, data.city_mint_id, data.city_mint_resource);
 }
 
 static void set_city_mint_conversion(const generic_button *button)
 {
     resource_type resource = button->parameter1;
     if (building_get(data.city_mint_id)->output_resource_id != resource) {
+        data.city_mint_resource = resource;
         window_popup_dialog_show_confirmation(translation_for(TR_BUILDING_CITY_MINT_CHANGE_PRODUCTION),
             translation_for(TR_BUILDING_CITY_MINT_PROGRESS_WILL_BE_LOST), 0, city_mint_conversion_changed);
     }

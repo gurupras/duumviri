@@ -4,12 +4,13 @@
 #include "building/count.h"
 #include "building/granary.h"
 #include "city/constants.h"
-#include "city/data_private.h"
+#include "city/emperor.h"
 #include "city/festival.h"
 #include "city/finance.h"
 #include "city/games.h"
 #include "city/gods.h"
 #include "core/image_group.h"
+#include "game/command.h"
 #include "game/resource.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
@@ -54,15 +55,12 @@ static struct {
     unsigned int focus_game_button_id;
     int return_to_city;
     int game_possible;
+    int selected_game_id;
 } data;
 
 static void draw_background(void)
 {
-    int selected_game_id = city_data.games.selected_games_id;
-    if (!selected_game_id) {
-        city_data.games.selected_games_id = 1;
-        selected_game_id = 1;
-    }
+    int selected_game_id = data.selected_game_id;
     games_type *game = city_games_get_game_type(selected_game_id);
 
     window_advisors_draw_dialog_background();
@@ -112,7 +110,7 @@ static void draw_background(void)
 
     if (!building_count_active(game->building_id_required)) {
         text_draw(translation_for(TR_WINDOW_GAMES_NO_VENUE), 120, 355, FONT_NORMAL_BLACK, 0);
-    } else if (city_emperor_personal_savings() < city_games_money_cost(selected_game_id)) {
+    } else if (city_emperor_spendable_savings() < city_games_money_cost(selected_game_id)) {
         text_draw(translation_for(TR_WINDOW_GAMES_NOT_ENOUGH_FUNDS), 120, 355, FONT_NORMAL_BLACK, 0);
     } else if (!has_resources) {
         text_draw(translation_for(TR_WINDOW_GAMES_NOT_ENOUGH_RESOURCES), 120, 355, FONT_NORMAL_BLACK, 0);
@@ -162,7 +160,7 @@ static void handle_input(const mouse *m, const hotkeys *h)
 
 static void button_game(const generic_button *button)
 {
-    city_data.games.selected_games_id = button->parameter1;
+    data.selected_game_id = button->parameter1;
     window_invalidate();
 }
 
@@ -179,7 +177,7 @@ static void button_close(int param1, int param2)
 static void button_hold_games(int param1, int param2)
 {
     if (data.game_possible) {
-        city_games_schedule(city_data.games.selected_games_id);
+        game_command_issue(GAME_COMMAND_HOLD_GAMES, data.selected_game_id, 0);
         close_window();
     }
 }
@@ -220,6 +218,7 @@ void window_hold_games_show(int return_to_city)
         get_tooltip
     };
     data.return_to_city = return_to_city;
+    data.selected_game_id = city_festival_selected_game_id() ? city_festival_selected_game_id() : 1;
     // Make sure entertainment advisor is selected in case it was opened from outside the advisors window
     window_advisors_set_advisor(ADVISOR_ENTERTAINMENT);
     window_show(&window);

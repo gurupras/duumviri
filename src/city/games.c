@@ -1,5 +1,6 @@
 #include "games.h"
 
+#include "building/count.h"
 #include "building/granary.h"
 #include "building/warehouse.h"
 #include "building/monument.h"
@@ -9,6 +10,7 @@
 #include "city/emperor.h"
 #include "city/finance.h"
 #include "city/message.h"
+#include "city/resource.h"
 #include "city/sentiment.h"
 #include "core/config.h"
 #include "game/time.h"
@@ -111,6 +113,38 @@ static void end_games(void)
     city_data.games.months_since_last = 0;
 
     post_games_message(G_ENDING);
+}
+
+int city_games_can_hold(int game_id)
+{
+    games_type *game = city_games_get_game_type(game_id);
+    if (!game || !building_count_active(game->building_id_required) ||
+        city_emperor_spendable_savings() < city_games_money_cost(game_id)) {
+        return 0;
+    }
+    for (int resource = RESOURCE_MIN; resource < RESOURCE_MAX; resource++) {
+        int cost = city_games_resource_cost(game_id, resource);
+        if (cost && city_resource_get_amount_including_granaries(resource, cost, 0, 1) < cost) {
+            return 0;
+        }
+    }
+    building *venue = building_first_of_type(game->building_id_required);
+    return !game->water_access_required || !venue || venue->has_water_access;
+}
+
+int city_games_place_bet(int horse, int amount)
+{
+    if (city_data.games.chosen_horse) {
+        return 0;
+    }
+    city_data.games.chosen_horse = horse;
+    city_data.games.bet_amount = amount;
+    return 1;
+}
+
+void city_games_select(int game_id)
+{
+    city_data.games.selected_games_id = game_id;
 }
 
 void city_games_schedule(int game_id)
