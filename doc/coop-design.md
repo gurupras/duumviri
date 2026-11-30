@@ -209,6 +209,7 @@ backups, property bitfields and routing grids.
   when the city is first sent or loaded and off when the other player goes, lifts before a step,
   redraws when `coop_run()` is done, and cancels a drag before loading.
 - Lift or cancel the drag before loading a city, or the old city's map is written over the new one.
+- The build sound is played when the command is applied, so a refused build is silent.
 - Since time runs during a drag, message popups wait until the player lets go. Should another window
   open over a drag all the same, such as the victory dialog or one opened with a key, the drag is
   dropped on return to the city, so a later click cannot build from where it started.

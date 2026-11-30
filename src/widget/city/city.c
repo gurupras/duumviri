@@ -372,12 +372,12 @@ static void release_shared_build(void)
 static void build_end(void)
 {
     if (building_construction_in_progress()) {
-        if (building_construction_type() != BUILDING_NONE) {
-            sound_effect_play(SOUND_EFFECT_BUILD);
-        }
         if (building_construction_is_shared()) {
             release_shared_build();
         } else {
+            if (building_construction_type() != BUILDING_NONE) {
+                sound_effect_play(SOUND_EFFECT_BUILD);
+            }
             building_construction_place();
             widget_minimap_invalidate();
         }
