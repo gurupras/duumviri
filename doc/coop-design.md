@@ -324,7 +324,9 @@ processor time for half a minute loses the connection and the check does not fin
 `--previews` first places drags of many building tools both directly and as build commands, with
 the executing side holding another tool's preview, and compares the saved city and passability grids.
 It also checks that bad build commands, and random ones that are refused, change neither, and
-that building over resting sheep moves them. Then it plays drags twice, with and without
+that building over resting sheep moves them. With every tool of the build menu it also moves,
+drags, presses keys and answers questions at random, where the city may only change through the
+commands this issues. Then it plays drags twice, with and without
 previewing, while a second player builds and issues commands, and compares the same after every
 tick.
 
