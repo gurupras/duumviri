@@ -10,6 +10,8 @@
 #include "game/speed.h"
 #include "sound/device.h"
 
+#include <string.h>
+
 #define INF_SIZE 560
 #define MAX_PERSONAL_SAVINGS 100
 #define MAX_PLAYER_NAME 32
@@ -45,6 +47,13 @@ static struct {
     set_difficulty difficulty;
     int gods_enabled;
 } shared_rules;
+
+// What a shared city changes in the settings of a player who joined it
+static struct {
+    int kept;
+    int game_speed;
+    int personal_savings[MAX_PERSONAL_SAVINGS];
+} own_progress;
 
 static void load_default_settings(void)
 {
@@ -172,7 +181,7 @@ void settings_save(void)
     buffer_write_u8(buf, data.sound_settings[SOUND_TYPE_MUSIC].enabled);
     buffer_write_u8(buf, data.sound_settings[SOUND_TYPE_SPEECH].enabled);
     buffer_skip(buf, 6);
-    buffer_write_i32(buf, data.game_speed);
+    buffer_write_i32(buf, own_progress.kept ? own_progress.game_speed : data.game_speed);
     buffer_write_i32(buf, data.scroll_speed);
     buffer_write_raw(buf, data.player_name, MAX_PLAYER_NAME);
     buffer_skip(buf, 16);
@@ -196,7 +205,7 @@ void settings_save(void)
     buffer_write_i32(buf, data.window_height);
     buffer_skip(buf, 8); //int max_confirmed_resolution;
     for (int i = 0; i < MAX_PERSONAL_SAVINGS; i++) {
-        buffer_write_i32(buf, data.personal_savings[i]);
+        buffer_write_i32(buf, own_progress.kept ? own_progress.personal_savings[i] : data.personal_savings[i]);
     }
     buffer_write_i32(buf, data.victory_video);
     buffer_write_i32(buf, data.difficulty);
@@ -371,9 +380,24 @@ void setting_use_shared_rules(set_difficulty difficulty, int gods_enabled)
     shared_rules.gods_enabled = gods_enabled;
 }
 
+void setting_keep_own_progress(void)
+{
+    if (own_progress.kept) {
+        return;
+    }
+    own_progress.kept = 1;
+    own_progress.game_speed = data.game_speed;
+    memcpy(own_progress.personal_savings, data.personal_savings, sizeof(data.personal_savings));
+}
+
 void setting_restore_own_rules(void)
 {
     shared_rules.used = 0;
+    if (own_progress.kept) {
+        own_progress.kept = 0;
+        data.game_speed = own_progress.game_speed;
+        memcpy(data.personal_savings, own_progress.personal_savings, sizeof(data.personal_savings));
+    }
 }
 
 void setting_increase_difficulty(void)

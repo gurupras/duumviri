@@ -189,6 +189,11 @@ with each snapshot. Both machines use them, host included, until the connection 
 own settings are kept, and are what the options window shows, changes and saves; changes take effect
 in single player. The autosave options stay local. Changing rules during a shared
 game needs a command and is not done.
+The game speed and the campaign savings kept in `c3.inf` follow the shared city, so the player who
+joined has them set aside: they come back when the connection ends, and quitting mid-game saves
+them rather than the city's (`setting_keep_own_progress()`). The host's are its own and follow the
+city. A crash saves no settings. Winning a mission together does not advance the joined player's own
+progress in a custom campaign (`campaign_player_data.xml`).
 
 **Build previews** (`src/building/construction.*`) A
 preview writes into the live map: terrain, building ids, the aqueduct and bridge grids and their
@@ -204,6 +209,8 @@ backups, property bitfields and routing grids.
   when the city is first sent or loaded and off when the other player goes, lifts before a step,
   redraws when `coop_run()` is done, and cancels a drag before loading.
 - Lift or cancel the drag before loading a city, or the old city's map is written over the new one.
+- The build sound is played when the command is applied, so a refused build is silent.
+- The popup choosing a temple's upgrade closes once the other player has chosen or the temple is gone.
 - Since time runs during a drag, message popups wait until the player lets go. Should another window
   open over a drag all the same, such as the victory dialog or one opened with a key, the drag is
   dropped on return to the city, so a later click cannot build from where it started.

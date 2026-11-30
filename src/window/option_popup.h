@@ -15,4 +15,9 @@ typedef struct {
 void window_option_popup_show(int title, int subtitle, option_menu_item *options, int num_options,
     void (*close_func)(int selection), int current_option, int price, option_menu_row_size row_size);
 
+/**
+ * Closes the popup just shown, as if cancelled, once there is nothing left to choose
+ */
+void window_option_popup_close_when(int (*is_outdated)(void));
+
 #endif // WINDOW_OPTION_DIALOG_H

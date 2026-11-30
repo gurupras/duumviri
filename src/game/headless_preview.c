@@ -22,6 +22,7 @@
 #include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
+#include "game/settings.h"
 #include "game/tick.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
@@ -1522,6 +1523,38 @@ static int hold_road_drag(int *x, int *y)
     return 0;
 }
 
+// What a shared city changes must not reach the settings saved by the player who joined it
+static int check_own_settings(void)
+{
+    int speed = setting_game_speed();
+    int savings = setting_personal_savings_for_mission(1);
+    int shared_speed = speed == 100 ? 90 : 100;
+    int failed = 0;
+
+    setting_keep_own_progress();
+    setting_set_game_speed(shared_speed);
+    setting_set_personal_savings_for_mission(1, savings + 500);
+    setting_keep_own_progress(); // as when the host sends the city again
+    // quitting in the middle of a game saves the settings
+    settings_save();
+    if (setting_game_speed() != shared_speed || setting_personal_savings_for_mission(1) != savings + 500) {
+        printf("SETTINGS: the shared city lost its own values\n");
+        failed++;
+    }
+    setting_restore_own_rules();
+    if (setting_game_speed() != speed || setting_personal_savings_for_mission(1) != savings) {
+        printf("SETTINGS: leaving a shared city did not give the player's own back\n");
+        failed++;
+    }
+    settings_load();
+    if (setting_game_speed() != speed || setting_personal_savings_for_mission(1) != savings) {
+        printf("SETTINGS: quitting during a shared city saved its values\n");
+        failed++;
+    }
+    printf("headless: own settings kept apart from a shared city, %d failures\n", failed);
+    return failed;
+}
+
 /**
  * Time runs while a player of a shared city drags, so things happen meanwhile. A message waits for
  * the drag to end, and a window that opens anyway leaves no drag behind to build with the next click.
@@ -1710,6 +1743,7 @@ int game_headless_preview_run(const headless_options *headless)
         return 2;
     }
     build_failures += drag_failures;
+    build_failures += check_own_settings();
     int scenarios = 0, failed = 0, unlifted_noticed = 0, preview_only = 0, untested_tools = 0;
     building_construction_set_shared(1);
     for (int i = 0; i < COUNT_OF(TOOLS); i++) {

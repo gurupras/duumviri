@@ -383,6 +383,18 @@ static void show_intermezzo(void)
     window_intermezzo_show(INTERMEZZO_WON, show_end_dialog);
 }
 
+static int has_won_campaign(void)
+{
+    if (!game_campaign_is_active()) {
+        return 0;
+    }
+    // who joined a shared city keeps their own progress in the campaign
+    if (coop_is_guest()) {
+        return !game_campaign_has_next_mission(scenario_campaign_mission());
+    }
+    return !game_campaign_advance_mission(scenario_campaign_mission());
+}
+
 void window_mission_end_show_won(void)
 {
     mouse_reset_up_state();
@@ -399,7 +411,7 @@ void window_mission_end_show_won(void)
         char victory_video_utf8[FILE_NAME_MAX];
         encoding_to_utf8(victory_video, victory_video_utf8, FILE_NAME_MAX, encoding_system_uses_decomposed());
         window_video_show(victory_video_utf8, show_end_dialog);
-    } else if (game_campaign_is_active() && !game_campaign_advance_mission(scenario_campaign_mission())) {
+    } else if (has_won_campaign()) {
         // Won campaign
         window_video_show("smk/win_game.smk", show_intermezzo);
     } else {

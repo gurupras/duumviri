@@ -505,6 +505,7 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
     int speed = buffer_read_u32(&buf);
     own_view view;
     keep_own_view(&view);
+    setting_keep_own_progress();
     if (!written || !interval || !game_rules_use(&buf) || !load_snapshot(seed, paused, speed)) {
         drop_peer("unable to load the city");
         return;

@@ -231,6 +231,11 @@ const campaign_mission_info *game_campaign_advance_mission(int last_scenario_id)
     return &data.mission_info;
 }
 
+int game_campaign_has_next_mission(int last_scenario_id)
+{
+    return data.active && campaign_mission_next(last_scenario_id);
+}
+
 int game_campaign_load_scenario(int scenario_id)
 {
     if (!data.active) {

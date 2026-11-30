@@ -126,6 +126,11 @@ const campaign_mission_info *game_campaign_get_current_mission(int scenario_id);
 const campaign_mission_info *game_campaign_advance_mission(int last_scenario_id);
 
 /**
+ * Whether a mission follows the one just played. Leaves the campaign player data as it is.
+ */
+int game_campaign_has_next_mission(int last_scenario_id);
+
+/**
  * Gets the governor's rank after a mission, without changing the city.
  * @param scenario_id A scenario of the mission.
  * @param rank The rank to keep if the mission does not fix one.

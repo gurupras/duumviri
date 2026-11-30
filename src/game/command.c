@@ -2,6 +2,7 @@
 
 #include "building/barracks.h"
 #include "building/building.h"
+#include "building/construction.h"
 #include "building/count.h"
 #include "building/data_transfer.h"
 #include "building/distribution.h"
@@ -50,6 +51,7 @@
 #include "map/grid.h"
 #include "scenario/property.h"
 #include "scenario/request.h"
+#include "sound/effect.h"
 #include "widget/minimap.h"
 
 #define LABOR_CATEGORIES 9
@@ -1051,7 +1053,7 @@ static int execute(const game_command *command)
     }
 }
 
-int game_command_execute(const game_command *command)
+static int apply(const game_command *command)
 {
     int applied = execute(command);
     if (applied) {
@@ -1061,10 +1063,20 @@ int game_command_execute(const game_command *command)
     return applied;
 }
 
+int game_command_execute(const game_command *command)
+{
+    int applied = apply(command);
+    // in a shared city, heard once the city has taken the order; alone, the city view plays it
+    if (applied && command->type == GAME_COMMAND_BUILD && building_construction_is_shared()) {
+        sound_effect_play(SOUND_EFFECT_BUILD);
+    }
+    return applied;
+}
+
 int game_command_execute_for_other(const game_command *command)
 {
     city_warning_set_muted(1);
-    int applied = game_command_execute(command);
+    int applied = apply(command);
     city_warning_set_muted(0);
     return applied;
 }
