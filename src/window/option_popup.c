@@ -53,6 +53,7 @@ static struct {
     unsigned int scroll_position;
     int height;
     option_menu_row_size row_size;
+    int (*is_outdated)(void);
 } data;
 
 static int init(int title, int subtitle, option_menu_item *options, int num_options,
@@ -73,6 +74,7 @@ static int init(int title, int subtitle, option_menu_item *options, int num_opti
     data.options = options;
     data.height = 0;
     data.row_size = row_size;
+    data.is_outdated = 0;
 
     for (int i = 0; i < MAX_OPTIONS; i++) {
         buttons[i + 2].y = 40 + START_Y_OFFSET + i * Y_OFFSET_PER_OPTION[data.row_size];
@@ -197,7 +199,7 @@ static void draw_foreground(void)
 
 static void handle_input(const mouse *m, const hotkeys *h)
 {
-    if (input_go_back_requested(m, h)) {
+    if (input_go_back_requested(m, h) || (data.is_outdated && data.is_outdated())) {
         data.close_func(0);
         window_go_back();
         return;
@@ -249,4 +251,9 @@ void window_option_popup_show(int title, int subtitle, option_menu_item *options
         };
         window_show(&window);
     }
+}
+
+void window_option_popup_close_when(int (*is_outdated)(void))
+{
+    data.is_outdated = is_outdated;
 }

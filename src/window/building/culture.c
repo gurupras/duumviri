@@ -1332,6 +1332,16 @@ static void generate_module_image_id(int index)
         temple_module_options[index].image_id);
 }
 
+// The other player of a shared city can choose first, or pull the temple down
+static int module_choice_is_gone(void)
+{
+    const building *b = building_get(data.building_id);
+    int standing = b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_CREATED ||
+        b->state == BUILDING_STATE_MOTHBALLED;
+    return !standing || b->monument.upgrades ||
+        (!building_monument_is_grand_temple(b->type) && b->type != BUILDING_PANTHEON);
+}
+
 static void button_add_module_prompt(const generic_button *button)
 {
     int num_options = 0;
@@ -1353,6 +1363,7 @@ static void button_add_module_prompt(const generic_button *button)
     if (num_options) {
         window_option_popup_show(TR_SELECT_EPITHET_PROMPT_HEADER, TR_SELECT_EPITHET_PROMPT_TEXT,
             options, num_options, add_module, 0, 1000, OPTION_MENU_LARGE_ROW);
+        window_option_popup_close_when(module_choice_is_gone);
     }
 }
 
