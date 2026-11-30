@@ -341,6 +341,10 @@ behind have run without it. Since the city lives on meanwhile, only what appears
 clicked is taken for what it built, and a case fails only after several attempts. A game that gets no
 processor time for half a minute loses the connection and the check does not finish.
 
+Random commands soon ruin a city. `--tame` on both keeps to roads, house lots, gardens (only
+while there is money) and settings that cost nothing, never pauses, governs on after a victory (the first two campaign ranks cannot, and then stand still),
+and has the host print how the city is doing every 10000 steps, for long runs on a living city.
+
 Given to both, `--saves` checks saving for a later game. The host waits for the guest before
 loading, as from the menu, and autosaves are on, so each side needs a data and user directory of its
 own. The host at the end, and the guest half way through, save by name (`resume-host.svx`,

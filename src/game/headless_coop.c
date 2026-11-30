@@ -3,7 +3,9 @@
 #include "building/building.h"
 #include "building/construction.h"
 #include "building/construction_clear.h"
+#include "city/finance.h"
 #include "city/population.h"
+#include "city/victory.h"
 #include "city/view.h"
 #include "core/buffer.h"
 #include "core/config.h"
@@ -18,6 +20,7 @@
 #include "game/settings.h"
 #include "game/system.h"
 #include "game/tick.h"
+#include "game/time.h"
 #include "graphics/window.h"
 #include "map/bookmark.h"
 #include "map/grid.h"
@@ -36,6 +39,9 @@
 #define COMMANDS_PER_TURN 25
 #define IDLE_LIMIT_MILLIS 60000
 #define REJOIN_DELAY_MILLIS 200
+#define TAME_FUNDS 2000
+#define TAME_REPORT_STEPS 10000
+#define TAME_GOVERN_MONTHS 60
 #define HOST_SAVE "resume-host.svx"
 #define GUEST_SAVE "resume-guest.svx"
 
@@ -54,6 +60,18 @@ static const building_type DRAG_TOOLS[] = {
     BUILDING_ROAD, BUILDING_AQUEDUCT, BUILDING_WALL, BUILDING_DRAGGABLE_RESERVOIR,
     BUILDING_HOUSE_VACANT_LOT, BUILDING_CLEAR_LAND, BUILDING_PLAZA, BUILDING_GARDENS
 };
+// what takes nothing away from a city
+static const building_type TAME_DRAG_TOOLS[] = { BUILDING_ROAD, BUILDING_HOUSE_VACANT_LOT, BUILDING_GARDENS };
+// settings that cost no money and that a city lives through
+static const game_command_type TAME_COMMANDS[] = {
+    GAME_COMMAND_SET_LABOR_PRIORITY, GAME_COMMAND_REFRESH_CITY_FIGURES, GAME_COMMAND_REFRESH_ADVISOR,
+    GAME_COMMAND_SORT_MESSAGES, GAME_COMMAND_MARK_MESSAGE_READ, GAME_COMMAND_DELETE_MESSAGE,
+    GAME_COMMAND_SET_IMPORT_OVER, GAME_COMMAND_SET_EXPORT_OVER, GAME_COMMAND_SET_STORAGE_QUANTITY,
+    GAME_COMMAND_SET_ROADBLOCK_PERMISSION, GAME_COMMAND_SET_BARRACKS_PRIORITY, GAME_COMMAND_MOVE_LEGION,
+    GAME_COMMAND_RETURN_LEGION_HOME, GAME_COMMAND_RETURN_LEGION_TO_STANDARD, GAME_COMMAND_SET_LEGION_LAYOUT,
+    GAME_COMMAND_SET_MAP_ORIENTATION, GAME_COMMAND_SET_SPEED
+};
+static int tame;
 
 static int next_input(int limit)
 {
@@ -71,14 +89,17 @@ static void issue_random_command(void)
     }
     // nor for pause and speed, which only take a few values
     if (!next_input(COMMANDS_PER_TURN)) {
-        if (next_input(2)) {
+        // a mild player does not leave the city paused
+        if (!tame && next_input(2)) {
             game_command_issue_toggle_pause();
         } else {
             game_command_issue_speed_step(next_input(2));
         }
         return;
     }
-    game_command_type type = next_input(GAME_COMMAND_MAX);
+    game_command_type type = tame ?
+        TAME_COMMANDS[next_input(sizeof(TAME_COMMANDS) / sizeof(TAME_COMMANDS[0]))] :
+        (game_command_type) next_input(GAME_COMMAND_MAX);
     // only the host may give these, and a cheated victory would stop the city for the rest of the run
     if (type == GAME_COMMAND_CHEAT || game_command_is_host_only(type)) {
         return;
@@ -131,7 +152,13 @@ static void move_random_drag(void)
     if (!map_grid_is_inside(x, y, 1)) {
         return;
     }
-    building_construction_set_type(DRAG_TOOLS[next_input(sizeof(DRAG_TOOLS) / sizeof(DRAG_TOOLS[0]))], 0);
+    if (tame && city_finance_treasury() < TAME_FUNDS) {
+        return;
+    }
+    building_type tool = tame ?
+        TAME_DRAG_TOOLS[next_input(sizeof(TAME_DRAG_TOOLS) / sizeof(TAME_DRAG_TOOLS[0]))] :
+        DRAG_TOOLS[next_input(sizeof(DRAG_TOOLS) / sizeof(DRAG_TOOLS[0]))];
+    building_construction_set_type(tool, 0);
     building_construction_start(x, y, map_grid_offset(x, y));
     drag_x = x;
     drag_y = y;
@@ -163,6 +190,33 @@ static void frame(int number)
         game_animation_update();
         window_draw(0);
         platform_renderer_render(); // unshown drawing piles up in the renderer
+    }
+}
+
+// How the city is doing, and a won city is governed on, as it would stand still otherwise
+static void tend_tame_city(void)
+{
+    static unsigned int next_report;
+    if (coop_get_status() != COOP_PLAYING) {
+        return;
+    }
+    if (city_victory_awaits_decision()) {
+        game_command_issue(GAME_COMMAND_CONTINUE_GOVERNING, TAME_GOVERN_MONTHS, 0);
+    }
+    // a city sent anew counts its steps from the start
+    if (coop_step_count() + TAME_REPORT_STEPS < next_report) {
+        next_report = 0;
+    }
+    if (coop_step_count() >= next_report) {
+        int standing = 0;
+        for (int i = 1; i < building_count(); i++) {
+            standing += building_get(i)->state == BUILDING_STATE_IN_USE;
+        }
+        printf("coop: city at step %u: year %d month %d, population %d, treasury %d, buildings %d%s\n",
+            coop_step_count(), game_time_year(), game_time_month(), city_population(),
+            city_finance_treasury(), standing, city_victory_holds_city() ? ", standing still" : "");
+        fflush(stdout);
+        next_report += TAME_REPORT_STEPS;
     }
 }
 
@@ -205,6 +259,9 @@ static int run_host(const headless_coop_options *options)
         (options->rejoin_step && !left) || (options->new_city_step && !replaced) ||
         (options->builds && !left); number++) {
         frame(number);
+        if (tame) {
+            tend_tame_city();
+        }
         if (options->new_city_step && !replaced && coop_get_status() == COOP_PLAYING &&
             coop_step_count() >= (unsigned int) options->new_city_step) {
             if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
@@ -403,6 +460,7 @@ int game_headless_coop_run(const headless_coop_options *options)
 {
     input_seed = options->seed;
     checking_builds = options->builds;
+    tame = options->tame;
     // both sides may share one user directory, except when checking saves, which also wants autosaves
     if (setting_monthly_autosave() != options->saves) {
         setting_toggle_monthly_autosave();
