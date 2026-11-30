@@ -34,7 +34,9 @@ static struct {
         int x;
         int y;
     } expand[4];
+    // the two below are not part of saved games: every load or new game starts them at 0
     int next_delay;
+    int custom_delay; // ticks counted towards next_delay
 } data;
 
 void scenario_earthquake_init(void)
@@ -60,6 +62,8 @@ void scenario_earthquake_init(void)
             break;
     }
     data.state = EVENT_NOT_STARTED;
+    data.next_delay = 0;
+    data.custom_delay = 0;
     for (int i = 0; i < 4; i++) {
         data.expand[i].x = scenario.earthquake_point.x;
         data.expand[i].y = scenario.earthquake_point.y;
@@ -214,7 +218,6 @@ void scenario_earthquake_process(void)
     }
     // --- Custom earthquake ---
     if (scenario.earthquake.severity == EARTHQUAKE_CUSTOM) {
-        static int custom_delay = 0; // Delay counter in ticks
         if (data.state == EVENT_NOT_STARTED) { // Start event
             if (game_time_year() == data.game_year && game_time_month() == data.month) {
                 data.state = EVENT_IN_PROGRESS;
@@ -223,9 +226,9 @@ void scenario_earthquake_process(void)
                     map_grid_offset(coords.x, coords.y));
             }
         } else if (data.state == EVENT_IN_PROGRESS) {
-            custom_delay++;
-            if (custom_delay >= data.next_delay) {
-                custom_delay = 0;
+            data.custom_delay++;
+            if (data.custom_delay >= data.next_delay) {
+                data.custom_delay = 0;
                 // Generate new random delay for next tile
                 data.next_delay = 10 + (random_byte() % (scenario.earthquake.pattern == EARTHQUAKE_PATTERN_RIGHT_LEFT ? 15 : 90) + 1); // 10 to 25 or 100 ticks
                 
@@ -315,7 +318,8 @@ void scenario_earthquake_load_state(buffer *buf)
     data.max_duration = buffer_read_i32(buf);
     data.max_delay = buffer_read_i32(buf);
     data.delay = buffer_read_i32(buf);
-    data.next_delay = 0; // not part of saved games
+    data.next_delay = 0;
+    data.custom_delay = 0;
     for (int i = 0; i < 4; i++) {
         data.expand[i].x = buffer_read_i32(buf);
         data.expand[i].y = buffer_read_i32(buf);
