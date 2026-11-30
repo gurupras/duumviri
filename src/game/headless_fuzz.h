@@ -14,6 +14,7 @@ typedef struct {
  * Feeds random mouse and keyboard input to every window, with commands discarded, and reports
  * the input that changes the state, since in a co-op game only one machine would see that change.
  *
+ * The mouse is first moved over the whole of each window reached from a start.
  * Each starting window begins on a freshly loaded save. Input can lead to other windows, which
  * are fuzzed too for a while. Windows that load or edit games are left at once. A chosen building
  * type is cleared after every event, so nothing is built.

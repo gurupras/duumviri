@@ -52,6 +52,8 @@
 #define MAX_FIGURE_STARTS 12
 #define EVENTS_AWAY_FROM_START 60
 #define EVENTS_PER_LOAD 500
+#define HOVER_STEP 12 // smaller than any button
+#define MAX_WINDOW_IDS 256
 
 typedef enum {
     START_FUNCTION,
@@ -89,6 +91,8 @@ static struct {
     int x;
     int y;
     char event[96];
+    uint8_t hovered[MAX_WINDOW_IDS]; // windows already swept from this start
+    int num_commands;
 } data;
 
 static void show_labor_priority(void)
@@ -261,6 +265,7 @@ static void take_sample(state_sample *sample)
 
 static void discard_command(const game_command *command)
 {
+    data.num_commands++;
     if (data.event[0] && strlen(data.event) < sizeof(data.event) - 16) {
         size_t length = strlen(data.event);
         snprintf(data.event + length, sizeof(data.event) - length, " [command %d]", (int) command->type);
@@ -457,6 +462,35 @@ static void report_change(const start_window *start, int number, window_id from,
     fflush(stdout);
 }
 
+// Rests the mouse all over the window, long enough for tooltips, since random input only visits a few spots
+static void hover_over_window(const start_window *start, int number, state_sample *before)
+{
+    static state_sample after;
+    window_id id = window_get_id();
+    if ((int) id >= MAX_WINDOW_IDS || data.hovered[id] || is_excluded_window(id)) {
+        return;
+    }
+    data.hovered[id] = 1;
+    int old_x = data.x, old_y = data.y;
+    for (int y = HOVER_STEP / 2; y < screen_height(); y += HOVER_STEP) {
+        int commands = data.num_commands;
+        snprintf(data.event, sizeof(data.event), "hover along y %d", y);
+        for (int x = HOVER_STEP / 2; x < screen_width(); x += HOVER_STEP) {
+            move_to(x, y);
+            frame(30);
+            frame(1000);
+        }
+        take_sample(&after);
+        // a command given without a click would change the shared city just the same
+        if (data.num_commands != commands ||
+            memcmp(before->piece, after.piece, sizeof(uint64_t) * before->num_pieces)) {
+            report_change(start, number, id, before, &after);
+            *before = after;
+        }
+    }
+    move_to(old_x, old_y);
+}
+
 static int fuzz_start(const headless_fuzz_options *options, const start_window *start, int index)
 {
     static state_sample before, after;
@@ -466,8 +500,10 @@ static int fuzz_start(const headless_fuzz_options *options, const start_window *
     int must_show = 1;
     data.random = options->seed * 2654435761u + (unsigned int) index;
     data.now = 0;
+    memset(data.hovered, 0, sizeof(data.hovered));
     srand(options->seed);
     printf("START %s\n", start->name);
+    fflush(stdout);
     for (int number = 0; number < options->events; number++) {
         if (since_load >= EVENTS_PER_LOAD) {
             if (!load(options)) {
@@ -485,6 +521,7 @@ static int fuzz_start(const headless_fuzz_options *options, const start_window *
             away = 0;
             must_show = 0;
         }
+        hover_over_window(start, number, &before);
         window_id from = window_get_id();
         run_event();
         if (options->trace) {

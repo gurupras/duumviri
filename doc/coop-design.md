@@ -292,8 +292,10 @@ saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second proce
 be compared with it. `--commands` also issues a fixed list of player commands during each run, after
 checking that commands with out of range arguments change nothing. `--sweep` instead opens and draws
 the windows with commands discarded, and fails if any of them changes the state. It does not click or
-hover. `--fuzz N` does: it feeds each window N random hovers, clicks, drags, scrolls and keys with
-commands discarded, and reports the input after which the state differs (`--fuzz-seed`,
+hover. `--fuzz N` does: it first rests the mouse all over each window it reaches (a command given by
+that alone is reported too), then feeds each window N random
+hovers, clicks, drags, scrolls and keys with commands discarded, and reports the input after which
+the state differs (`--fuzz-seed`,
 `--fuzz-window NAME`, `--fuzz-trace`). It skips construction. `--fixtures` first gives the loaded
 city what the rarer commands need (trade policy buildings, requests, a distant battle, a
 warehouse, a cart depot) and checks that those, the building, depot and legion orders, pasted
