@@ -214,7 +214,8 @@ backups, property bitfields and routing grids.
   upgrade (chosen, or the temple gone), a trade policy (changed, or its monument stops working),
   opening a trade route (opened), sending goods or troops (sent, or no longer possible), the city
   mint's output (changed, or the mint gone), the festival and games windows (one ordered) and the
-  gift window (a gift sent). The donation window lowers its amount to what is left in savings.
+  gift window (a gift sent). The donation and race bet windows lower their amount to what is left in
+  savings; a bet window showing a placed bet is free again once the race is run.
 - Since time runs during a drag, message popups wait until the player lets go. Should another window
   open over a drag all the same, such as the victory dialog or one opened with a key, the drag is
   dropped on return to the city, so a later click cannot build from where it started.
