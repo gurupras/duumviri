@@ -352,6 +352,12 @@ commands this issues. Then it plays drags twice, with and without
 previewing, while a second player builds and issues commands, and compares the same after every
 tick.
 
+`--round-trip FILE` saves the loaded city to FILE and loads it again, several times, and fails if
+the scenario's events, formulas or texts change. It then adds formulas and texts and repeats this,
+and loads them in the layout of early development saves. FILE is removed afterwards. (The formula and
+text lists used to grow by an empty entry with every load. Saves that already have such entries keep
+them, since their numbers are taken, but gain no more.)
+
 **Saving to memory** does not exist (loading from memory does).
 
 ## Build order
