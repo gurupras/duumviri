@@ -31,7 +31,7 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 8
+#define PROTOCOL_VERSION 9
 // before the saved game: random seed, hash interval, whether it repairs, pause, speed, the host's rules
 #define SNAPSHOT_HEADER_SIZE (24 + GAME_RULES_SIZE)
 #define VERSION_LENGTH 64
@@ -46,7 +46,7 @@
 #define MAX_STEPS_PER_FRAME 40
 #define DEFAULT_HASH_INTERVAL 25
 #define SILENCE_TIMEOUT_MILLIS 30000
-#define WAIT_NOTICE_MILLIS 5000
+#define PING_MILLIS 5000 // how long an end may be quiet before it says it is still there
 // give up when this many differences in a row each follow a new city by fewer than SETTLED_STEPS
 #define MAX_QUICK_REPAIRS 3
 #define SETTLED_STEPS 2000
@@ -59,7 +59,7 @@ typedef enum {
     MESSAGE_COMMAND, // guest: command
     MESSAGE_STEP, // host: step number, whether a tick runs, commands to apply first
     MESSAGE_DONE, // guest: step number, whether there is a hash, state hash
-    MESSAGE_WAIT // host: still there, the city comes once the host is looking at it
+    MESSAGE_PING // either: still there
 } message_type;
 
 typedef enum {
@@ -588,6 +588,9 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
 {
     buffer buf;
     buffer_init(&buf, (void *) payload, size);
+    if (type == MESSAGE_PING && !size) {
+        return; // receiving it was enough to show the other end is there
+    }
     if (data.is_host) {
         if (type == MESSAGE_HELLO) {
             receive_hello(&buf, size);
@@ -609,8 +612,6 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
             receive_snapshot(payload, size);
         } else if (type == MESSAGE_STEP) {
             receive_step(&buf, size);
-        } else if (type == MESSAGE_WAIT && (data.state == STATE_GREETING || data.state == STATE_PLAYING) && !size) {
-            // receiving it was enough to show the host is there
         } else if (type == MESSAGE_REFUSE) {
             char reason[160];
             snprintf(reason, sizeof(reason), "the host refused: %.*s", size < 120 ? (int) size : 120,
@@ -701,14 +702,9 @@ static void send_step(int run_tick)
 static int is_timed_out(void)
 {
     time_millis now = time_get_millis();
-    if (data.out.size && now - data.last_sent > SILENCE_TIMEOUT_MILLIS) {
-        return 1;
-    }
-    // a paused game is silent, so silence only counts while an answer is due
-    int waiting = data.is_host ?
-        data.state == STATE_GREETING || (data.state == STATE_LOADING && data.snapshot_hash) || data.done < data.step :
-        data.state == STATE_GREETING;
-    return waiting && now - data.last_received > SILENCE_TIMEOUT_MILLIS;
+    // each end says something now and then, even in a paused game, so silence means the other one is gone
+    return now - data.last_received > SILENCE_TIMEOUT_MILLIS ||
+        (data.out.size && now - data.last_sent > SILENCE_TIMEOUT_MILLIS);
 }
 
 static void accept_guest(void)
@@ -744,8 +740,6 @@ static int run_session(int ticks)
     if (data.is_host && data.state == STATE_LOADING) {
         if (!data.snapshot_hash && window_is(WINDOW_CITY)) {
             start_snapshot();
-        } else if (!data.snapshot_hash && time_get_millis() - data.last_sent > WAIT_NOTICE_MILLIS) {
-            send_message(MESSAGE_WAIT, 0, 0);
         }
         // the city stands still until both have it
         ticks = 0;
@@ -760,6 +754,9 @@ static int run_session(int ticks)
                 break;
             }
         }
+    }
+    if (data.peer != PLATFORM_NET_INVALID && !data.out.size && time_get_millis() - data.last_sent > PING_MILLIS) {
+        send_message(MESSAGE_PING, 0, 0);
     }
     if (data.peer != PLATFORM_NET_INVALID) {
         flush_output();

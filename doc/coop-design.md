@@ -153,9 +153,11 @@ meanwhile are applied afterwards. After three such repairs in a row, each less t
 the last, the host ends the connection. After a lost connection the host plays on, and the guest can
 join again. As in a solo game, the city then waits while a player has a drag in progress.
 
-Not there yet: the menu does not show the host's own address; a
-connection that dies without closing is only noticed while an answer is due, so until then the guest
-cannot rejoin; the game version and the numbering of pictures
+Each end sends something at least every 5 seconds, also in a paused game, and an end that hears
+nothing for 30 seconds ends the connection, so a guest whose connection died can join again. A
+hidden or minimized window stops being drawn, but its shared city keeps running.
+
+Not there yet: the menu does not show the host's own address; the game version and the numbering of pictures
 (asset names and frame counts, original graphics groups) are compared, not other data files; a
 guest's direct changes to the city are not blocked; campaign files are not shared.
 

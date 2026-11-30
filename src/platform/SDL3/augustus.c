@@ -46,6 +46,8 @@
 #include <windows.h>
 #endif
 
+#define HIDDEN_FRAME_MILLIS 20 // how often a shared city moves on while the window is hidden
+
 #define INTPTR(d) (*(int*)(d))
 
 enum {
@@ -525,6 +527,11 @@ static void main_loop(void)
     }
     if (data.active) {
         run_and_draw();
+    } else if (coop_get_status() != COOP_OFF) {
+        // the other player's city must not stop because this window is hidden
+        time_set_millis(system_get_ticks());
+        game_run();
+        SDL_WaitEventTimeout(NULL, HIDDEN_FRAME_MILLIS);
     } else {
         SDL_WaitEvent(NULL);
     }
