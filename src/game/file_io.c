@@ -42,6 +42,7 @@
 #include "game/tutorial.h"
 #include "map/aqueduct.h"
 #include "map/bookmark.h"
+#include "map/bridge.h"
 #include "map/building.h"
 #include "map/desirability.h"
 #include "map/elevation.h"
@@ -2043,8 +2044,8 @@ static void swap_building_animations(building_animation *other)
 static int is_view_tile(const buffer *piece, int grid_offset)
 {
     int building_id = map_building_at(grid_offset);
-    if (!building_id) {
-        return 0; // bridges keep their shape in the sprite grid
+    if (!building_id || map_is_bridge(grid_offset)) {
+        return 0; // bridges, which are buildings too, keep their shape in the sprite grid
     }
     return piece == savegame_data.state.sprite_grid ||
         (piece == savegame_data.state.image_grid && building_get(building_id)->type == BUILDING_COLOSSEUM);

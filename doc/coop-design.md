@@ -150,7 +150,8 @@ the command carries the final values.
 **View state** The empire map's scroll and selection, the city view's scroll position and bookmarks,
 the population graph shown, the animation frames that drawing advances and the copy of them taken
 before building (including the colosseum's picture) sit in the save but differ per player, so the
-state hash leaves them out. A repair keeps the guest's scroll positions, empire map selection,
+state hash leaves them out. Bridges keep their shape where other buildings keep their frame, and
+that stays in the hash. A repair keeps the guest's scroll positions, empire map selection,
 bookmarks and graph. Joining, rejoining and a new mission start the guest with the host's.
 
 **Connection** (`src/net/coop.*`, `src/platform/net.*`, first version) "Play together" in the main
