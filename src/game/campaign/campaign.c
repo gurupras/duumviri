@@ -10,6 +10,7 @@
 #include "game/campaign/player_data.h"
 #include "game/campaign/xml.h"
 #include "game/command.h"
+#include "net/coop.h"
 #include "game/file.h"
 #include "translation/translation.h"
 
@@ -157,10 +158,11 @@ static int resolve_rank(int rank)
 {
     if (rank == RANK_INHERITED) {
         rank = city_emperor_rank();
-    } else if (!game_command_is_passed_on()) {
+    } else if (!game_command_is_passed_on() || coop_is_preparing_city()) {
         /* rank is set to the starting rank on the mission list
             so here we have to set it right if the mission has a different fixed rank.
-            Windows look missions up whenever they are drawn, so a shared city is left alone */
+            Windows look missions up whenever they are drawn, so a city the other co-op player
+            already has is left alone */
         city_emperor_set_rank(rank);
     }
     return rank;

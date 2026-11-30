@@ -18,6 +18,7 @@
 #include "graphics/screen.h"
 #include "graphics/weather.h"
 #include "graphics/window.h"
+#include "net/coop.h"
 #include "sound/music.h"
 #include "window/cck_selection.h"
 #include "window/config.h"
@@ -158,6 +159,8 @@ void window_main_menu_show(int restart_music)
         sound_music_play_intro();
     }
     weather_reset();
+    // a co-op host is leaving the city; it must not go on without what is cleared here
+    coop_city_replaced();
     game_campaign_clear();
     window_type window = {
         WINDOW_MAIN_MENU,

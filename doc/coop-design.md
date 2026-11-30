@@ -249,16 +249,22 @@ The guest needs the same campaign files.
   runs in any window. The other player's dialog closes when the decision is applied. This state is
   not saved: both machines reach it by the same ticks, and loading a city leaves it.
 - Starting rank, province choice and briefing start need no command: they happen between two
-  cities, on the host, and reach the guest with the new city. Reviewing the briefing no longer
+  cities, on the host, and reach the guest with the new city. While the host prepares that city,
+  looking a mission up sets the governor's rank as it does alone. Reviewing the briefing no longer
   processes the scenario's events again.
-- Loading a game or starting a scenario on the host tells the connection first
-  (`coop_city_replaced()`): the shared city stops at once, commands given in it are dropped, and the
-  host sends the new city when it is next looking at the map. This is not counted as a repair, the
+- The start of a mission is saved by both players after the same step, since the city records that
+  it was done. Each writes its own file and never overwrites one.
+- Before the host loads a game or starts a scenario, and before it leaves the city (the mission end
+  screens, replaying the mission, the main menu), it calls `coop_city_replaced()`: the shared city
+  stops at once, commands given in it are dropped, the guest is told it is waiting for the host, and
+  the host sends the next city when it is next looking at the map. This is not counted as a repair, the
   host's rules stay, and the guest looks where the host does.
 - Only the host replaces the city. A guest is refused loading or quickloading a game and restarting
-  or replaying a mission, and a guest who leaves the city leaves the co-op game. On the mission end
-  screens a guest goes back to the city, which stays held until the host's next one arrives.
-  Limitation: if the host is lost meanwhile, the guest is left in that held city.
+  or replaying a mission, and a guest who leaves the city leaves the co-op game. A new city takes
+  the guest out of whatever it was watching.
+- On the victory dialog a guest can only put the dialog away, and on the mission end screens it goes
+  back to the city, which stays held until the host's next one arrives. A guest who loses the host
+  while the city is held gets the decision or the end screen again and plays on alone.
 
 **Testing** `augustus --headless SAVE DATA_DIR` runs a save twice and compares a hash of every
 saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second process loading FILE can

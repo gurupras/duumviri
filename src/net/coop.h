@@ -57,11 +57,18 @@ int coop_is_connected(void);
 const char *coop_end_reason(void);
 
 /**
- * To be called before the city is replaced by loading a game or starting a scenario. A host
- * then stops the shared city and sends the new one once it is looking at the map. Does nothing
- * for a guest, or without a co-op game.
+ * To be called before the city is replaced by loading a game or starting a scenario, or left
+ * for good, such as at the end of a mission. A host then stops the shared city, tells the guest,
+ * and sends the next one once it is looking at the map. Does nothing for a guest, or without a
+ * co-op game.
  */
 void coop_city_replaced(void);
+
+/**
+ * @return Whether this is a host who has a guest and has not yet sent it the city in front of it,
+ * so that changes made to that city still reach both
+ */
+int coop_is_preparing_city(void);
 
 /**
  * @return 1 for the player who joined, while connected

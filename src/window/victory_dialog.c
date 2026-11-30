@@ -2,6 +2,7 @@
 
 #include "assets/assets.h"
 #include "city/victory.h"
+#include "city/warning.h"
 #include "game/campaign.h"
 #include "game/command.h"
 #include "graphics/generic_button.h"
@@ -11,19 +12,27 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "net/coop.h"
 #include "scenario/property.h"
 #include "sound/music.h"
+#include "translation/translation.h"
 #include "window/city.h"
 
 #define MAX_RANK 10
 
 static void button_accept(const generic_button *button);
 static void button_continue_governing(const generic_button *button);
+static void button_wait(const generic_button *button);
 
 static generic_button victory_buttons[] = {
     {32, 112, 480, 20, button_accept},
     {32, 144, 480, 20, button_continue_governing, 0, 24, 0},
     {32, 176, 480, 20, button_continue_governing, 0, 60, 0},
+};
+
+// for a co-op guest, who can only put the dialog away
+static generic_button guest_buttons[] = {
+    {32, 112, 480, 20, button_wait},
 };
 
 static unsigned int focus_button_id = 0;
@@ -53,11 +62,20 @@ static void draw_background(void)
     graphics_reset_dialog();
 }
 
+static void draw_guest_foreground(void)
+{
+    large_label_draw(80, 240, 30, focus_button_id == 1);
+    lang_text_draw_centered(CUSTOM_TRANSLATION, TR_BUTTON_OK, 80, 246, 480, FONT_NORMAL_GREEN);
+    text_draw_centered(translation_for(TR_COOP_HOST_DECIDES), 64, 288, 512, FONT_NORMAL_BLACK, 0);
+}
+
 static void draw_foreground(void)
 {
     graphics_in_dialog();
 
-    if (city_victory_state() == VICTORY_STATE_WON) {
+    if (coop_is_guest()) {
+        draw_guest_foreground();
+    } else if (city_victory_state() == VICTORY_STATE_WON) {
         int image_id = assets_get_image_id("UI", "Victory_Banner");
         image_draw(image_id, 88, 137, COLOR_MASK_NONE, SCALE_NONE);
         image_draw(image_id, 512, 137, COLOR_MASK_NONE, SCALE_NONE);
@@ -96,6 +114,10 @@ static void handle_input(const mouse *m, const hotkeys *h)
         sound_music_update(1);
         return;
     }
+    if (coop_is_guest()) {
+        generic_buttons_handle_mouse(mouse_in_dialog(m), 48, 128, guest_buttons, 1, &focus_button_id);
+        return;
+    }
     int num_buttons;
     if (scenario_campaign_rank() >= 2 || !game_campaign_is_original()) {
         num_buttons = 3;
@@ -117,6 +139,13 @@ static void button_continue_governing(const generic_button *button)
     game_command_issue(GAME_COMMAND_CONTINUE_GOVERNING, months, 0);
     window_city_show();
     sound_music_update(1);
+}
+
+static void button_wait(const generic_button *button)
+{
+    window_city_show();
+    sound_music_update(1);
+    city_warning_show_custom(translation_for(TR_COOP_WAITING_FOR_HOST), NEW_WARNING_SLOT);
 }
 
 void window_victory_dialog_show(void)

@@ -186,6 +186,17 @@ void city_victory_check(void)
     }
 }
 
+void city_victory_show_pending(void)
+{
+    if (data.awaiting_decision) {
+        window_victory_dialog_show();
+    } else if (data.mission_over && data.state == VICTORY_STATE_LOST) {
+        window_mission_end_show_fired();
+    } else if (data.mission_over) {
+        window_mission_end_show_won();
+    }
+}
+
 void city_victory_update_months_to_govern(void)
 {
     if (city_data.mission.has_won) {
