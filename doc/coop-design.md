@@ -287,6 +287,12 @@ videos, sounds and pictures, and a city it saves on its own does not belong to t
   stops at once, commands given in it are dropped, the guest is told it is waiting for the host, and
   the host sends the next city when it is next looking at the map. This is not counted as a repair, the
   host's rules stay, and the guest looks where the host does.
+- Resuming needs nothing of its own: a save made in a shared city, by either player or by an
+  autosave, is an ordinary save, which holds the campaign, mission, ranks and savings. Either player
+  can host it later. The city sent between the two (`coop-host.svx`, `coop-guest.svx` among the saved
+  games) is deleted once loaded, so that quickload and the load dialog show only the player's games.
+  A drag in progress is drawn into the map, so it is lifted while a shared city is saved. A guest's
+  autosaves go by the same names as in its own games and overwrite them.
 - Only the host replaces the city. A guest is refused loading or quickloading a game and restarting
   or replaying a mission, and a guest who leaves the city leaves the co-op game. A new city takes
   the guest out of whatever it was watching.
@@ -324,6 +330,14 @@ soon on a busy computer too. A command counts as lost when many more steps than 
 behind have run without it. Since the city lives on meanwhile, only what appears where the guest
 clicked is taken for what it built, and a case fails only after several attempts. A game that gets no
 processor time for half a minute loses the connection and the check does not finish.
+
+Given to both, `--saves` checks saving for a later game. The host waits for the guest before
+loading, as from the menu, and autosaves are on, so each side needs a data and user directory of its
+own. The host at the end, and the guest half way through, save by name (`resume-host.svx`,
+`resume-guest.svx`) and by quicksave while dragging a road, and the file must equal one saved with
+the drag put away. A host prints the campaign, ranks, savings and size of the city it loads, and each
+side the same when saving. To check resuming, host each saved file in a new run and compare these
+lines.
 
 `--previews` first places drags of many building tools both directly and as build commands, with
 the executing side holding another tool's preview, and compares the saved city and passability grids.
