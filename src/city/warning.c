@@ -23,6 +23,7 @@ typedef struct {
 
 static warning warnings[MAX_WARNINGS];
 static int current_id;
+static int is_muted;
 
 static const uint8_t *get_text_for_warning(warning_type type)
 {
@@ -116,8 +117,16 @@ static const uint8_t *get_text_for_warning(warning_type type)
     }
 }
 
+void city_warning_set_muted(int muted)
+{
+    is_muted = muted;
+}
+
 int city_warning_show(warning_type type, int id)
 {
+    if (is_muted) {
+        return 0;
+    }
     return city_warning_show_custom(get_text_for_warning(type), id);
 }
 

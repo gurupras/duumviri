@@ -96,6 +96,7 @@ typedef enum {
 typedef struct {
     int32_t type;
     int32_t args[GAME_COMMAND_MAX_ARGS];
+    int32_t from_guest; // in a co-op game, whether the player who joined gave it
 } game_command;
 
 /**
@@ -103,6 +104,12 @@ typedef struct {
  * @return 1 if it was applied, 0 if it was refused, in which case the city is left unchanged
  */
 int game_command_execute(const game_command *command);
+
+/**
+ * Applies a command another player gave, which changes the city in the same way but keeps
+ * what only that player has to be told off this screen
+ */
+int game_command_execute_for_other(const game_command *command);
 
 /**
  * Whether only the host of a co-op game may give this command, as it decides about the mission

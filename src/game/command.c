@@ -973,6 +973,14 @@ int game_command_execute(const game_command *command)
     }
 }
 
+int game_command_execute_for_other(const game_command *command)
+{
+    city_warning_set_muted(1);
+    int applied = game_command_execute(command);
+    city_warning_set_muted(0);
+    return applied;
+}
+
 static void issue(const game_command *command)
 {
     if (issue_handler) {

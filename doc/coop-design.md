@@ -225,7 +225,7 @@ issues a command instead of placing directly.
   asks the resting sheep and zebras where the building would stand to move, on both machines, so
   building again later succeeds. The command then returns 1. Only buildings that animals can block
   matter here: single buildings and reservoirs.
-- City warnings raised while it runs show to both players.
+- City warnings raised while it runs, such as why nothing was built, show only to the player who gave it: each command in a step says whether the guest gave it, and the other machine runs it with those warnings muted (city message alerts still show to both).
 - Placement reads gameplay options (clearing trees, gates, roads under warehouses, bridges,
   wolves, grand temples, barracks), which are the host's on both machines (see "Rules").
 - The tile numbers assume both machines view the city from the same side (shared rotation).

@@ -105,6 +105,12 @@ typedef enum {
 int city_warning_show(warning_type type, int id);
 int city_warning_show_custom(const uint8_t *text, int id);
 
+/**
+ * While muted, city_warning_show() shows nothing: in a co-op game, only the player whose command
+ * raises such a warning sees it. Warnings with a text of their own, such as city message alerts, still show.
+ */
+void city_warning_set_muted(int muted);
+
 int city_has_warnings(void);
 
 const uint8_t *city_warning_get(int position);

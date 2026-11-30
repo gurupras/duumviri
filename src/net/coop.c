@@ -33,7 +33,7 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 11
+#define PROTOCOL_VERSION 12
 // before the saved game: random seed, hash interval, whether it repairs, pause, speed, the host's rules
 #define SNAPSHOT_HEADER_SIZE (24 + GAME_RULES_SIZE)
 #define BUILD_ID_LENGTH 64
@@ -45,7 +45,7 @@
 // far more than a player can give while the guest is behind; if it ever fills, the guest is parted with
 #define MAX_QUEUED_COMMANDS 16384
 #define MAX_COMMANDS_PER_STEP 256 // the rest wait for the next step
-#define COMMAND_SIZE (4 * (1 + GAME_COMMAND_MAX_ARGS))
+#define COMMAND_SIZE (4 * (2 + GAME_COMMAND_MAX_ARGS))
 #define MAX_STEPS_AHEAD 128 // how far the host may run before the guest has caught up
 #define MAX_STEPS_PER_FRAME 40
 #define DEFAULT_HASH_INTERVAL 25
@@ -151,6 +151,16 @@ static void tell_player(translation_key message)
     city_warning_show_custom(translation_for(message), NEW_WARNING_SLOT);
 }
 
+// What a command has to tell, such as why nothing was built, is only for the player who gave it
+static void apply_command(const game_command *command)
+{
+    if (command->from_guest != data.is_host) { // this machine's player gave it
+        game_command_execute(command);
+    } else {
+        game_command_execute_for_other(command);
+    }
+}
+
 // The city is about to be replaced: a drag in progress cannot continue on the new one
 static void prepare_to_load(void)
 {
@@ -184,7 +194,7 @@ static void drop_peer(const char *reason)
             building_construction_lift_preview();
         }
         for (int i = 0; i < data.num_commands; i++) {
-            game_command_execute(&data.commands[i]);
+            apply_command(&data.commands[i]);
         }
     } else {
         data.state = STATE_OFF;
@@ -236,6 +246,7 @@ static void write_command(buffer *buf, const game_command *command)
     for (int i = 0; i < GAME_COMMAND_MAX_ARGS; i++) {
         buffer_write_i32(buf, command->args[i]);
     }
+    buffer_write_i32(buf, command->from_guest);
 }
 
 static void read_command(buffer *buf, game_command *command)
@@ -244,6 +255,7 @@ static void read_command(buffer *buf, game_command *command)
     for (int i = 0; i < GAME_COMMAND_MAX_ARGS; i++) {
         command->args[i] = buffer_read_i32(buf);
     }
+    command->from_guest = buffer_read_i32(buf);
 }
 
 static void write_hash(buffer *buf, uint64_t hash)
@@ -283,7 +295,7 @@ static void queue_command(const game_command *command)
     }
     // no command is lost: parting applies the waiting ones and tells the player, and this one follows
     drop_peer("too many commands waiting");
-    game_command_execute(command);
+    apply_command(command);
 }
 
 static void send_command(const game_command *command)
@@ -501,7 +513,7 @@ static void run_step(int run_tick, const game_command *commands, int num_command
     // what this player is previewing must be off the map until coop_run() is done
     building_construction_lift_preview();
     for (int i = 0; i < num_commands; i++) {
-        game_command_execute(&commands[i]);
+        apply_command(&commands[i]);
     }
     if (run_tick) {
         game_tick_run();
@@ -597,6 +609,7 @@ static void receive_command(buffer *buf)
         log_error("Co-op: the guest may not give this command:", 0, command.type);
         return;
     }
+    command.from_guest = 1;
     queue_command(&command);
 }
 
