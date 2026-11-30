@@ -169,9 +169,10 @@ meanwhile are applied afterwards. After three such repairs in a row, each less t
 the last, the host ends the connection. After a lost connection the host plays on, and the guest can
 join again. As in a solo game, the city then waits while a player has a drag in progress.
 
-Each end sends something at least every 5 seconds, also in a paused game, and an end that hears
-nothing for 30 seconds ends the connection, so a guest whose connection died can join again. A
-hidden or minimized window stops being drawn, but its shared city keeps running.
+Each end sends something at least every second, also in a paused game, and an end that hears
+nothing for 30 seconds ends the connection. A guest whose connection died can join again sooner: a
+new connection takes the place of a guest the host has not heard from for 4 seconds. A hidden or
+minimized window stops being drawn, but its shared city keeps running.
 
 Joining compares a fingerprint of the code both games were built from (`cmake/build_id.cmake`,
 all of `src/`), so copies built from the same code match on any computer, with or without

@@ -48,7 +48,8 @@
 #define MAX_STEPS_PER_FRAME 40
 #define DEFAULT_HASH_INTERVAL 25
 #define SILENCE_TIMEOUT_MILLIS 30000
-#define PING_MILLIS 5000 // how long an end may be quiet before it says it is still there
+#define PING_MILLIS 1000 // how long an end may be quiet before it says it is still there
+#define REPLACE_QUIET_MILLIS 4000 // a guest quiet this long makes way for a new connection
 // give up when this many differences in a row each follow a new city by fewer than SETTLED_STEPS
 #define MAX_QUICK_REPAIRS 3
 #define SETTLED_STEPS 2000
@@ -719,8 +720,12 @@ static void accept_guest(void)
         return;
     }
     if (data.peer != PLATFORM_NET_INVALID) {
-        platform_net_close(s);
-        return;
+        // a guest whose connection died looks the same as a quiet one until it times out
+        if (time_get_millis() - data.last_received <= REPLACE_QUIET_MILLIS) {
+            platform_net_close(s);
+            return;
+        }
+        drop_peer("replaced by a new connection");
     }
     data.peer = s;
     data.state = STATE_GREETING;
