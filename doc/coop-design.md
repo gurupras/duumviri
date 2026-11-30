@@ -148,15 +148,19 @@ state hash leaves them out. They still have to be kept local when a snapshot is 
 
 **Connection** (`src/net/coop.*`, `src/platform/net.*`, first version) "Play together" in the main
 menu (`src/window/coop.*`) hosts on port 7733 on every network address of the computer, or joins an
-address typed in; the port may be left out, and the address is remembered. While waiting, the host's screen shows the address this computer
-uses to reach other networks, which is the one to type on a home network. The host then starts a
+address typed in; the port may be left out, and the address is remembered. While waiting, the host's screen lists up to four IPv4 addresses
+of this computer (interfaces that are up; no loopback or self-assigned ones): first the one used to reach
+other networks, which is the one to type on a home network, then any in 100.64.0.0/10 (Tailscale and
+similar VPNs), then other tunnels, then the rest. The host then starts a
 mission or loads a game as usual, and the guest waits on that screen for the city. The same is
 available from the command line: `--host [ADDRESS:]PORT` waits for a guest while the host plays,
 `--join HOST:PORT` joins. A message in the city says when the other player joins or leaves, when
 the host is lost, and when the cities were repaired. Once the host is looking at the
 city it saves a snapshot, picks a new random seed, and both load them. The host then sends steps
 (commands, then usually one tick) and runs at most 64 steps ahead of the guest. The guest sends
-back a state hash every 25 steps.
+back a state hash every 25 steps. That limit also caps the speed over a slow link: with a 200 ms
+round trip, test games ran at about 270 to 300 ticks per second, less than the two fastest game
+speeds ask for.
 
 When a hash differs, the host stops the city, saves it again once it is looking at the map, and both
 reload it, as at joining. The rules stay, the guest keeps its view, and commands that arrive

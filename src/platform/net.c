@@ -9,6 +9,7 @@
 #ifdef HAS_SOCKETS
 
 #include <limits.h>
+#include <stdio.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -16,8 +17,11 @@
 #include <ws2tcpip.h>
 typedef SOCKET native_socket;
 #else
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -33,6 +37,8 @@ typedef int native_socket;
 #endif
 
 #define CONNECT_TIMEOUT_SECONDS 5
+#define MAX_LOCAL_ADDRESSES 16
+#define MAX_INTERFACES 64
 
 static int start_up(void)
 {
@@ -208,7 +214,8 @@ void platform_net_close(platform_net_socket socket)
     }
 }
 
-int platform_net_local_address(char *address, size_t size)
+// The address this computer would send out of its network from, in host byte order, or 0
+static uint32_t address_of_the_way_out(void)
 {
     // connecting a datagram socket sends nothing, it only picks the way out; this address is reserved for examples
     struct addrinfo hints;
@@ -217,21 +224,117 @@ int platform_net_local_address(char *address, size_t size)
     hints.ai_socktype = SOCK_DGRAM;
     hints.ai_flags = AI_NUMERICHOST;
     struct addrinfo *outside = 0;
-    if (!start_up() || getaddrinfo("192.0.2.1", "9", &hints, &outside) != 0) {
+    if (getaddrinfo("192.0.2.1", "9", &hints, &outside) != 0) {
         return 0;
     }
-    int found = 0;
+    uint32_t found = 0;
     native_socket s = socket(outside->ai_family, outside->ai_socktype, outside->ai_protocol);
     if (s != INVALID_SOCKET) {
         struct sockaddr_in local;
         socklen_t length = sizeof(local);
-        found = connect(s, outside->ai_addr, (int) outside->ai_addrlen) == 0 &&
-            getsockname(s, (struct sockaddr *) &local, &length) == 0 &&
-            getnameinfo((struct sockaddr *) &local, length, address, (socklen_t) size, 0, 0, NI_NUMERICHOST) == 0;
+        if (connect(s, outside->ai_addr, (int) outside->ai_addrlen) == 0 &&
+            getsockname(s, (struct sockaddr *) &local, &length) == 0) {
+            found = ntohl(local.sin_addr.s_addr);
+        }
         close_native(s);
     }
     freeaddrinfo(outside);
     return found;
+}
+
+typedef struct {
+    uint32_t way_out;
+    int count;
+    uint32_t address[MAX_LOCAL_ADDRESSES];
+    int rank[MAX_LOCAL_ADDRESSES];
+} address_list;
+
+// Keeps the list sorted by how likely the other player is to need the address; the least likely drop off
+static void add_address(address_list *list, uint32_t address, int is_tunnel)
+{
+    // nothing, loopback (127/8) and what a computer gives itself when no network gives it one (169.254/16)
+    if (!address || address >> 24 == 127 || address >> 16 == 0xa9fe) {
+        return;
+    }
+    for (int i = 0; i < list->count; i++) {
+        if (list->address[i] == address) {
+            return;
+        }
+    }
+    int is_shared_range = address >> 22 == 0x64400000u >> 22; // 100.64/10
+    int rank = address == list->way_out ? 0 : is_shared_range ? 1 : is_tunnel ? 2 : 3;
+    int position = 0;
+    while (position < list->count && list->rank[position] <= rank) {
+        position++;
+    }
+    if (position == MAX_LOCAL_ADDRESSES) {
+        return;
+    }
+    if (list->count < MAX_LOCAL_ADDRESSES) {
+        list->count++;
+    }
+    for (int i = list->count - 1; i > position; i--) {
+        list->address[i] = list->address[i - 1];
+        list->rank[i] = list->rank[i - 1];
+    }
+    list->address[position] = address;
+    list->rank[position] = rank;
+}
+
+static void add_interface_addresses(address_list *list)
+{
+#ifdef _WIN32
+    // part of the socket library, so nothing else needs to be linked
+    native_socket s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s == INVALID_SOCKET) {
+        return;
+    }
+    INTERFACE_INFO interfaces[MAX_INTERFACES];
+    DWORD bytes = 0;
+    if (WSAIoctl(s, SIO_GET_INTERFACE_LIST, 0, 0, interfaces, sizeof(interfaces), &bytes, 0, 0) == 0) {
+        for (unsigned int i = 0; i < bytes / sizeof(INTERFACE_INFO); i++) {
+            u_long flags = interfaces[i].iiFlags;
+            if ((flags & IFF_UP) && !(flags & IFF_LOOPBACK)) {
+                add_address(list, ntohl(interfaces[i].iiAddress.AddressIn.sin_addr.s_addr),
+                    (flags & IFF_POINTTOPOINT) != 0);
+            }
+        }
+    }
+    close_native(s);
+#else
+    struct ifaddrs *interfaces = 0;
+    if (getifaddrs(&interfaces) != 0) {
+        return;
+    }
+    for (struct ifaddrs *i = interfaces; i; i = i->ifa_next) {
+        // not running: nothing is plugged in or connected on the other end
+        if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && (i->ifa_flags & IFF_UP) &&
+            (i->ifa_flags & IFF_RUNNING) && !(i->ifa_flags & IFF_LOOPBACK)) {
+            const struct sockaddr_in *address = (const struct sockaddr_in *) i->ifa_addr;
+            add_address(list, ntohl(address->sin_addr.s_addr), (i->ifa_flags & IFF_POINTOPOINT) != 0);
+        }
+    }
+    freeifaddrs(interfaces);
+#endif
+}
+
+int platform_net_local_addresses(char addresses[][PLATFORM_NET_ADDRESS_SIZE], int max)
+{
+    if (!start_up()) {
+        return 0;
+    }
+    address_list list;
+    list.count = 0;
+    list.way_out = address_of_the_way_out();
+    add_interface_addresses(&list);
+    int count = list.count < max ? list.count : max;
+    for (int i = 0; i < count; i++) {
+        uint32_t a = list.address[i];
+        snprintf(addresses[i], PLATFORM_NET_ADDRESS_SIZE, "%u.%u.%u.%u",
+            (unsigned int) (a >> 24), (unsigned int) (a >> 16 & 0xff), (unsigned int) (a >> 8 & 0xff),
+            (unsigned int) (a & 0xff));
+    }
+    return count;
 }
 
 #else
@@ -264,7 +367,7 @@ int platform_net_receive(platform_net_socket socket, void *data, size_t size)
 void platform_net_close(platform_net_socket socket)
 {}
 
-int platform_net_local_address(char *address, size_t size)
+int platform_net_local_addresses(char addresses[][PLATFORM_NET_ADDRESS_SIZE], int max)
 {
     return 0;
 }

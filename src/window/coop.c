@@ -20,7 +20,7 @@
 #include <string.h>
 
 #define ADDRESS_CHARS "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:_"
-#define MAX_BUTTONS 4
+#define MAX_ADDRESSES 4
 
 static void button_host(const generic_button *button);
 static void button_address(const generic_button *button);
@@ -49,15 +49,14 @@ static generic_button guest_buttons[] = {
 static struct {
     unsigned int focus_button_id;
     translation_key error;
-    char own_address[46];
+    char own_addresses[MAX_ADDRESSES][PLATFORM_NET_ADDRESS_SIZE];
+    int num_own_addresses;
 } data;
 
 // looked up when the screen opens or hosting starts, not on every frame
-static void find_own_address(void)
+static void find_own_addresses(void)
 {
-    if (!platform_net_local_address(data.own_address, sizeof(data.own_address))) {
-        data.own_address[0] = 0;
-    }
+    data.num_own_addresses = platform_net_local_addresses(data.own_addresses, MAX_ADDRESSES);
 }
 
 static generic_button *current_buttons(unsigned int *num_buttons)
@@ -109,9 +108,12 @@ static void draw_foreground(void)
         draw_message(TR_COOP_WAITING_FOR_CITY, 120);
     } else {
         draw_message(coop_is_connected() ? TR_COOP_GUEST_CONNECTED : TR_COOP_WAITING_FOR_GUEST, 120);
-        if (!coop_is_connected() && *data.own_address) {
-            text_draw_centered(translation_for(TR_COOP_OWN_ADDRESS), 112, 210, 416, FONT_NORMAL_BLACK, 0);
-            text_draw_centered(string_from_ascii(data.own_address), 112, 234, 416, FONT_LARGE_BLACK, 0);
+        if (!coop_is_connected() && data.num_own_addresses) {
+            text_draw_centered(translation_for(TR_COOP_OWN_ADDRESS), 112, 188, 416, FONT_NORMAL_BLACK, 0);
+            for (int i = 0; i < data.num_own_addresses; i++) {
+                text_draw_centered(string_from_ascii(data.own_addresses[i]), 112, 210 + 20 * i, 416,
+                    FONT_NORMAL_BLACK, 0);
+            }
         }
     }
 
@@ -147,7 +149,7 @@ static void handle_input(const mouse *m, const hotkeys *h)
 static void button_host(const generic_button *button)
 {
     data.error = coop_host(COOP_DEFAULT_PORT) ? 0 : TR_COOP_HOST_FAILED;
-    find_own_address();
+    find_own_addresses();
 }
 
 static void set_address(const uint8_t *text)
@@ -198,7 +200,7 @@ void window_coop_show(void)
 {
     data.focus_button_id = 0;
     data.error = 0;
-    find_own_address();
+    find_own_addresses();
     window_type window = {
         WINDOW_COOP,
         draw_background,

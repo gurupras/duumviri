@@ -2414,7 +2414,7 @@ static translation_string all_strings[] = {
     {TR_COOP_BACK, "Back"},
     {TR_COOP_CHOOSE_CITY, "Choose a city"},
     {TR_COOP_STOP, "Stop hosting"},
-    {TR_COOP_WAITING_FOR_GUEST, "Waiting for the other player. They join by typing this computer's address on your home network. You can choose a city meanwhile."},
+    {TR_COOP_WAITING_FOR_GUEST, "Waiting for the other player. They join with one of the addresses below. You can choose a city meanwhile."},
     {TR_COOP_GUEST_CONNECTED, "The other player is connected. Start a mission or load a saved game."},
     {TR_COOP_WAITING_FOR_CITY, "Connected. Waiting for the host to open a city."},
     {TR_COOP_HOST_FAILED, "Unable to host. Is another game on this computer already hosting?"},
@@ -2426,7 +2426,7 @@ static translation_string all_strings[] = {
     {TR_COOP_REPAIRING, "The two cities differed. Both now use the host's."},
     {TR_COOP_HOST_ONLY_TITLE, "Co-op game"},
     {TR_COOP_HOST_ONLY_MESSAGE, "Only the host can load a game or restart the mission."},
-    {TR_COOP_OWN_ADDRESS, "This computer's address:"}
+    {TR_COOP_OWN_ADDRESS, "This computer's addresses:"}
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

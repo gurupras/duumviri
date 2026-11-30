@@ -13,6 +13,7 @@
 typedef intptr_t platform_net_socket;
 
 #define PLATFORM_NET_INVALID ((platform_net_socket) -1)
+#define PLATFORM_NET_ADDRESS_SIZE 16 // an IPv4 address as text
 
 /**
  * Listens for connections
@@ -45,10 +46,12 @@ int platform_net_receive(platform_net_socket socket, void *data, size_t size);
 void platform_net_close(platform_net_socket socket);
 
 /**
- * Gets the address other computers on the network most likely reach this one at:
- * the one it would use to send out of its network
- * @return Whether there is one
+ * Gets the IPv4 addresses other computers may reach this one at: those of the network interfaces
+ * that are up, without loopback and self-assigned ones. The one used to send out of the local
+ * network comes first, then those in the range VPNs such as Tailscale use, then other tunnels.
+ * @param addresses Filled with at most max addresses
+ * @return How many there are in addresses
  */
-int platform_net_local_address(char *address, size_t size);
+int platform_net_local_addresses(char addresses[][PLATFORM_NET_ADDRESS_SIZE], int max);
 
 #endif // PLATFORM_NET_H
