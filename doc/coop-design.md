@@ -376,7 +376,8 @@ and draw the city now and then, the guest scrolls around, and the host stops aft
 `--ticks N` steps. `--snapshot TICK` makes the host play alone for TICK ticks before the guest
 joins. The host exits with 1 if the cities ever differ. Given to both, `--desync STEP` makes the
 guest run an extra tick, which must be repaired exactly once, and `--rejoin STEP` makes it leave
-and join again. `--new-city STEP` on the host loads SAVE again at that step, after which both must
+and join again, while the host lags so far behind that the guest is back before it has read all the
+guest said before leaving. `--new-city STEP` on the host loads SAVE again at that step, after which both must
 play the given number of steps in the new city. `--wait` on the host checks the choice to keep time
 stopped before anyone has joined, that time starts once the guest has the city, and, if the guest
 leaves during the run, that the choice no longer stops it. Both sides check that each is told the

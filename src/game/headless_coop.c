@@ -45,6 +45,9 @@
 #define COMMANDS_PER_TURN 25
 #define IDLE_LIMIT_MILLIS 60000
 #define REJOIN_DELAY_MILLIS 200
+// how the host lags while the guest leaves and comes back
+#define LAG_STEPS 60
+#define LAG_MILLIS 2000
 #define TAME_FUNDS 2000
 #define TAME_REPORT_STEPS 10000
 #define TAME_GOVERN_MONTHS 60
@@ -356,6 +359,18 @@ static int other_is_named(const char *expected)
     return strcmp((const char *) coop_other_name(), expected) == 0;
 }
 
+// Sends the steps up to the one the guest leaves at all at once and then hangs, as a busy computer
+// might: the guest is back before the host has read all it said before leaving.
+static void lag_while_guest_rejoins(void)
+{
+    for (int i = 0; i < LAG_STEPS; i++) {
+        time_set_millis(system_get_ticks());
+        coop_run(1);
+    }
+    time_millis start = system_get_ticks();
+    while (system_get_ticks() - start < LAG_MILLIS) {}
+}
+
 static int run_host(const headless_coop_options *options)
 {
     // as from the menu: the host waits for the guest first, then loads a game
@@ -394,6 +409,7 @@ static int run_host(const headless_coop_options *options)
     int left = 0;
     int replaced = 0;
     int reloading = 0;
+    int lagged = 0;
     unsigned int last_step = 0;
     time_millis last_progress = system_get_ticks();
     for (int number = 0; coop_step_count() < (unsigned int) options->steps || !joined ||
@@ -411,6 +427,13 @@ static int run_host(const headless_coop_options *options)
             window_city_show();
             replaced = 1;
             reloading = 1;
+        }
+        if (options->rejoin_step > LAG_STEPS && !lagged && coop_get_status() == COOP_PLAYING &&
+            coop_step_count() + LAG_STEPS >= (unsigned int) options->rejoin_step &&
+            // not while the forced difference still waits to be found
+            (!options->desync_step || coop_repair_count())) {
+            lag_while_guest_rejoins();
+            lagged = 1;
         }
         if (coop_get_status() != COOP_PLAYING && !window_is(WINDOW_CITY)) {
             // the city is only sent from the map, so close whatever popped up
@@ -485,7 +508,9 @@ static int run_host(const headless_coop_options *options)
     printf("coop: host ran %u steps, %u drags, %u builds and %u turns (%u in a drag), "
         "%u comparisons matched, %u repairs, %s\n",
         coop_step_count(), drags, builds, turns, turns_in_drag, coop_matched_count(), coop_repair_count(),
-        ok ? "states match" : coop_states_differ() || coop_repair_count() ? "STATES DIFFER" : "BROKE OFF");
+        ok ? "states match" :
+        coop_states_differ() || coop_repair_count() > (options->desync_step ? 1u : 0u) ? "STATES DIFFER" :
+        "BROKE OFF");
     coop_close();
     return ok ? 0 : 1;
 }

@@ -841,6 +841,11 @@ static void accept_guest(void)
         return;
     }
     if (data.peer != PLATFORM_NET_INVALID) {
+        // A guest that left and is coming back: its last messages may have been read in this frame
+        // with the end of its connection still behind them, which another read finds.
+        handle_input(MAX_STEPS_PER_FRAME);
+    }
+    if (data.peer != PLATFORM_NET_INVALID) {
         // a guest whose connection died looks the same as a quiet one until it times out
         if (time_get_millis() - data.last_received <= REPLACE_QUIET_MILLIS) {
             platform_net_close(s);
@@ -885,7 +890,7 @@ static int run_session(int ticks)
     if (data.peer != PLATFORM_NET_INVALID) {
         handle_input(MAX_STEPS_PER_FRAME);
     }
-    // after the input, so that a guest that left is gone before it comes back
+    // after the input, so that what a guest sent before leaving is handled first
     if (data.is_host && data.state != STATE_OFF) {
         accept_guest();
     }
