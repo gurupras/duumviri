@@ -2425,7 +2425,8 @@ static translation_string all_strings[] = {
     {TR_COOP_HOST_LOST, "Lost the host. This city is now your own copy."},
     {TR_COOP_REPAIRING, "The two cities differed. Both now use the host's."},
     {TR_COOP_HOST_ONLY_TITLE, "Co-op game"},
-    {TR_COOP_HOST_ONLY_MESSAGE, "Only the host can load a game or restart the mission."}
+    {TR_COOP_HOST_ONLY_MESSAGE, "Only the host can load a game or restart the mission."},
+    {TR_COOP_OWN_ADDRESS, "This computer's address:"}
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

@@ -44,4 +44,11 @@ int platform_net_receive(platform_net_socket socket, void *data, size_t size);
 
 void platform_net_close(platform_net_socket socket);
 
+/**
+ * Gets the address other computers on the network most likely reach this one at:
+ * the one it would use to send out of its network
+ * @return Whether there is one
+ */
+int platform_net_local_address(char *address, size_t size);
+
 #endif // PLATFORM_NET_H

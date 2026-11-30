@@ -2421,6 +2421,7 @@ typedef enum {
     TR_COOP_REPAIRING,
     TR_COOP_HOST_ONLY_TITLE,
     TR_COOP_HOST_ONLY_MESSAGE,
+    TR_COOP_OWN_ADDRESS,
     TRANSLATION_MAX_KEY
 } translation_key;
 
