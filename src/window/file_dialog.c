@@ -33,6 +33,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "net/coop.h"
 #include "platform/file_manager.h"
 #include "scenario/custom_messages_export_xml.h"
 #include "scenario/custom_messages_import_xml.h"
@@ -879,6 +880,11 @@ static void handle_tooltip(tooltip_context *c)
 
 void window_file_dialog_show(file_type type, file_dialog_type dialog_type)
 {
+    // the city of a co-op game is the host's to replace
+    if (type == FILE_TYPE_SAVED_GAME && dialog_type == FILE_DIALOG_LOAD && coop_is_guest()) {
+        window_plain_message_dialog_show(TR_COOP_HOST_ONLY_TITLE, TR_COOP_HOST_ONLY_MESSAGE, 1);
+        return;
+    }
     window_type window = {
         WINDOW_FILE_DIALOG,
         draw_background,

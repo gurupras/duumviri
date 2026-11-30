@@ -233,8 +233,10 @@ The guest needs the same campaign files.
   (`coop_city_replaced()`): the shared city stops at once, commands given in it are dropped, and the
   host sends the new city when it is next looking at the map. This is not counted as a repair, the
   host's rules stay, and the guest looks where the host does.
-- Not there yet: the guest's mission windows still act on its own campaign, as do restarting a
-  mission and loading a game (`coop_is_guest()` is for keeping them from it).
+- Only the host replaces the city. A guest is refused loading or quickloading a game and restarting
+  or replaying a mission, and a guest who leaves the city leaves the co-op game. On the mission end
+  screens a guest goes back to the city, which stays held until the host's next one arrives.
+  Limitation: if the host is lost meanwhile, the guest is left in that held city.
 
 **Testing** `augustus --headless SAVE DATA_DIR` runs a save twice and compares a hash of every
 saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second process loading FILE can

@@ -2405,7 +2405,9 @@ static translation_string all_strings[] = {
     {TR_CHEAT_FILL_MARKETS, "Filled all markets with food and goods"},
     {TR_PARAMETER_TERRAIN_SHALLOW_WATER, "Shallow water"},
     {TR_PARAMETER_TERRAIN_MARSHLAND, "Marshland"},
-    {TR_PARAMETER_TERRAIN_BEACH, "Beach"}
+    {TR_PARAMETER_TERRAIN_BEACH, "Beach"},
+    {TR_COOP_HOST_ONLY_TITLE, "Co-op game"},
+    {TR_COOP_HOST_ONLY_MESSAGE, "Only the host can load a game or restart the mission."}
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

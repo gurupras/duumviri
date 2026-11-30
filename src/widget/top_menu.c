@@ -27,6 +27,7 @@
 #include "graphics/screen.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "net/coop.h"
 #include "scenario/criteria.h"
 #include "scenario/event/controller.h"
 #include "scenario/property.h"
@@ -900,6 +901,11 @@ static void menu_file_replay_map(int param)
 {
     clear_state();
     building_construction_clear_type();
+    if (coop_is_guest()) {
+        window_go_back();
+        window_plain_message_dialog_show(TR_COOP_HOST_ONLY_TITLE, TR_COOP_HOST_ONLY_MESSAGE, 1);
+        return;
+    }
     window_popup_dialog_show_confirmation(lang_get_string(1, 2), 0, 0, replay_map_confirmed);
 }
 
@@ -939,6 +945,10 @@ static void main_menu_confirmed(int confirmed, int checked)
     if (!confirmed) {
         window_city_show();
         return;
+    }
+    // a guest who leaves the city leaves the co-op game
+    if (coop_is_guest()) {
+        coop_close();
     }
     building_construction_clear_type();
     game_undo_disable();

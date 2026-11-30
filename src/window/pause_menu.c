@@ -16,6 +16,7 @@
 #include "graphics/panel.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "net/coop.h"
 #include "scenario/event/controller.h"
 #include "scenario/property.h"
 #include "translation/translation.h"
@@ -108,6 +109,10 @@ static void replay_map_confirmed(int confirmed, int checked)
 static void main_menu_confirmed(int confirmed, int checked)
 {
     if (confirmed) {
+        // a guest who leaves the city leaves the co-op game
+        if (coop_is_guest()) {
+            coop_close();
+        }
         building_construction_clear_type();
         game_undo_disable();
         game_state_reset_overlay();
@@ -127,6 +132,8 @@ static void button_click(const generic_button *button)
     int type = button->parameter1;
     if (type == 1) {
         window_go_back();
+    } else if (type == 2 && coop_is_guest()) {
+        window_plain_message_dialog_show(TR_COOP_HOST_ONLY_TITLE, TR_COOP_HOST_ONLY_MESSAGE, 1);
     } else if (type == 2) {
         window_popup_dialog_show_confirmation(lang_get_string(1, 2), 0, 0, replay_map_confirmed);
     } else if (type == 3) {

@@ -23,12 +23,14 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "net/coop.h"
 #include "scenario/custom_messages.h"
 #include "scenario/property.h"
 #include "scenario/scenario.h"
 #include "sound/device.h"
 #include "sound/music.h"
 #include "sound/speech.h"
+#include "window/city.h"
 #include "window/intermezzo.h"
 #include "window/main_menu.h"
 #include "window/mission_selection.h"
@@ -280,8 +282,19 @@ static void draw_foreground(void)
     graphics_reset_dialog();
 }
 
+// In a co-op game the host chooses what comes next, and the guest waits in the city for it
+static void wait_for_the_host(void)
+{
+    window_city_show();
+    sound_music_update(1);
+}
+
 static void advance_to_next_mission(void)
 {
+    if (coop_is_guest()) {
+        wait_for_the_host();
+        return;
+    }
     const campaign_mission_info *mission_info = game_campaign_get_current_mission(scenario_campaign_mission());
 
     if (mission_info && mission_info->next_rank != CAMPAIGN_NO_RANK) {
@@ -330,6 +343,10 @@ static void button_fired(const generic_button *button)
 {
     sound_music_stop();
     sound_speech_stop();
+    if (coop_is_guest()) {
+        wait_for_the_host();
+        return;
+    }
     city_victory_stop_governing();
     game_undo_disable();
     if (!game_campaign_is_active()) {

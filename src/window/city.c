@@ -39,6 +39,7 @@
 #include "map/grid.h"
 #include "map/property.h"
 #include "map/terrain.h"
+#include "net/coop.h"
 #include "scenario/allowed_building.h"
 #include "scenario/criteria.h"
 #include "scenario/custom_variable.h"
@@ -812,6 +813,10 @@ static void handle_hotkeys(const hotkeys *h)
         return;
     }
     if (h->quickload) {
+        if (coop_is_guest()) {
+            window_plain_message_dialog_show(TR_COOP_HOST_ONLY_TITLE, TR_COOP_HOST_ONLY_MESSAGE, 1);
+            return;
+        }
         int result = game_file_quickload();
         if (result == FILE_LOAD_SUCCESS) {
             window_city_show();
