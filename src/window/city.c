@@ -61,6 +61,11 @@
 
 static int mothball_warning_id;
 static int time_left_label_shown;
+// The time in the city when its map was last drawn
+static struct {
+    int is_current;
+    int time;
+} drawn_map;
 
 
 
@@ -1001,9 +1006,26 @@ void window_city_draw_panels(void)
     }
 }
 
+static int city_time(void)
+{
+    return (game_time_total_months() * GAME_TIME_DAYS_PER_MONTH + game_time_day()) * GAME_TIME_TICKS_PER_DAY +
+        game_time_tick();
+}
+
 void window_city_draw(void)
 {
     widget_city_draw();
+    drawn_map.is_current = 1;
+    drawn_map.time = city_time();
+}
+
+void window_city_keep_map_current(void)
+{
+    if (drawn_map.is_current && drawn_map.time != city_time()) {
+        // stays unset if the redraw leaves the map out, as under a popup over an advisor
+        drawn_map.is_current = 0;
+        window_request_refresh();
+    }
 }
 
 void window_city_show(void)

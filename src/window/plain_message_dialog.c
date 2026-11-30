@@ -8,6 +8,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "window/city.h"
 
 static void button_ok(int param1, int param2);
 
@@ -79,6 +80,7 @@ static void draw_background(void)
 
 static void draw_foreground(void)
 {
+    window_city_keep_map_current();
     graphics_in_dialog();
     image_buttons_draw(80, 80, buttons, 1);
     graphics_reset_dialog();

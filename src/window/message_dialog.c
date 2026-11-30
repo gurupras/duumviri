@@ -780,6 +780,7 @@ static void draw_foreground_video(void)
 
 static void draw_foreground(void)
 {
+    window_city_keep_map_current();
     graphics_in_dialog();
     if (data.show_video) {
         draw_foreground_video();
