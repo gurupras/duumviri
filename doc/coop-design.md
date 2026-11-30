@@ -320,6 +320,5 @@ Both machines must run the same build with the same `assets` folder: a run witho
 the Augustus assets diverges from one with them, so the join handshake compares
 how pictures are numbered and refuses a mismatch. With identical assets, gcc and clang builds on one Linux machine produced the same
 state on the test cities. A Windows build
-(MSVC) and a Linux build of the same code stayed in step on every test city with the host on
-Linux, forced differences and rejoins included. A Windows host has only played a Windows guest,
-on one computer.
+(MSVC) and a Linux build of the same code stayed in step on every test city with either one
+hosting, forced differences and rejoins included.
