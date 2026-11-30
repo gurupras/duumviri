@@ -157,10 +157,11 @@ available from the command line: `--host [ADDRESS:]PORT` waits for a guest while
 `--join HOST:PORT` joins. A message in the city says when the other player joins or leaves, when
 the host is lost, and when the cities were repaired. Once the host is looking at the
 city it saves a snapshot, picks a new random seed, and both load them. The host then sends steps
-(commands, then usually one tick) and runs at most 64 steps ahead of the guest. The guest sends
-back a state hash every 25 steps. That limit also caps the speed over a slow link: with a 200 ms
-round trip, test games ran at about 270 to 300 ticks per second, less than the two fastest game
-speeds ask for.
+(commands, then usually one tick) and runs at most 128 steps ahead of the guest. The guest sends
+back a state hash every 25 steps. That limit also caps the speed over a slow link, at about 128
+steps per round trip. A step carries at most 256 commands and the others wait for the next one. No
+command is thrown away: should 16384 ever be waiting, the host ends the connection, telling the
+player, and applies them all itself.
 
 When a hash differs, the host stops the city, saves it again once it is looking at the map, and both
 reload it, as at joining. The rules stay, the guest keeps its view, and commands that arrive

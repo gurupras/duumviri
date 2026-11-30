@@ -219,9 +219,10 @@ static int run_host(const headless_coop_options *options)
             }
         }
     }
-    // wait for the guest's last reports
+    // wait for the guest's reports on the steps run so far; commands it still sends add further steps
+    unsigned int reports = coop_step_count() / options->hash_interval;
     time_millis start = system_get_ticks();
-    while (coop_get_status() == COOP_PLAYING && coop_matched_count() < coop_step_count() / options->hash_interval &&
+    while (coop_get_status() == COOP_PLAYING && coop_matched_count() < reports &&
         system_get_ticks() - start < IDLE_LIMIT_MILLIS) {
         time_set_millis(system_get_ticks());
         coop_run(0);

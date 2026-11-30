@@ -40,9 +40,11 @@
 #define HEADER_SIZE 5 // payload size and message type
 #define MAX_PAYLOAD_FROM_GUEST 256
 #define MAX_PAYLOAD_FROM_HOST (32 * 1024 * 1024)
-#define MAX_QUEUED_COMMANDS 256
+// far more than a player can give while the guest is behind; if it ever fills, the guest is parted with
+#define MAX_QUEUED_COMMANDS 16384
+#define MAX_COMMANDS_PER_STEP 256 // the rest wait for the next step
 #define COMMAND_SIZE (4 * (1 + GAME_COMMAND_MAX_ARGS))
-#define MAX_STEPS_AHEAD 64 // how far the host may run before the guest has caught up
+#define MAX_STEPS_AHEAD 128 // how far the host may run before the guest has caught up
 #define MAX_STEPS_PER_FRAME 40
 #define DEFAULT_HASH_INTERVAL 25
 #define SILENCE_TIMEOUT_MILLIS 30000
@@ -273,9 +275,11 @@ static void queue_command(const game_command *command)
 {
     if (data.num_commands < MAX_QUEUED_COMMANDS) {
         data.commands[data.num_commands++] = *command;
-    } else {
-        log_error("Co-op: too many commands at once, one is lost", 0, command->type);
+        return;
     }
+    // no command is lost: parting applies the waiting ones and tells the player, and this one follows
+    drop_peer("too many commands waiting");
+    game_command_execute(command);
 }
 
 static void send_command(const game_command *command)
@@ -504,11 +508,11 @@ static void receive_step(buffer *buf, size_t size)
     uint32_t step = buffer_read_u32(buf);
     int run_tick = buffer_read_u8(buf);
     int count = buffer_read_u16(buf);
-    if (step != data.step + 1 || count > MAX_QUEUED_COMMANDS || size != 7 + (size_t) count * COMMAND_SIZE) {
+    if (step != data.step + 1 || count > MAX_COMMANDS_PER_STEP || size != 7 + (size_t) count * COMMAND_SIZE) {
         drop_peer("broken step");
         return;
     }
-    static game_command commands[MAX_QUEUED_COMMANDS];
+    static game_command commands[MAX_COMMANDS_PER_STEP];
     for (int i = 0; i < count; i++) {
         read_command(buf, &commands[i]);
     }
@@ -675,8 +679,8 @@ static void handle_input(int max_steps)
 
 static void send_step(int run_tick)
 {
-    static uint8_t payload[7 + MAX_QUEUED_COMMANDS * COMMAND_SIZE];
-    int count = data.num_commands;
+    static uint8_t payload[7 + MAX_COMMANDS_PER_STEP * COMMAND_SIZE];
+    int count = data.num_commands < MAX_COMMANDS_PER_STEP ? data.num_commands : MAX_COMMANDS_PER_STEP;
     buffer buf;
     buffer_init(&buf, payload, sizeof(payload));
     buffer_write_u32(&buf, data.step + 1);
@@ -690,9 +694,10 @@ static void send_step(int run_tick)
         return;
     }
     // running the step can issue further commands, which wait for the next one
-    static game_command commands[MAX_QUEUED_COMMANDS];
+    static game_command commands[MAX_COMMANDS_PER_STEP];
     memcpy(commands, data.commands, count * sizeof(game_command));
-    data.num_commands = 0;
+    data.num_commands -= count;
+    memmove(data.commands, data.commands + count, data.num_commands * sizeof(game_command));
     run_step(run_tick, commands, count);
     if (data.step % data.hash_interval == 0) {
         data.hashes[data.step % (MAX_STEPS_AHEAD + 1)] = coop_state_hash();
