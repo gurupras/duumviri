@@ -18,9 +18,11 @@
 #include "game/system.h"
 #include "game/tick.h"
 #include "game/undo.h"
+#include "graphics/video.h"
 #include "graphics/window.h"
 #include "platform/file_manager.h"
 #include "platform/net.h"
+#include "sound/speech.h"
 #include "translation/translation.h"
 #include "window/city.h"
 
@@ -31,7 +33,7 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
-#define PROTOCOL_VERSION 10
+#define PROTOCOL_VERSION 11
 // before the saved game: random seed, hash interval, whether it repairs, pause, speed, the host's rules
 #define SNAPSHOT_HEADER_SIZE (24 + GAME_RULES_SIZE)
 #define BUILD_ID_LENGTH 64
@@ -62,7 +64,8 @@ typedef enum {
     MESSAGE_COMMAND, // guest: command
     MESSAGE_STEP, // host: step number, whether a tick runs, commands to apply first
     MESSAGE_DONE, // guest: step number, whether there is a hash, state hash
-    MESSAGE_PING // either: still there
+    MESSAGE_PING, // either: still there
+    MESSAGE_HOLD // host: the city stands still until the next one
 } message_type;
 
 typedef enum {
@@ -434,6 +437,12 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
     buffer buf;
     buffer_init(&buf, (void *) payload, SNAPSHOT_HEADER_SIZE);
     uint64_t seed = read_hash(&buf);
+    // the guest may be watching the end of a mission; the new city cuts that short
+    if (window_is(WINDOW_VIDEO)) {
+        video_stop();
+        system_show_cursor();
+    }
+    sound_speech_stop();
     uint32_t interval = buffer_read_u32(&buf);
     // a repair must not move the guest's view to where the host is looking
     int repair = buffer_read_u32(&buf) && data.state == STATE_PLAYING;
@@ -496,6 +505,8 @@ static void run_step(int run_tick, const game_command *commands, int num_command
     }
     if (run_tick) {
         game_tick_run();
+        // both do this: saving the start of a mission is noted in the city itself
+        game_file_write_mission_saved_game();
     }
     data.step++;
 }
@@ -617,6 +628,8 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
             receive_snapshot(payload, size);
         } else if (type == MESSAGE_STEP) {
             receive_step(&buf, size);
+        } else if (type == MESSAGE_HOLD && data.state == STATE_PLAYING && !size) {
+            tell_player(TR_COOP_WAITING_FOR_HOST);
         } else if (type == MESSAGE_REFUSE) {
             char reason[160];
             snprintf(reason, sizeof(reason), "the host refused: %.*s", size < 120 ? (int) size : 120,
@@ -759,7 +772,6 @@ static int run_session(int ticks)
         }
         for (int i = 0; i < ticks && data.state == STATE_PLAYING && data.step - data.done < MAX_STEPS_AHEAD; i++) {
             send_step(1);
-            game_file_write_mission_saved_game();
             if (window_is_invalid()) {
                 break;
             }
@@ -781,8 +793,16 @@ static int run_session(int ticks)
 void coop_city_replaced(void)
 {
     if (!data.is_host || data.loading_snapshot ||
-        (data.state != STATE_LOADING && data.state != STATE_PLAYING)) {
+        (data.state != STATE_LOADING && data.state != STATE_PLAYING) ||
+        (!data.shared && !data.unanswered_cities)) { // the guest has no city to hold yet
         return;
+    }
+    // tells the guest why the city stands still
+    if (data.state == STATE_PLAYING) {
+        send_message(MESSAGE_HOLD, 0, 0);
+        if (data.peer == PLATFORM_NET_INVALID) {
+            return;
+        }
     }
     // a drag or a command waiting for the next step belongs to the old city
     prepare_to_load();
@@ -803,6 +823,11 @@ int coop_is_connected(void)
 const char *coop_end_reason(void)
 {
     return data.end_reason[0] ? data.end_reason : 0;
+}
+
+int coop_is_preparing_city(void)
+{
+    return data.is_host && data.state == STATE_LOADING && !data.snapshot_hash;
 }
 
 int coop_is_guest(void)

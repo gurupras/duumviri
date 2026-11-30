@@ -26,6 +26,9 @@ int city_victory_holds_city(void);
 
 void city_victory_check(void);
 
+/** Shows the decision or the end of the mission again, for a player who has been left to choose */
+void city_victory_show_pending(void);
+
 void city_victory_update_months_to_govern(void);
 
 void city_victory_continue_governing(int months);

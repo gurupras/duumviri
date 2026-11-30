@@ -6,6 +6,7 @@
 #include "city/population.h"
 #include "city/ratings.h"
 #include "city/victory.h"
+#include "city/warning.h"
 #include "core/calc.h"
 #include "core/encoding.h"
 #include "core/image_group.h"
@@ -30,6 +31,7 @@
 #include "sound/device.h"
 #include "sound/music.h"
 #include "sound/speech.h"
+#include "translation/translation.h"
 #include "window/city.h"
 #include "window/intermezzo.h"
 #include "window/main_menu.h"
@@ -287,6 +289,7 @@ static void wait_for_the_host(void)
 {
     window_city_show();
     sound_music_update(1);
+    city_warning_show_custom(translation_for(TR_COOP_WAITING_FOR_HOST), NEW_WARNING_SLOT);
 }
 
 static void advance_to_next_mission(void)
@@ -295,6 +298,7 @@ static void advance_to_next_mission(void)
         wait_for_the_host();
         return;
     }
+    coop_city_replaced();
     const campaign_mission_info *mission_info = game_campaign_get_current_mission(scenario_campaign_mission());
 
     if (mission_info && mission_info->next_rank != CAMPAIGN_NO_RANK) {
@@ -347,6 +351,7 @@ static void button_fired(const generic_button *button)
         wait_for_the_host();
         return;
     }
+    coop_city_replaced();
     city_victory_stop_governing();
     game_undo_disable();
     if (!game_campaign_is_active()) {

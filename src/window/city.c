@@ -906,6 +906,11 @@ static void handle_hotkeys(const hotkeys *h)
 
 static void handle_input(const mouse *m, const hotkeys *h)
 {
+    // a co-op guest who waited here for the host, and lost it, makes the choice instead
+    if (city_victory_holds_city() && coop_get_status() == COOP_OFF) {
+        city_victory_show_pending();
+        return;
+    }
     handle_hotkeys(h);
     if (!building_construction_in_progress()) {
         if (widget_top_menu_handle_input(m, h)) {

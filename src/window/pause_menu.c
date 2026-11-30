@@ -98,6 +98,7 @@ static void replay_map_confirmed(int confirmed, int checked)
             window_city_show();
         }
     } else {
+        coop_city_replaced();
         int mission_id = game_campaign_is_original() ? scenario_campaign_mission() : 0;
         setting_set_personal_savings_for_mission(mission_id, scenario_starting_personal_savings());
         scenario_save_campaign_player_name();
