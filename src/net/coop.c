@@ -3,6 +3,7 @@
 #include "assets/assets.h"
 #include "building/construction.h"
 #include "city/view.h"
+#include "city/warning.h"
 #include "core/buffer.h"
 #include "core/dir.h"
 #include "core/log.h"
@@ -20,6 +21,7 @@
 #include "graphics/window.h"
 #include "platform/file_manager.h"
 #include "platform/net.h"
+#include "translation/translation.h"
 #include "window/city.h"
 
 #include <inttypes.h>
@@ -101,6 +103,9 @@ static struct {
     int has_rules; // host: this guest has been given rules
     int quick_repairs;
     uint32_t repairs;
+    char end_reason[160]; // why the last connection ended
+    int closing; // this player is ending co-op
+    int shared; // both players have had a city over this connection
     uint8_t rules[GAME_RULES_SIZE]; // host: the rules this guest plays by
 } data = { .listener = PLATFORM_NET_INVALID, .peer = PLATFORM_NET_INVALID, .hash_interval = DEFAULT_HASH_INTERVAL };
 
@@ -135,6 +140,11 @@ static void queue_free(byte_queue *queue)
     memset(queue, 0, sizeof(byte_queue));
 }
 
+static void tell_player(translation_key message)
+{
+    city_warning_show_custom(translation_for(message), NEW_WARNING_SLOT);
+}
+
 // The city is about to be replaced: a drag in progress cannot continue on the new one
 static void prepare_to_load(void)
 {
@@ -151,8 +161,13 @@ static void drop_peer(const char *reason)
         return;
     }
     log_info("Co-op: connection ended:", reason, (int) data.step);
+    snprintf(data.end_reason, sizeof(data.end_reason), "%s", reason);
     platform_net_close(data.peer);
     data.peer = PLATFORM_NET_INVALID;
+    // only someone who was sharing the city needs to hear that it ended
+    if (!data.closing && data.shared) {
+        tell_player(data.is_host ? TR_COOP_GUEST_LEFT : TR_COOP_HOST_LOST);
+    }
     queue_free(&data.in);
     queue_free(&data.out);
     game_command_set_handler(0);
@@ -171,6 +186,7 @@ static void drop_peer(const char *reason)
     data.num_commands = 0;
     data.repairing = 0;
     data.replaced = 0;
+    data.shared = 0;
     data.unanswered_cities = 0;
     data.has_rules = 0;
     data.quick_repairs = 0;
@@ -426,9 +442,11 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
     }
     if (repair) {
         city_view_set_camera(camera_x, camera_y);
+        tell_player(TR_COOP_REPAIRING);
     }
     data.hash_interval = interval;
     data.state = STATE_PLAYING;
+    data.shared = 1;
     game_command_set_handler(send_command);
     uint8_t reply[8];
     buffer_init(&buf, reply, sizeof(reply));
@@ -540,6 +558,12 @@ static void receive_ready(buffer *buf)
         states_differ();
         return;
     }
+    if (data.repairing) {
+        tell_player(TR_COOP_REPAIRING);
+    } else if (!data.shared) {
+        tell_player(TR_COOP_GUEST_JOINED);
+    }
+    data.shared = 1;
     data.state = STATE_PLAYING;
     data.repairing = 0;
     data.replaced = 0;
@@ -764,6 +788,16 @@ void coop_city_replaced(void)
     data.done = data.step;
 }
 
+int coop_is_connected(void)
+{
+    return data.peer != PLATFORM_NET_INVALID;
+}
+
+const char *coop_end_reason(void)
+{
+    return data.end_reason[0] ? data.end_reason : 0;
+}
+
 int coop_is_guest(void)
 {
     return !data.is_host && data.state != STATE_OFF;
@@ -863,11 +897,14 @@ void coop_set_hash_interval(int steps)
 
 void coop_close(void)
 {
+    data.closing = 1;
     drop_peer("co-op closed");
+    data.closing = 0;
     building_construction_redraw_preview();
     platform_net_close(data.listener);
     data.listener = PLATFORM_NET_INVALID;
     data.state = STATE_OFF;
+    data.end_reason[0] = 0; // ended on purpose
 }
 
 coop_status coop_get_status(void)
