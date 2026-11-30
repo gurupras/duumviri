@@ -307,6 +307,27 @@ void city_message_process_queue(void)
     }
 }
 
+void city_message_clear_queue(void)
+{
+    for (int i = 0; i < MAX_QUEUE; i++) {
+        data.queue[i] = 0;
+    }
+}
+
+void city_message_queue_all(void)
+{
+    city_message_clear_queue();
+    for (int i = 0; i < MAX_MESSAGES && data.messages[i].message_type; i++) {
+        const city_message *msg = &data.messages[i];
+        if (msg->message_type != MESSAGE_CUSTOM_MESSAGE && config_get(CONFIG_UI_MESSAGE_ALERTS)) {
+            int text_id = city_message_get_text_id(msg->message_type);
+            city_warning_show_custom(lang_get_message(text_id)->title.text, NEW_WARNING_SLOT);
+        } else {
+            enqueue_message(msg->sequence);
+        }
+    }
+}
+
 void city_message_sort_and_compact(void)
 {
     for (int i = 0; i < MAX_MESSAGES; i++) {

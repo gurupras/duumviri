@@ -2,6 +2,8 @@
 
 #include "assets/assets.h"
 #include "building/construction.h"
+#include "city/message.h"
+#include "city/mission.h"
 #include "city/view.h"
 #include "city/warning.h"
 #include "core/buffer.h"
@@ -25,6 +27,7 @@
 #include "sound/speech.h"
 #include "translation/translation.h"
 #include "window/city.h"
+#include "window/mission_briefing.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -469,6 +472,14 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
     if (repair) {
         city_view_set_camera(camera_x, camera_y);
         tell_player(TR_COOP_REPAIRING);
+    } else {
+        // popups still waiting belong to the last city
+        city_message_clear_queue();
+        if (city_mission_is_starting()) {
+            // what the host was shown on the way into the mission
+            city_message_queue_all();
+            window_mission_briefing_show_review();
+        }
     }
     data.hash_interval = interval;
     data.state = STATE_PLAYING;

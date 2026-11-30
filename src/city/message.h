@@ -226,6 +226,12 @@ void city_message_post_with_message_delay(message_category category, int use_pop
 
 void city_message_process_queue(void);
 
+// Forgets the popups still waiting to be shown on this screen
+void city_message_clear_queue(void);
+
+// Has every message of the city pop up here, as for someone who was not there when they arrived
+void city_message_queue_all(void);
+
 /**
  * While set, a posted message waits in the queue instead of popping up in the window that is open
  */
