@@ -12,13 +12,15 @@ typedef struct {
     int desync_step; // both: the guest changes its own city at this step, which the host must repair once
     int rejoin_step; // both: the guest leaves at this step and joins again
     int new_city_step; // host: loads the save file again at this step, which the guest must follow
+    int builds; // both: only the guest acts, placing and demolishing everything the build menu offers
 } headless_coop_options;
 
 /**
  * Plays one side of a co-op game without a window, to test it with two processes.
  *
  * Both sides issue random commands and draw the city now and then, and the guest scrolls its
- * view around. The host stops after the given number of steps.
+ * view around. The host stops after the given number of steps, or, when checking the build
+ * menu, once the guest has left.
  *
  * @return 0 if the states matched throughout, 1 if not or the game broke off, 2 if it
  *         could not start

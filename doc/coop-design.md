@@ -308,6 +308,10 @@ guest run an extra tick, which must be repaired exactly once, and `--rejoin STEP
 and join again. `--new-city STEP` on the host loads SAVE again at that step, after which both must
 play the given number of steps in the new city.
 
+Given to both, `--builds` instead has the guest place everything the build menu offers, in each
+rotation, and demolish it again (the host first enables the whole menu), reporting what could not be
+placed or demolished.
+
 `--previews` first places drags of many building tools both directly and as build commands, with
 the executing side holding another tool's preview, and compares the saved city and passability grids.
 It also checks that bad build commands, and random ones that are refused, change neither, and

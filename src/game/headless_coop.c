@@ -10,6 +10,7 @@
 #include "game/animation.h"
 #include "game/command.h"
 #include "game/file.h"
+#include "game/headless_coop_builds.h"
 #include "game/settings.h"
 #include "game/system.h"
 #include "game/tick.h"
@@ -37,6 +38,8 @@ static int drag_y;
 static int orientation;
 static unsigned int turns;
 static unsigned int turns_in_drag;
+// the guest checks the build menu instead of both players doing whatever comes to mind
+static int checking_builds;
 
 static const building_type DRAG_TOOLS[] = {
     BUILDING_ROAD, BUILDING_AQUEDUCT, BUILDING_WALL, BUILDING_DRAGGABLE_RESERVOIR,
@@ -140,10 +143,11 @@ static void frame(int number)
         turns++;
         turns_in_drag += building_construction_in_progress();
     }
-    if (coop_get_status() == COOP_PLAYING && number % FRAMES_PER_COMMAND == 0) {
+    int playing = coop_get_status() == COOP_PLAYING && !checking_builds;
+    if (playing && number % FRAMES_PER_COMMAND == 0) {
         issue_random_command();
     }
-    if (coop_get_status() == COOP_PLAYING && number % FRAMES_PER_DRAG_MOVE == 0) {
+    if (playing && number % FRAMES_PER_DRAG_MOVE == 0) {
         move_random_drag();
     }
     if (number % FRAMES_PER_DRAW == 0) {
@@ -165,6 +169,9 @@ static int run_host(const headless_coop_options *options)
         game_command_issue(GAME_COMMAND_REFRESH_CITY_FIGURES, 0, 0);
         game_tick_run();
     }
+    if (options->builds) {
+        game_headless_coop_builds_prepare();
+    }
     coop_set_hash_interval(options->hash_interval);
     if (!coop_host(options->host_address)) {
         return 2;
@@ -178,7 +185,8 @@ static int run_host(const headless_coop_options *options)
     unsigned int last_step = 0;
     time_millis last_progress = system_get_ticks();
     for (int number = 0; coop_step_count() < (unsigned int) options->steps || !joined ||
-        (options->rejoin_step && !left) || (options->new_city_step && !replaced); number++) {
+        (options->rejoin_step && !left) || (options->new_city_step && !replaced) ||
+        (options->builds && !left); number++) {
         frame(number);
         if (options->new_city_step && !replaced && coop_get_status() == COOP_PLAYING &&
             coop_step_count() >= (unsigned int) options->new_city_step) {
@@ -231,7 +239,7 @@ static int run_host(const headless_coop_options *options)
     unsigned int expected = (unsigned int) options->steps / options->hash_interval;
     int ok = !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
         coop_matched_count() >= expected && (!options->rejoin_step || left) &&
-        (!options->new_city_step || replaced) &&
+        (!options->new_city_step || replaced) && (!options->builds || (left && coop_matched_count())) &&
         // a repair nobody asked for means the cities drifted apart by themselves
         coop_repair_count() == (options->desync_step ? 1u : 0u);
     printf("coop: host ran %u steps, %u drags, %u builds and %u turns (%u in a drag), "
@@ -272,6 +280,9 @@ static int run_guest(const headless_coop_options *options)
         }
         coop_run(0);
         joined |= coop_get_status() == COOP_PLAYING;
+        if (checking_builds && coop_get_status() == COOP_PLAYING && game_headless_coop_builds_frame()) {
+            break;
+        }
         if (options->desync_step && !desynced && coop_step_count() >= (unsigned int) options->desync_step) {
             // a tick the host knows nothing about
             building_construction_lift_preview();
@@ -301,12 +312,16 @@ static int run_guest(const headless_coop_options *options)
     printf("coop: guest %s after %u steps, %u drags, %u builds and %u turns (%u in a drag)\n",
         joined ? "left" : "never joined", coop_step_count(), drags, builds, turns, turns_in_drag);
     coop_close();
+    if (joined && checking_builds) {
+        return game_headless_coop_builds_report();
+    }
     return joined ? 0 : 2;
 }
 
 int game_headless_coop_run(const headless_coop_options *options)
 {
     input_seed = options->seed;
+    checking_builds = options->builds;
     // both sides may share one user directory
     if (setting_monthly_autosave()) {
         setting_toggle_monthly_autosave();

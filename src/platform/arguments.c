@@ -92,6 +92,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->coop_desync_step = 0;
     output_args->coop_rejoin_step = 0;
     output_args->coop_new_city_step = 0;
+    output_args->coop_builds = 0;
     output_args->headless_fixtures = 0;
     output_args->headless_fuzz_events = 0;
     output_args->headless_fuzz_seed = 1;
@@ -168,6 +169,8 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->coop_desync_step = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--rejoin") == 0 && i + 1 < argc) {
             output_args->coop_rejoin_step = strtol(argv[++i], 0, 10);
+        } else if (strcmp(argv[i], "--builds") == 0) {
+            output_args->coop_builds = 1;
         } else if (strcmp(argv[i], "--new-city") == 0 && i + 1 < argc) {
             output_args->coop_new_city_step = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--sweep") == 0) {
@@ -241,6 +244,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         print_log("          Joins a co-op game. With --headless, either one plays a test game without a window");
         print_log("          [--desync STEP] on both makes the guest drift apart once; [--rejoin STEP] on both leaves and joins again");
         print_log("          [--new-city STEP] on the host loads SAVE again, which the guest must follow");
+        print_log("          [--builds] on both has the guest place and demolish everything the build menu offers");
         print_log("The last argument, if present, is interpreted as data directory for the Caesar 3 installation");
     }
     return ok;

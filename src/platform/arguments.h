@@ -29,6 +29,7 @@ typedef struct {
     int coop_desync_step;
     int coop_rejoin_step;
     int coop_new_city_step;
+    int coop_builds;
     int headless_fixtures;
     int headless_fuzz_events;
     int headless_fuzz_seed;
