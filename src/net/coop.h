@@ -65,6 +65,25 @@ const char *coop_end_reason(void);
 void coop_city_replaced(void);
 
 /**
+ * The host's choice, off when hosting begins, to keep time stopped until the other player has
+ * joined. A city then opens paused, and time starts once the guest has it, unless the host has
+ * started it by hand before. It means nothing once a guest has had a city.
+ */
+void coop_set_wait_for_guest(int wait);
+int coop_waits_for_guest(void);
+
+/**
+ * @return Whether this is a host that no guest has joined yet, to whom the choice above is open
+ */
+int coop_can_wait_for_guest(void);
+
+/**
+ * @return Whether this is a host with a city in play whose guest cannot get it until the host goes
+ * back to the map
+ */
+int coop_guest_is_kept_out(void);
+
+/**
  * @return Whether this is a host who has a guest and has not yet sent it the city in front of it,
  * so that changes made to that city still reach both
  */

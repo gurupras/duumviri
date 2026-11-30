@@ -16,6 +16,7 @@
 #include "game/headless_coop_builds.h"
 #include "game/headless_coop_saves.h"
 #include "game/settings.h"
+#include "game/state.h"
 #include "game/system.h"
 #include "game/tick.h"
 #include "graphics/window.h"
@@ -166,6 +167,39 @@ static void frame(int number)
     }
 }
 
+// Goes through what a host can do with time before anyone has joined, and leaves it stopped
+static int check_time_held(void)
+{
+    coop_set_wait_for_guest(1);
+    // time stops on the map, and the tick counted for that frame is not run
+    int ok = coop_run(1) && game_state_is_paused();
+    // the host starts time by hand, and it stays started
+    game_command_issue_toggle_pause();
+    coop_run(0);
+    ok &= !game_state_is_paused();
+    // chosen anew, it stops time again, and taking the choice back starts it
+    coop_set_wait_for_guest(0);
+    coop_set_wait_for_guest(1);
+    coop_run(0);
+    ok &= game_state_is_paused();
+    coop_set_wait_for_guest(0);
+    ok &= !game_state_is_paused();
+    coop_set_wait_for_guest(1);
+    coop_run(0);
+    return ok && game_state_is_paused() && coop_can_wait_for_guest();
+}
+
+// Once a guest has been there, the choice no longer stops anything
+static int check_time_not_held_again(void)
+{
+    if (game_state_is_paused()) {
+        game_command_issue_toggle_pause();
+    }
+    coop_set_wait_for_guest(1);
+    coop_run(0);
+    return !game_state_is_paused() && !coop_can_wait_for_guest();
+}
+
 static int run_host(const headless_coop_options *options)
 {
     // as from the menu: the host waits for the guest first, then loads a game
@@ -193,6 +227,9 @@ static int run_host(const headless_coop_options *options)
     if (!options->saves && !coop_host(options->host_address)) {
         return 2;
     }
+    int held = !options->wait || check_time_held();
+    int started = 0; // whether time ran as soon as the guest had the city
+    int free_after = 0; // whether time went on once the guest was gone
     printf("coop: waiting\n");
     fflush(stdout);
     int joined = 0;
@@ -231,10 +268,16 @@ static int run_host(const headless_coop_options *options)
             wait_a_moment();
         }
         coop_status status = coop_get_status();
+        if (options->wait && !started && status == COOP_PLAYING) {
+            started = game_state_is_paused() ? -1 : 1;
+        }
         joined |= status == COOP_PLAYING;
         // the host also waits while the guest loads the city that replaced the shared one
         reloading &= status != COOP_PLAYING;
         left |= joined && !reloading && status == COOP_WAITING;
+        if (options->wait && left && !free_after && !coop_is_connected()) {
+            free_after = check_time_not_held_again() ? 1 : -1;
+        }
         if (coop_states_differ() || (left && !options->rejoin_step)) {
             break;
         }
@@ -257,11 +300,17 @@ static int run_host(const headless_coop_options *options)
         coop_run(0);
         wait_a_moment();
     }
+    int waited = 1;
+    if (options->wait) {
+        // time going on without the guest can only be seen if it left during the run
+        waited = held && started == 1 && free_after >= 0 && (!options->rejoin_step || free_after == 1);
+        printf("coop: time %s\n", waited ? "waited for the guest" : "DID NOT WAIT for the guest as chosen");
+    }
     // saved while still shared, to be resumed by another run
     int saved = !options->saves ||
         (coop_get_status() == COOP_PLAYING && game_headless_coop_saves_write(HOST_SAVE));
     unsigned int expected = (unsigned int) options->steps / options->hash_interval;
-    int ok = saved && !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
+    int ok = saved && waited && !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
         coop_matched_count() >= expected && (!options->rejoin_step || left) &&
         (!options->new_city_step || replaced) && (!options->builds || (left && coop_matched_count())) &&
         // a repair nobody asked for means the cities drifted apart by themselves

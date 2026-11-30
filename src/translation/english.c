@@ -2414,9 +2414,9 @@ static translation_string all_strings[] = {
     {TR_COOP_BACK, "Back"},
     {TR_COOP_CHOOSE_CITY, "Choose a city"},
     {TR_COOP_STOP, "Stop hosting"},
-    {TR_COOP_WAITING_FOR_GUEST, "Waiting for the other player. They join with one of the addresses below. You can choose a city meanwhile."},
+    {TR_COOP_JOIN_NOW_OR_LATER, "The other player can join now or later, while you play."},
     {TR_COOP_GUEST_CONNECTED, "The other player is connected. Start a mission or load a saved game."},
-    {TR_COOP_WAITING_FOR_CITY, "Connected. Waiting for the host to open a city."},
+    {TR_COOP_WAITING_FOR_CITY, "Connected. The city appears once the host is on a city map."},
     {TR_COOP_HOST_FAILED, "Unable to host. Is another game on this computer already hosting?"},
     {TR_COOP_JOIN_FAILED, "Unable to connect. Check the address, and that the host is waiting."},
     {TR_COOP_DISCONNECTED, "The connection ended:"},
@@ -2429,6 +2429,13 @@ static translation_string all_strings[] = {
     {TR_COOP_OWN_ADDRESS, "This computer's addresses:"},
     {TR_COOP_WAITING_FOR_HOST, "Waiting for the host to choose what comes next."},
     {TR_COOP_HOST_DECIDES, "The host decides what comes next."},
+    {TR_COOP_RETURN_TO_CITY, "Return to the city"},
+    {TR_COOP_WAIT_FOR_GUEST, "Keep time stopped until the other player has joined"},
+    {TR_COOP_GUEST_IN_CITY, "The other player is connected."},
+    {TR_COOP_GUEST_KEPT_OUT, "The other player is joining. Return to the city to let them in."},
+    {TR_COOP_JOIN_ANY_TIME, "To invite the other player: File, Play together"},
+    {TR_COOP_TIME_HELD, "Time waits for the other player. Unpause to start."},
+    {TR_COOP_GUEST_WAITS_FOR_MAP, "The other player is waiting: return to the city map"},
     {TR_WARNING_RACE_BET_ALREADY_PLACED, "A bet has already been placed on this race."}
 };
 

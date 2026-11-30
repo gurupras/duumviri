@@ -3,6 +3,7 @@
 #include "core/config.h"
 #include "core/image_group.h"
 #include "core/string.h"
+#include "graphics/button.h"
 #include "graphics/generic_button.h"
 #include "graphics/graphics.h"
 #include "graphics/image.h"
@@ -26,6 +27,8 @@ static void button_host(const generic_button *button);
 static void button_address(const generic_button *button);
 static void button_join(const generic_button *button);
 static void button_choose_city(const generic_button *button);
+static void button_return(const generic_button *button);
+static void button_wait(const generic_button *button);
 static void button_stop(const generic_button *button);
 static void button_back(const generic_button *button);
 
@@ -37,9 +40,17 @@ static generic_button start_buttons[] = {
     {192, 330, 256, 25, button_back, 0, TR_COOP_BACK},
 };
 
+// The last one, a box to tick with its text beside it, is only there while no guest has joined
 static generic_button host_buttons[] = {
-    {192, 290, 256, 25, button_choose_city, 0, TR_COOP_CHOOSE_CITY},
+    {192, 84, 256, 25, button_choose_city, 0, TR_COOP_CHOOSE_CITY},
     {192, 330, 256, 25, button_stop, 0, TR_COOP_STOP},
+    {144, 266, 352, 40, button_wait, 0, TR_COOP_WAIT_FOR_GUEST},
+};
+
+static generic_button host_in_city_buttons[] = {
+    {192, 84, 256, 25, button_return, 0, TR_COOP_RETURN_TO_CITY},
+    {192, 330, 256, 25, button_stop, 0, TR_COOP_STOP},
+    {144, 266, 352, 40, button_wait, 0, TR_COOP_WAIT_FOR_GUEST},
 };
 
 static generic_button guest_buttons[] = {
@@ -49,6 +60,7 @@ static generic_button guest_buttons[] = {
 static struct {
     unsigned int focus_button_id;
     translation_key error;
+    int in_city; // opened over the host's city rather than from the main menu
     char own_addresses[MAX_ADDRESSES][PLATFORM_NET_ADDRESS_SIZE];
     int num_own_addresses;
 } data;
@@ -70,7 +82,10 @@ static generic_button *current_buttons(unsigned int *num_buttons)
         return guest_buttons;
     }
     *num_buttons = sizeof(host_buttons) / sizeof(generic_button);
-    return host_buttons;
+    if (coop_is_connected() || !coop_can_wait_for_guest()) {
+        *num_buttons -= 1;
+    }
+    return data.in_city ? host_in_city_buttons : host_buttons;
 }
 
 static void draw_background(void)
@@ -83,6 +98,36 @@ static void draw_background(void)
 static void draw_message(translation_key message, int y)
 {
     text_draw_multiline(translation_for(message), 144, y, 352, 1, FONT_NORMAL_BLACK, 0);
+}
+
+static void draw_host(void)
+{
+    if (coop_is_connected()) {
+        if (!data.in_city) {
+            draw_message(TR_COOP_GUEST_CONNECTED, 124);
+        } else {
+            draw_message(coop_guest_is_kept_out() ? TR_COOP_GUEST_KEPT_OUT : TR_COOP_GUEST_IN_CITY, 124);
+        }
+        return;
+    }
+    draw_message(TR_COOP_JOIN_NOW_OR_LATER, 124);
+    if (data.num_own_addresses) {
+        text_draw_centered(translation_for(TR_COOP_OWN_ADDRESS), 112, 168, 416, FONT_NORMAL_BLACK, 0);
+        for (int i = 0; i < data.num_own_addresses; i++) {
+            text_draw_centered(string_from_ascii(data.own_addresses[i]), 112, 188 + 18 * i, 416,
+                FONT_NORMAL_BLACK, 0);
+        }
+    }
+}
+
+static void draw_checkbox(const generic_button *b, int checked, int focused)
+{
+    button_border_draw(b->x, b->y + 4, 20, 20, focused);
+    if (checked) {
+        text_draw(string_from_ascii("x"), b->x + 6, b->y + 7, FONT_NORMAL_BLACK, 0);
+    }
+    text_draw_multiline(translation_for(b->parameter1), b->x + 30, b->y + 7, b->width - 30, 0,
+        FONT_NORMAL_BLACK, 0);
 }
 
 static void draw_foreground(void)
@@ -107,18 +152,15 @@ static void draw_foreground(void)
     } else if (buttons == guest_buttons) {
         draw_message(TR_COOP_WAITING_FOR_CITY, 120);
     } else {
-        draw_message(coop_is_connected() ? TR_COOP_GUEST_CONNECTED : TR_COOP_WAITING_FOR_GUEST, 120);
-        if (!coop_is_connected() && data.num_own_addresses) {
-            text_draw_centered(translation_for(TR_COOP_OWN_ADDRESS), 112, 188, 416, FONT_NORMAL_BLACK, 0);
-            for (int i = 0; i < data.num_own_addresses; i++) {
-                text_draw_centered(string_from_ascii(data.own_addresses[i]), 112, 210 + 20 * i, 416,
-                    FONT_NORMAL_BLACK, 0);
-            }
-        }
+        draw_host();
     }
 
     for (unsigned int i = 0; i < num_buttons; i++) {
         const generic_button *b = &buttons[i];
+        if (b->left_click_handler == button_wait) {
+            draw_checkbox(b, coop_waits_for_guest(), data.focus_button_id == i + 1);
+            continue;
+        }
         large_label_draw_custom_size(b->x, b->y, b->width, b->height);
         if (data.focus_button_id == i + 1) {
             graphics_shade_rect(b->x, b->y, b->width, b->height, 2);
@@ -138,6 +180,10 @@ static void handle_input(const mouse *m, const hotkeys *h)
         return;
     }
     if (input_go_back_requested(m, h)) {
+        if (data.in_city) {
+            window_go_back();
+            return;
+        }
         // a game being hosted keeps waiting; joining is given up
         if (coop_is_guest()) {
             coop_close();
@@ -186,9 +232,23 @@ static void button_choose_city(const generic_button *button)
     window_main_menu_show(0);
 }
 
+static void button_return(const generic_button *button)
+{
+    window_go_back();
+}
+
+static void button_wait(const generic_button *button)
+{
+    coop_set_wait_for_guest(!coop_waits_for_guest());
+}
+
 static void button_stop(const generic_button *button)
 {
     coop_close();
+    if (data.in_city) {
+        // hosting is started from the main menu, so there is nothing more to do here
+        window_go_back();
+    }
 }
 
 static void button_back(const generic_button *button)
@@ -196,16 +256,27 @@ static void button_back(const generic_button *button)
     window_main_menu_show(0);
 }
 
-void window_coop_show(void)
+static void show(int in_city)
 {
     data.focus_button_id = 0;
     data.error = 0;
+    data.in_city = in_city;
     find_own_addresses();
     window_type window = {
         WINDOW_COOP,
-        draw_background,
+        in_city ? window_draw_underlying_window : draw_background,
         draw_foreground,
         handle_input
     };
     window_show(&window);
+}
+
+void window_coop_show(void)
+{
+    show(0);
+}
+
+void window_coop_show_in_city(void)
+{
+    show(1);
 }
