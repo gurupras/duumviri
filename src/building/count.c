@@ -470,6 +470,11 @@ int building_count_bridges(int ship)
     for (int y = min_y; y < min_y + map_data.height; y++) {
         for (int x = min_x; x < min_x + map_data.width; x++) {
             grid_offset = map_grid_offset(x, y);
+            // other buildings keep their animation frame in the same grid, and that depends on
+            // what has been on screen
+            if (!map_is_bridge(grid_offset)) {
+                continue;
+            }
             int bridge_sprite = map_sprite_bridge_at(grid_offset);
             if (bridge_sprite >= 1 + ship * 6 && bridge_sprite <= 4 + ship * 6) {
                 total += 0.5;

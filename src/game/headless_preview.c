@@ -2,6 +2,7 @@
 
 #include "building/building.h"
 #include "building/construction.h"
+#include "building/count.h"
 #include "building/destruction.h"
 #include "building/menu.h"
 #include "building/monument.h"
@@ -36,6 +37,7 @@
 #include "map/property.h"
 #include "map/routing.h"
 #include "map/routing_data.h"
+#include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "window/city.h"
@@ -1694,6 +1696,33 @@ static int check_roaming_paths(void)
 }
 
 /**
+ * Buildings keep their animation frame where bridges keep their shape, and a frame depends on
+ * what a player has had on screen, so it may not change how many bridges scenario events count.
+ */
+static int check_bridge_count(void)
+{
+    if (!load_city()) {
+        return -1;
+    }
+    int low = building_count_bridges(0);
+    int ship = building_count_bridges(1);
+    int failed = 0;
+    // the first frame has the value of a low bridge's ramp, the seventh that of a ship bridge's
+    for (int frame = 1; frame <= 7; frame += 6) {
+        for (int grid_offset = 0; grid_offset < GRID_SIZE * GRID_SIZE; grid_offset++) {
+            if (map_building_at(grid_offset) && !map_is_bridge(grid_offset)) {
+                map_sprite_animation_set(grid_offset, frame);
+            }
+        }
+        failed += building_count_bridges(0) != low || building_count_bridges(1) != ship;
+    }
+    printf("headless: %d low and %d ship bridges counted, %d failures with other buildings animated\n",
+        low, ship, failed);
+    fflush(stdout);
+    return failed;
+}
+
+/**
  * Plays with every tool of the build menu through the mouse and keys in a shared city, where
  * nothing may change the city but the commands this issues.
  */
@@ -1782,6 +1811,11 @@ int game_headless_preview_run(const headless_options *headless)
         return 2;
     }
     build_failures += roaming_failures;
+    int bridge_failures = check_bridge_count();
+    if (bridge_failures < 0) {
+        return 2;
+    }
+    build_failures += bridge_failures;
     int animal_failures = check_animals();
     if (animal_failures < 0) {
         return 2;
