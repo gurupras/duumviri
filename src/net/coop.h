@@ -107,10 +107,11 @@ int coop_guest_is_kept_out(void);
 int coop_is_preparing_city(void);
 
 /**
- * @return Whether the city in play came from a co-op host to this player, who joined. This holds
+ * @return Whether the city in play is not this player's own, so it is saved apart: it came from a
+ * co-op host to this player, who joined, or from a recording being played between two. This holds
  * after the connection ends, until another city replaces it
  */
-int coop_city_is_from_host(void);
+int coop_city_is_borrowed(void);
 
 /**
  * @return 1 for the player who joined, while connected

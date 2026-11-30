@@ -401,6 +401,8 @@ turns away a different one, or a guest without one, and goes on waiting.
 - After the last city the host sends its hash, the guest compares, and the two go on playing that
   city together.
 - Where the recording player was looking is not followed.
+- Both save the cities under the names a guest's saves get, so neither player's own autosaves are
+  replaced.
 
 **Testing** `augustus --headless SAVE DATA_DIR` runs a save twice and compares a hash of every
 saved piece. `--snapshot TICK FILE` saves and reloads mid-run, so a second process loading FILE can
