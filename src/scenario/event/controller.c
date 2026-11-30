@@ -447,15 +447,18 @@ static void formulas_load_state(buffer *buf)
 
     array_advance(scenario_formulas); // Advance once to skip index 0, which is reserved for invalid formulas
 
+    // The saved count includes entry 0, which is not written, so the last slot is empty and must not
+    // be added: the array would grow with every load. Some development versions filled every slot.
     for (size_t i = 0; i < array_size; ++i) {
-
-        scenario_formula_t *formula = array_advance(scenario_formulas);
-
         unsigned int id = buffer_read_u32(buf);
-        if (id != formula->id) {
+        if (!id && i == array_size - 1) {
+            break;
+        }
+        if (id != scenario_formulas.size) {
             log_error("Formula ID mismatch during loading. Something has gone wrong.", 0, 0);
             return;
         }
+        scenario_formula_t *formula = array_advance(scenario_formulas);
 
         buffer_read_raw(buf, formula->formatted_calculation, MAX_FORMULA_LENGTH);
         formula->formatted_calculation[MAX_FORMULA_LENGTH - 1] = '\0'; // ensure safety
@@ -496,15 +499,18 @@ static void texts_load_state(buffer *buf)
 
     array_advance(scenario_texts); // Advance once to skip index 0, which is reserved for invalid texts
 
+    // The saved count includes entry 0, which is not written, so the last slot is empty and must not
+    // be added: the array would grow with every load. Some development versions filled every slot.
     for (size_t i = 0; i < array_size; ++i) {
-
-        scenario_text_t *text = array_advance(scenario_texts);
-
         unsigned int id = buffer_read_u32(buf);
-        if (id != text->id) {
+        if (!id && i == array_size - 1) {
+            break;
+        }
+        if (id != scenario_texts.size) {
             log_error("Text ID mismatch during loading. Something has gone wrong.", 0, 0);
             return;
         }
+        scenario_text_t *text = array_advance(scenario_texts);
 
         buffer_read_raw(buf, text->text, MAX_SCENARIO_TEXT_LENGTH);
         text->text[MAX_SCENARIO_TEXT_LENGTH - 1] = '\0'; // ensure safety
