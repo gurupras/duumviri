@@ -13,6 +13,7 @@
 #include "map/building_tiles.h"
 #include "map/grid.h"
 #include "map/property.h"
+#include "map/road_aqueduct.h"
 #include "map/routing.h"
 #include "map/routing_terrain.h"
 #include "map/terrain.h"
@@ -20,6 +21,18 @@
 #include "graphics/window.h"
 
 #include <stdlib.h>
+
+// Counts a tile that already has the aqueduct terrain into the one record all aqueducts share
+static void add_aqueduct_tile_to_record(int x, int y)
+{
+    int grid_offset = map_grid_offset(x, y);
+    building *aqueduct = building_create(BUILDING_AQUEDUCT, x, y);
+    map_building_set(grid_offset, aqueduct->id);
+    map_terrain_add(grid_offset, TERRAIN_BUILDING);
+    map_property_clear_multi_tile_xy(grid_offset);
+    game_undo_add_building(aqueduct);
+    aqueduct->subtype.instances++;
+}
 
 static int place_routed_building(int x_start, int y_start, int x_end, int y_end,
     routed_building_type type, int *items, int measure_only)
@@ -70,12 +83,7 @@ static int place_routed_building(int x_start, int y_start, int x_end, int y_end,
                 building_construction_auto_clear_vegetation_at(grid_offset, measure_only);
                 *items += map_building_tiles_add_aqueduct(x_end, y_end);
                 if (!measure_only) {
-                    building *aqueduct = building_create(BUILDING_AQUEDUCT, x_end, y_end);
-                    map_building_set(grid_offset, aqueduct->id);
-                    map_terrain_add(grid_offset, TERRAIN_BUILDING);
-                    map_property_clear_multi_tile_xy(grid_offset);
-                    game_undo_add_building(aqueduct);
-                    aqueduct->subtype.instances++;
+                    add_aqueduct_tile_to_record(x_end, y_end);
                 }
                 break;
             case ROUTED_BUILDING_AQUEDUCT_WITHOUT_GRAPHIC:
@@ -247,4 +255,18 @@ int building_construction_place_aqueduct_for_reservoir(
 {
     routed_building_type type = should_draw ? ROUTED_BUILDING_AQUEDUCT : ROUTED_BUILDING_AQUEDUCT_WITHOUT_GRAPHIC;
     return place_routed_building(x_start, y_start, x_end, y_end, type, items, measure_only);
+}
+
+int building_construction_restore_aqueduct(int grid_offset)
+{
+    if (map_terrain_is(grid_offset, TERRAIN_NOT_CLEAR) || !map_can_place_aqueduct_on_highway(grid_offset, 0)) {
+        return 0;
+    }
+    int x = map_grid_offset_to_x(grid_offset);
+    int y = map_grid_offset_to_y(grid_offset);
+    map_building_tiles_add_aqueduct(x, y);
+    add_aqueduct_tile_to_record(x, y);
+    map_tiles_update_all_aqueducts(0);
+    map_routing_update_land();
+    return 1;
 }

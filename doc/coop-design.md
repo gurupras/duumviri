@@ -257,7 +257,10 @@ in single player. The autosave options stay local. Changing rules during a share
 game needs a command and is not done.
 A fix that changes how the city behaves goes in this list too, so that a recording made before it,
 which holds 0 for it, still plays: `CONFIG_GP_FIX_SHARED_RUBBLE` (on by default) keeps clearing the
-rubble of a wall or aqueduct from marking the one record of all of them as deleted.
+rubble of a wall or aqueduct from marking the one record of all of them as deleted, and
+`CONFIG_GP_FIX_AQUEDUCT_REPAIR` (on by default) lets the repair tool put a ruined aqueduct tile back
+for the price it shows. Without it nothing is rebuilt. A road or highway that ran under the tile is
+not brought back: the rubble does not record it.
 The game speed and the campaign savings kept in `c3.inf` follow the shared city, so the player who
 joined has them set aside: they come back when the connection ends, and quitting mid-game saves
 them rather than the city's (`setting_keep_own_progress()`). The host's are its own and follow the

@@ -52,6 +52,7 @@ static const config_key RULES[] = {
     CONFIG_GP_CH_DEFAULT_GAME_SPEED, // the shared city slows to it when invaders come
     CONFIG_COOP_OWN_UNDO, // it decides which building slots are free; recordings made without it have 0
     CONFIG_GP_FIX_SHARED_RUBBLE, // with 0, as in older recordings, a game plays as it was played
+    CONFIG_GP_FIX_AQUEDUCT_REPAIR, // likewise
 };
 
 #define NUM_RULES (sizeof(RULES) / sizeof(RULES[0]))
