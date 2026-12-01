@@ -136,8 +136,11 @@ void custom_messages_save_state(buffer *buf)
 
 static void link_media(custom_media_t *media, custom_media_link_type link_type, int link_id)
 {
-    if (link_id <= 0) {
-        log_error("Unlinked custom media entry found. The game will probably crash.", 0, 0);
+    // the file may be damaged, or come from the other player of a shared city
+    if (link_id <= 0 || (unsigned int) link_id >= custom_messages.size || !media->filename ||
+        media->type <= CUSTOM_MEDIA_UNDEFINED || media->type >= CUSTOM_MEDIA_MAX) {
+        log_error("Unlinked custom media entry found, it is left out", 0, link_id);
+        return;
     }
 
     switch (link_type) {

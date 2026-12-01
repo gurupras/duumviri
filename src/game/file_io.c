@@ -1869,7 +1869,8 @@ static void get_saved_game_origin(saved_game_info *info, const savegame_state *s
     }
 
     info->origin.type = SAVEGAME_FROM_CUSTOM_CAMPAIGN;
-    buffer_read_raw(state->campaign_name, info->origin.campaign_name, campaign_name_length);
+    size_t length = buffer_read_raw(state->campaign_name, info->origin.campaign_name, FILE_NAME_MAX - 1);
+    info->origin.campaign_name[length] = 0;
     file_remove_extension(info->origin.campaign_name);
 }
 

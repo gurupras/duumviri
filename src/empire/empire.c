@@ -43,6 +43,13 @@ static struct {
         int offset_y;
         int width;
         int height;
+        // the area as it was asked for: saved unchanged, whatever part of it the picture here has
+        struct {
+            int offset_x;
+            int offset_y;
+            int width;
+            int height;
+        } asked;
     } image;
     struct {
         int relative;
@@ -79,8 +86,9 @@ static void set_image_id(const char *path)
         }
     }
     log_error("Unable to find map image file", path, 0);
+    // the usual picture stands in, but the city keeps asking for its own one
     data.image.id = image_group(editor_is_active() ? GROUP_EDITOR_EMPIRE_MAP : GROUP_EMPIRE_MAP);
-    data.image.path[0] = 0;
+    snprintf(data.image.path, FILE_NAME_MAX, "%s", path);
 }
 
 void empire_set_custom_map(const char *path, int offset_x, int offset_y, int width, int height)
@@ -90,6 +98,10 @@ void empire_set_custom_map(const char *path, int offset_x, int offset_y, int wid
         path, offset_x, offset_y, width, height);
     log_info(log_message, NULL, 0);
     set_image_id(path);
+    data.image.asked.offset_x = offset_x;
+    data.image.asked.offset_y = offset_y;
+    data.image.asked.width = width;
+    data.image.asked.height = height;
     if (offset_x < 0) {
         offset_x = 0;
     }
@@ -129,6 +141,10 @@ void empire_reset_map(void)
     data.image.offset_y = 0;
     data.image.width = img->original.width - data.image.offset_x;
     data.image.height = img->original.height - data.image.offset_y;
+    data.image.asked.offset_x = data.image.offset_x;
+    data.image.asked.offset_y = data.image.offset_y;
+    data.image.asked.width = data.image.width;
+    data.image.asked.height = data.image.height;
 }
 
 void empire_load(int is_custom_scenario, int empire_id)
@@ -466,24 +482,24 @@ void empire_save_custom_map(buffer *buf)
     buffer_init(buf, buf_data, buf_size);
     buffer_write_i32(buf, path_length);
 
-    buffer_write_i32(buf, data.image.offset_x);
-    buffer_write_i32(buf, data.image.offset_y);
-    buffer_write_i32(buf, data.image.width);
-    buffer_write_i32(buf, data.image.height);
+    buffer_write_i32(buf, data.image.asked.offset_x);
+    buffer_write_i32(buf, data.image.asked.offset_y);
+    buffer_write_i32(buf, data.image.asked.width);
+    buffer_write_i32(buf, data.image.asked.height);
 
     buffer_write_raw(buf, data.image.path, path_length);
 }
 
 void empire_load_custom_map(buffer *buf)
 {
-    int path_length = buffer_read_i32(buf);
+    buffer_skip(buf, sizeof(int32_t)); // the path's length, which is not to be trusted
     int offset_x = buffer_read_i32(buf);
     int offset_y = buffer_read_i32(buf);
     int width = buffer_read_i32(buf);
     int height = buffer_read_i32(buf);
 
-    char path[FILE_NAME_MAX] = { 0 };
-    buffer_read_raw(buf, path, path_length);
+    char path[FILE_NAME_MAX];
+    path[buffer_read_raw(buf, path, FILE_NAME_MAX - 1)] = 0;
 
     empire_set_custom_map(path, offset_x, offset_y, width, height);
 }

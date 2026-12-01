@@ -779,9 +779,9 @@ void scenario_settings_load_state(
 
     if (!game_campaign_is_active()) {
         if (campaign_name) {
-            int campaign_name_length = buffer_read_i32(campaign_name);
+            buffer_skip(campaign_name, sizeof(int32_t)); // the length, which is not to be trusted
             char name[FILE_NAME_MAX];
-            buffer_read_raw(campaign_name, name, campaign_name_length);
+            name[buffer_read_raw(campaign_name, name, FILE_NAME_MAX - 1)] = 0;
             game_campaign_load(name);
         } else if (!scenario_is_custom()) {
             game_campaign_load(CAMPAIGN_ORIGINAL_NAME);
