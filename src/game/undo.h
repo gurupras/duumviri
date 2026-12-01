@@ -13,6 +13,13 @@ void game_undo_set_allowed(int allowed);
 
 void game_undo_disable(void);
 
+/**
+ * To be called when clearing rubble does away with the building it was the rubble of. Undoing
+ * brings such rubble back as plain rubble: left naming a building that is gone, clearing it again
+ * would destroy whatever had taken that building's slot by then.
+ */
+void game_undo_forget_rubble(unsigned int building_id);
+
 void game_undo_add_building(building *b);
 
 void game_undo_adjust_building(building *b);

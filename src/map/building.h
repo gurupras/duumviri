@@ -44,6 +44,11 @@ void map_building_set_rubble_grid_building_id(int grid_offset, unsigned int buil
 
 int map_building_ruins_left(unsigned int building_id);
 
+/**
+ * Removes a building from the rubble marks that were kept before the last build
+ */
+void map_building_forget_kept_rubble(unsigned int building_id);
+
 void map_building_backup(void);
 
 /**

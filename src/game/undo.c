@@ -69,6 +69,11 @@ void game_undo_disable(void)
     data.available = 0;
 }
 
+void game_undo_forget_rubble(unsigned int building_id)
+{
+    map_building_forget_kept_rubble(building_id);
+}
+
 void game_undo_add_building(building *b)
 {
     if (b->id <= 0) {

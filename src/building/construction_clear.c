@@ -268,6 +268,10 @@ static unsigned int clear_land_confirmed(int x_start, int y_start, int x_end, in
                                 } else {
                                     rubble_building->state = BUILDING_STATE_DELETED_BY_GAME;
                                 }
+                                if (rubble_building->state == BUILDING_STATE_DELETED_BY_GAME ||
+                                    rubble_building->state == BUILDING_STATE_UNUSED) {
+                                    game_undo_forget_rubble(rubble_id);
+                                }
                             }
                         }
                     }

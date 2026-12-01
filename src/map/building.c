@@ -75,6 +75,15 @@ void map_building_set_rubble_grid_building_id(int grid_offset, unsigned int buil
     }
 }
 
+void map_building_forget_kept_rubble(unsigned int building_id)
+{
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        if (rubble_info_grid_backup.items[i] == building_id) {
+            rubble_info_grid_backup.items[i] = 0;
+        }
+    }
+}
+
 int map_building_ruins_left(unsigned int building_id)
 {
     // doesnt work for hippodromes and forts - forts shouldnt turn to rubble, hippodromes are not repairable
