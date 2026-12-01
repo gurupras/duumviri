@@ -150,6 +150,7 @@ static const char *ini_keys[] = {
     [CONFIG_UI_SCROLL_LEGACY_SCROLLBAR] = "ui_scroll_old_scroll", // keep comma after last entry please
     [CONFIG_FIX_EMPIRE_MAP_DIMENSIONS] = "fix_empire_map_dimensions",
     [CONFIG_COOP_ACCEPT_FILES] = "coop_accept_files",
+    [CONFIG_GP_FIX_SHARED_RUBBLE] = "gameplay_fix_shared_rubble",
 };
 
 static const char *ini_string_keys[] = {
@@ -235,7 +236,8 @@ static int default_values[CONFIG_MAX_ENTRIES] = {
     [CONFIG_UI_SCROLL_CAMERA_UNLOCKED] = 1,
     [CONFIG_UI_SCROLL_LEGACY_SCROLLBAR] = 0,
     [CONFIG_FIX_EMPIRE_MAP_DIMENSIONS] = 0,
-    [CONFIG_COOP_ACCEPT_FILES] = 1,//keep the comma after last entry please
+    [CONFIG_COOP_ACCEPT_FILES] = 1,
+    [CONFIG_GP_FIX_SHARED_RUBBLE] = 1,//keep the comma after last entry please
 };
 
 static const char default_string_values[CONFIG_STRING_MAX_ENTRIES][CONFIG_STRING_VALUE_MAX] = { 0 };
