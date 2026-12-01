@@ -75,6 +75,7 @@ typedef enum {
     GAME_COMMAND_RECALL_DEPOT_CART, // figure id of the cart pusher
     GAME_COMMAND_HOLD_GAMES, // games id
     GAME_COMMAND_PLACE_RACE_BET, // race horse, amount from the personal savings
+    GAME_COMMAND_UNDO, // in a shared city: takes back the last build of the player who gives it
     GAME_COMMAND_MAX
 } game_command_type;
 
@@ -126,6 +127,14 @@ int game_command_is_host_only(game_command_type type);
  * not rely on it having been applied: in a co-op game it will be applied at a later tick.
  */
 void game_command_issue(game_command_type type, int arg0, int arg1);
+
+/** @return Whether this player has a last build to undo */
+int game_command_can_undo(void);
+
+/**
+ * Undoes this player's last build, if there is one: at once alone, and by a command in a shared city
+ */
+void game_command_issue_undo(void);
 
 /** Pauses the city, or lets it run again */
 void game_command_issue_toggle_pause(void);

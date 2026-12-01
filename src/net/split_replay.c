@@ -26,6 +26,7 @@ static struct {
     // while loading
     uint32_t tick_millis; // when the last tick ran, or the city was arrived at
     unsigned int turn; // of the commands that go to the players in turn
+    int builder; // who now gives the last build
 } data;
 
 // Room for more items at the end of a list, or 0 if there is none to make
@@ -106,6 +107,22 @@ static int is_hosts_command(game_command_type type)
         type == GAME_COMMAND_SET_PAUSED || type == GAME_COMMAND_SET_SPEED;
 }
 
+static int assign_player(const game_command *command)
+{
+    if (is_hosts_command(command->type)) {
+        return 0;
+    }
+    // only whoever gives a build can undo it
+    if (command->type == GAME_COMMAND_UNDO) {
+        return data.builder;
+    }
+    int by_guest = data.turn++ % 2;
+    if (command->type == GAME_COMMAND_BUILD) {
+        data.builder = by_guest;
+    }
+    return by_guest;
+}
+
 static int load_step(const recording_entry *entry)
 {
     split_city *city = last_city();
@@ -137,10 +154,10 @@ static int load_step(const recording_entry *entry)
     }
     for (int i = 0; i < count; i++) {
         coop_read_command(&buf, &commands[i].command);
-        commands[i].command.from_guest = !is_hosts_command(commands[i].command.type) && data.turn++ % 2;
+        commands[i].by_guest = assign_player(&commands[i].command);
         commands[i].ticks_before = city->num_ticks;
         commands[i].wait_millis = step->wait_millis;
-        city->num_guest_commands += commands[i].command.from_guest;
+        city->num_guest_commands += commands[i].by_guest;
     }
     city->num_commands += count;
     city->num_steps++;
@@ -209,6 +226,7 @@ void split_replay_close(void)
     list_free(&data.commands);
     list_free(&data.checks);
     data.turn = 0;
+    data.builder = 0;
 }
 
 uint64_t split_replay_fingerprint(void)

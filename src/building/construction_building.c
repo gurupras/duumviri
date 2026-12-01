@@ -578,6 +578,32 @@ int building_construction_fill_vacant_lots(grid_slice *area)
     return items_placed;
 }
 
+int building_construction_has_the_only_one(building_type type)
+{
+    switch (type) {
+        case BUILDING_COLOSSEUM:
+            return building_count_total(BUILDING_COLOSSEUM) > 0;
+        case BUILDING_HIPPODROME:
+            return city_buildings_has_hippodrome();
+        case BUILDING_SENATE:
+            return city_buildings_has_senate();
+        case BUILDING_CITY_MINT:
+            return city_buildings_has_city_mint();
+        case BUILDING_HIGHWAY_STATION:
+            return city_buildings_has_highway_station();
+        case BUILDING_LIGHTHOUSE:
+            return city_buildings_has_lighthouse();
+        case BUILDING_CARAVANSERAI:
+            return city_buildings_has_caravanserai();
+        case BUILDING_BARRACKS:
+            return city_buildings_has_barracks() && !config_get(CONFIG_GP_CH_MULTIPLE_BARRACKS);
+        case BUILDING_MESS_HALL:
+            return city_buildings_has_mess_hall();
+        default:
+            return 0;
+    }
+}
+
 int building_construction_place_building(building_type type, int x, int y, int exact_coordinates)
 {
     int grid_offset = map_grid_offset(x, y);
@@ -758,17 +784,11 @@ int building_construction_place_building(building_type type, int x, int y, int e
         city_warning_show(WARNING_MAX_GRAND_TEMPLES, NEW_WARNING_SLOT);
         return 0;
     }
-    if (type == BUILDING_COLOSSEUM) {
-        if (building_count_total(BUILDING_COLOSSEUM)) {
-            city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
-            return 0;
-        }
+    if (building_construction_has_the_only_one(type)) {
+        city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
+        return 0;
     }
     if (type == BUILDING_HIPPODROME) {
-        if (city_buildings_has_hippodrome()) {
-            city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
-            return 0;
-        }
         int x_offset_1, y_offset_1;
         building_rotation_get_offset_with_rotation(5, building_rotation_get_rotation(), &x_offset_1, &y_offset_1);
         int x_offset_2, y_offset_2;
@@ -779,46 +799,14 @@ int building_construction_place_building(building_type type, int x, int y, int e
             return 0;
         }
     }
-    if (type == BUILDING_SENATE && city_buildings_has_senate()) {
-        city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
+    if (type == BUILDING_CITY_MINT && !city_buildings_has_senate()) {
+        city_warning_show(WARNING_SENATE_NEEDED, NEW_WARNING_SLOT);
+        city_warning_show(WARNING_BUILD_SENATE, NEW_WARNING_SLOT);
         return 0;
     }
-    if (type == BUILDING_CITY_MINT) {
-        if (city_buildings_has_city_mint()) {
-            city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
-            return 0;
-        }
-        if (!city_buildings_has_senate()) {
-            city_warning_show(WARNING_SENATE_NEEDED, NEW_WARNING_SLOT);
-            city_warning_show(WARNING_BUILD_SENATE, NEW_WARNING_SLOT);
-            return 0;
-        }
-    }
-    if (type == BUILDING_HIGHWAY_STATION) {
-        if (city_buildings_has_highway_station()) {
-            city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
-            return 0;
-        }
-        if (!city_buildings_has_workcamp()) {
-            city_warning_show(WARNING_WORKCAMP_NEEDED, NEW_WARNING_SLOT);
-            city_warning_show(WARNING_BUILD_WORKCAMP, NEW_WARNING_SLOT);
-            return 0;
-        }
-    }
-    if (type == BUILDING_LIGHTHOUSE && city_buildings_has_lighthouse()) {
-        city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
-        return 0;
-    }
-    if (type == BUILDING_CARAVANSERAI && city_buildings_has_caravanserai()) {
-        city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
-        return 0;
-    }
-    if (type == BUILDING_BARRACKS && city_buildings_has_barracks() && !config_get(CONFIG_GP_CH_MULTIPLE_BARRACKS)) {
-        city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
-        return 0;
-    }
-    if (type == BUILDING_MESS_HALL && city_buildings_has_mess_hall()) {
-        city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
+    if (type == BUILDING_HIGHWAY_STATION && !city_buildings_has_workcamp()) {
+        city_warning_show(WARNING_WORKCAMP_NEEDED, NEW_WARNING_SLOT);
+        city_warning_show(WARNING_BUILD_WORKCAMP, NEW_WARNING_SLOT);
         return 0;
     }
     building_construction_warning_check_all(type, x, y, size);

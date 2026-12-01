@@ -68,6 +68,20 @@ int building_construction_clear_ask(building_type type, int x_start, int y_start
     void (*answered)(building_construction_question confirmed));
 
 /**
+ * Redraws the ground of an area and of the surroundings it touches, after what stands there has
+ * changed, and works out anew where figures can go
+ *
+ * @param margin Tiles around the area that changed as well
+ */
+void building_construction_clear_update_ground(int x_min, int y_min, int x_max, int y_max, int margin);
+
+/**
+ * Redraws the walls and other connected buildings around an area. Buildings that are going away have
+ * to be gone by now for them to connect rightly.
+ */
+void building_construction_clear_update_walls(int x_min, int y_min, int x_max, int y_max, int margin);
+
+/**
  * While deferred, clearing and repairing show no questions: whatever would have raised one waits for
  * building_construction_clear_answer(), which has to follow before anything else is cleared.
  */

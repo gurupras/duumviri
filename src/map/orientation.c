@@ -11,6 +11,7 @@
 #include "core/image.h"
 #include "figuretype/animal.h"
 #include "figuretype/wall.h"
+#include "game/shared_undo.h"
 #include "game/undo.h"
 #include "map/bridge.h"
 #include "map/building_tiles.h"
@@ -52,6 +53,7 @@ void map_orientation_change(int counter_clockwise)
 {
     map_tiles_remove_entry_exit_flags();
     game_undo_disable();
+    game_shared_undo_clear();
     determine_leftmost_tile();
 
     map_tiles_update_all_elevation();

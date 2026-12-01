@@ -9,7 +9,6 @@
 #include "game/campaign.h"
 #include "game/command.h"
 #include "game/state.h"
-#include "game/undo.h"
 #include "graphics/graphics.h"
 #include "graphics/image.h"
 #include "graphics/image_button.h"
@@ -158,7 +157,7 @@ static void draw_buttons_expanded(int x_offset)
     int asclepius = config_get(CONFIG_UI_DRAW_ASCLEPIUS);
     buttons_build_expanded[4].assetlist_name = asclepius ? "UI" : 0;
     buttons_build_expanded[4].image_name = asclepius ? "Asclepius Button" : 0;
-    buttons_build_expanded[12].enabled = game_can_undo();
+    buttons_build_expanded[12].enabled = game_command_can_undo();
     image_buttons_draw(x_offset, 24, buttons_overlays_collapse_sidebar, 2);
     image_buttons_draw(x_offset, 24, buttons_build_expanded, 15);
     image_buttons_draw(x_offset, 24, buttons_top_expanded, 6);
@@ -316,8 +315,7 @@ static void button_build(int submenu, int param2)
 static void button_undo(int param1, int param2)
 {
     window_build_menu_hide();
-    game_undo_perform();
-    window_invalidate();
+    game_command_issue_undo();
 }
 
 static void button_messages(int param1, int param2)

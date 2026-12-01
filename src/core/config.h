@@ -140,6 +140,7 @@ typedef enum {
     CONFIG_UI_SCROLL_LEGACY_SCROLLBAR,
     CONFIG_FIX_EMPIRE_MAP_DIMENSIONS,
     CONFIG_COOP_ACCEPT_FILES, // whether a co-op host may send files this player lacks
+    CONFIG_COOP_OWN_UNDO, // whether each player of a shared city can undo their own last build
     CONFIG_GP_FIX_SHARED_RUBBLE, // clearing a ruined wall or aqueduct leaves the record of all of them alone
     CONFIG_MAX_ENTRIES
 } config_key;

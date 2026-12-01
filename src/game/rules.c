@@ -50,6 +50,7 @@ static const config_key RULES[] = {
     CONFIG_UI_PAVED_ROADS_NEAR_GRANNARIES,
     CONFIG_UI_AUTO_DELETE_OLD_COMMON_MESSAGES,
     CONFIG_GP_CH_DEFAULT_GAME_SPEED, // the shared city slows to it when invaders come
+    CONFIG_COOP_OWN_UNDO, // it decides which building slots are free; recordings made without it have 0
     CONFIG_GP_FIX_SHARED_RUBBLE, // with 0, as in older recordings, a game plays as it was played
 };
 

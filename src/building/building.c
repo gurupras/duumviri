@@ -33,6 +33,7 @@
 #include "figuretype/missile.h"
 #include "game/difficulty.h"
 #include "game/save_version.h"
+#include "game/shared_undo.h"
 #include "game/undo.h"
 #include "map/building.h"
 #include "map/building_tiles.h"
@@ -372,11 +373,16 @@ building *building_restore_from_undo(building *to_restore)
 {
     building *b = array_item(data.buildings, to_restore->id);
     memcpy(b, to_restore, sizeof(building));
-    if (b->id >= data.buildings.size) {
-        data.buildings.size = b->id + 1;
-    }
+    building_keep_slot(b->id);
     fill_adjacent_types(b);
     return b;
+}
+
+void building_keep_slot(unsigned int id)
+{
+    if (id >= data.buildings.size) {
+        data.buildings.size = id + 1;
+    }
 }
 
 void building_trim(void)
@@ -1083,11 +1089,13 @@ static void initialize_new_building(building *b, unsigned int position)
 
 static int building_in_use(const building *b)
 {
-    return b->state != BUILDING_STATE_UNUSED || game_undo_contains_building(b->id);
+    return b->state != BUILDING_STATE_UNUSED || game_undo_contains_building(b->id) ||
+        game_shared_undo_contains_building(b->id);
 }
 
 void building_clear_all(void)
 {
+    game_shared_undo_clear();
     memset(data.first_of_type, 0, sizeof(data.first_of_type));
     memset(data.last_of_type, 0, sizeof(data.last_of_type));
 
@@ -1148,6 +1156,7 @@ void building_load_state(buffer *buf, buffer *sequence, buffer *corrupt_houses, 
 
     int buildings_to_load = (int) buf_size / building_buf_size;
 
+    game_shared_undo_clear();
     if (!array_init(data.buildings, BUILDING_ARRAY_SIZE_STEP, initialize_new_building, building_in_use) ||
         !array_expand(data.buildings, buildings_to_load)) {
         log_error("Unable to allocate enough memory for the building array. The game will now crash.", 0, 0);

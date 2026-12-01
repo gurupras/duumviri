@@ -2,6 +2,7 @@
 #define MAP_SPRITE_H
 
 #include "core/buffer.h"
+#include "map/tile_values.h"
 
 /**
  * @file
@@ -30,5 +31,11 @@ void map_sprite_restore(void);
 void map_sprite_save_state(buffer *buf, buffer *backup);
 
 void map_sprite_load_state(buffer *buf, buffer *backup);
+
+/** @see map_tile_values_get */
+void map_sprite_get_tile(int grid_offset, int from_backup, map_tile_values *values);
+
+/** @see map_tile_values_set_backup */
+void map_sprite_set_tile_backup(int grid_offset, const map_tile_values *values);
 
 #endif // MAP_SPRITE_H

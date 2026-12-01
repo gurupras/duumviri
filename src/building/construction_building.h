@@ -26,6 +26,11 @@ typedef enum {
  * @param exact_coordinates If 1, x and y are used as exact coordinates without any offset adjustments
 */
 int building_construction_place_building(building_type type, int x, int y, int exact_coordinates);
+
+/**
+ * @return 1 if a city can have only one building of the type and this one has it
+ */
+int building_construction_has_the_only_one(building_type type);
 int building_construction_is_granary_cross_tile(int tile_no);
 int building_construction_is_warehouse_corner(int tile_no);
 

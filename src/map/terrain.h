@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "core/buffer.h"
+#include "map/tile_values.h"
 
 #define TERRAIN_LAST_FLAG TERRAIN_BEACH
 #define TERRAIN_NUM_FLAGS  (24)  // bits
@@ -175,5 +176,11 @@ void map_terrain_migrate_old_bridges(void);
 void map_terrain_migrate_shared_buildings(void);
 
 void map_terrain_load_state(buffer *buf, int expanded_terrain_data, buffer *images, int legacy_image_buffer);
+
+/** @see map_tile_values_get */
+void map_terrain_get_tile(int grid_offset, int from_backup, map_tile_values *values);
+
+/** @see map_tile_values_set_backup */
+void map_terrain_set_tile_backup(int grid_offset, const map_tile_values *values);
 
 #endif // MAP_TERRAIN_H

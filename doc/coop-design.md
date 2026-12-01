@@ -23,7 +23,7 @@ The second player can join at any time.
 | Pause and speed | One shared pause and speed. Windows, dragging and scrolling never stop time. Commands still run while paused. |
 | Popups | Never stop time. Messages show to both. Mission-level decisions belong to the host. |
 | Map rotation | Shared: either player rotates and both views turn. It is a command. Independent views may come later. |
-| Undo | Disabled in co-op at first. |
+| Undo | Each player undoes their own last build, for as long as a lone player could. |
 | Rules | Difficulty, gods and all `CONFIG_GP_*` settings come from the host. |
 | Network | LAN or VPN. No public exposure without authentication. |
 
@@ -51,7 +51,7 @@ host that carries on while a guest loads fresh would diverge.
 | Relative and toggle commands (tax +1, cycle storage) | Absolute values only |
 | Weak argument checks | Validate every command, including coordinates |
 | Full command queue drops silently | Report or disconnect |
-| A build can silently do nothing while an undoable building is pending (inferred) | Placement does not depend on undo state |
+| A build can silently do nothing while an undoable building is pending (inferred) | Placement depends only on what every machine holds alike |
 | A stalled peer may freeze the game | Non-blocking sends with a timeout |
 | UI drawing changed simulation state | Simulation changes only in ticks and commands |
 
@@ -268,9 +268,10 @@ progress in a custom campaign (`campaign_player_data.xml`).
 preview writes into the live map: terrain, building ids, the aqueduct and bridge grids and their
 backups, property bitfields and routing grids.
 
-- `building_construction_set_shared(1)` also turns undo off, which would otherwise decide which
-  building slots are free, and lets time run in any window and during drags and scrolling. Only
-  pause stops it. Either player can pause or change the speed, with commands. Both travel with each
+- `building_construction_set_shared(1)` also turns the single-player undo off, which is one
+  machine's own and would decide which building slots are free (a shared city has its own, below),
+  and lets time run in any window and during drags and scrolling. Only pause stops it. Either
+  player can pause or change the speed, with commands. Both travel with each
   snapshot, as loading a city would reset them, and the checksum covers them.
 - `building_construction_lift_preview()` restores the map from a copy taken when the drag started.
   `building_construction_redraw_preview()` continues the drag on the city as it is then. Ticks,
@@ -293,6 +294,29 @@ backups, property bitfields and routing grids.
 - A shared drag is never cancelled through undo, which restored too little: roads and walls the
   other player built meanwhile disappeared, and the saved aqueduct backup, bridge backup and
   routing counters stayed changed.
+
+**Undo** (`src/game/shared_undo.*`, `GAME_COMMAND_UNDO`) Every machine keeps the same record of
+each player's last build, made as the build command runs, so undoing is a command like any other.
+
+- A record holds what the single-player undo would, plus the tiles the build changed, as they were
+  before and after. Taking it back puts only those tiles back, so the other player's work stays.
+  Where the other has changed nothing nearby since, the ground comes back exactly as a lone player's
+  undo leaves it. Otherwise the ground around is redrawn to fit.
+- It lasts as long as a lone player's: so many ticks, ending early when something in the city ends
+  that one too (a building burning, collapsing or being destroyed, houses merging or changing, the
+  homeless moving into a house, the road to Rome being blocked, a new year).
+- Bringing back what was cleared is refused if the other player has since changed a tile it would
+  put back, built again the only one a city may have, or the number of homeless has changed. Taking
+  back a build is refused if the other has changed or removed what it built.
+- Rubble never comes back naming a building that is no longer a ruin: clearing it again would
+  destroy whatever had taken that building's number. So where a building's ruin still names it, and
+  one player clears part of it and the other repairs the rest, the clearing cannot be undone, even
+  once the repaired building is gone. The rubble of walls and aqueducts names one record that stands
+  for all of them, and comes back with that name.
+- While a record may need a building or storage slot, nothing else takes it. Records are dropped
+  whenever the city is loaded or sent, and when the map turns.
+- It is a rule of the host's, `CONFIG_COOP_OWN_UNDO`, on by default. Cities in recordings made
+  before it existed have it off.
 
 **Build command** (`GAME_COMMAND_BUILD`) In a shared city, releasing a drag lifts the preview and
 issues a command instead of placing directly.
@@ -397,9 +421,9 @@ machines later. "Record my game" in the multiplayer window starts it, and it use
 with a file in the guest's place.
 
 - The player's city becomes a shared one: commands go through the queue and run between steps, a
-  drag in progress is previewed apart from the city, undo is off, the cheats a shared city refuses
-  are refused, and the rules are fixed as they stand when each city is first taken. Menus still stop
-  time as when playing alone.
+  drag in progress is previewed apart from the city, undo is the shared city's, the cheats a shared
+  city refuses are refused, and the rules are fixed as they stand when each city is first taken.
+  Menus still stop time as when playing alone.
 - Recording begins when the player is looking at a city, and goes on through loading other games,
   starting missions and the main menu until it is stopped or the game exits. Each new city is written
   whole, as a guest would be sent it. Before the city is replaced, commands still waiting are
@@ -427,9 +451,10 @@ turns away a different one, or a guest without one, and goes on waiting.
 - The host sends each city as it was recorded, with the recorded rules. Until the recording is over,
   nothing a player clicks changes the city.
 - The recorded commands are dealt out: pausing, speed and what only a host may do stay with the
-  host, the others take turns. Each side gives its own once it has run as many ticks as had run when
-  the command was recorded and, with time stopped, once the recorded time after that tick has passed
-  (`--hurry N` divides it). Recorded commands are sent as they are, not issued again.
+  host, an undo goes to whoever got the build before it, and the others take turns. Each side gives
+  its own once it has run as many ticks as had run when the command was recorded and, with time
+  stopped, once the recorded time after that tick has passed (`--hurry N` divides it). Recorded
+  commands are sent as they are, not issued again.
 - **Exact** (the default): the host runs the recorded steps, waiting for the guest's commands where
   they belong, and compares the city with the recording at every recorded hash. A difference ends
   it, so a replay that reaches the end has played the recorded game.
@@ -533,7 +558,7 @@ them, since their numbers are taken, but gain no more.)
 | 2 | Command layer, UI writes | Single-player behaves the same; window sweep passes |
 | 3 (in progress) | Host, join, snapshot, lockstep, checksum, resync, pause, shared rotation | Two instances stay in sync; guest joins mid-game |
 | 4 | Campaign, save and resume, disconnect and rejoin | A mission transition and a resume work with two players |
-| 5 | Partner cursor, independent rotation, undo, headless server | Optional |
+| 5 | Undo (done); partner cursor, independent rotation, headless server | Optional |
 
 Both machines must run the same build with the same `assets` folder: a run without
 the Augustus assets diverges from one with them, so the join handshake compares

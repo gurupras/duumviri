@@ -129,6 +129,38 @@ static int is_shared_building_at(int grid_offset)
     return building_properties_for_type(b->type)->shared;
 }
 
+static int radius_of_area(int x_min, int y_min, int x_max, int y_max)
+{
+    return (x_max - x_min <= y_max - y_min ? y_max - y_min : x_max - x_min) + 3;
+}
+
+void building_construction_clear_update_ground(int x_min, int y_min, int x_max, int y_max, int margin)
+{
+    int radius = radius_of_area(x_min, y_min, x_max, y_max);
+    x_min -= margin;
+    y_min -= margin;
+    x_max += margin;
+    y_max += margin;
+    map_tiles_update_region_empty_land(x_min, y_min, x_max, y_max);
+    map_tiles_update_region_meadow(x_min, y_min, x_max, y_max);
+    map_tiles_update_region_rubble(x_min, y_min, x_max, y_max);
+    map_tiles_update_all_gardens();
+    map_tiles_update_area_roads(x_min, y_min, radius);
+    map_tiles_update_area_highways(x_min - 1, y_min - 1, radius);
+    map_tiles_update_all_plazas();
+    map_tiles_update_region_aqueducts(x_min - 3, y_min - 3, x_max + 3, y_max + 3);
+    map_routing_update_land();
+    map_routing_update_walls();
+    map_routing_update_water();
+}
+
+void building_construction_clear_update_walls(int x_min, int y_min, int x_max, int y_max, int margin)
+{
+    int radius = radius_of_area(x_min, y_min, x_max, y_max);
+    map_tiles_update_area_walls(x_min - margin, y_min - margin, radius + 1);
+    building_connectable_update_connections();
+}
+
 static unsigned int clear_land_confirmed(int x_start, int y_start, int x_end, int y_end)
 {
     unsigned int items_placed = 0;
@@ -138,7 +170,6 @@ static unsigned int clear_land_confirmed(int x_start, int y_start, int x_end, in
     map_grid_start_end_to_area(x_start, y_start, x_end, y_end, &x_min, &y_min, &x_max, &y_max);
 
     int highways_removed = 0;
-    int radius = 0;
 
     for (int y = y_min; y <= y_max; y++) {
         for (int x = x_min; x <= x_max; x++) {
@@ -282,31 +313,10 @@ static unsigned int clear_land_confirmed(int x_start, int y_start, int x_end, in
         }
     }
 
-    if (x_max - x_min <= y_max - y_min) {
-        radius = y_max - y_min + 3;
-    } else {
-        radius = x_max - x_min + 3;
-    }
-    if (highways_removed) {
-        x_min -= 1;
-        y_min -= 1;
-        x_max += 1;
-        y_max += 1;
-    }
-    map_tiles_update_region_empty_land(x_min, y_min, x_max, y_max);
-    map_tiles_update_region_meadow(x_min, y_min, x_max, y_max);
-    map_tiles_update_region_rubble(x_min, y_min, x_max, y_max);
-    map_tiles_update_all_gardens();
-    map_tiles_update_area_roads(x_min, y_min, radius);
-    map_tiles_update_area_highways(x_min - 1, y_min - 1, radius);
-    map_tiles_update_all_plazas();
-    map_tiles_update_region_aqueducts(x_min - 3, y_min - 3, x_max + 3, y_max + 3);
-    map_routing_update_land();
-    map_routing_update_walls();
-    map_routing_update_water();
+    int margin = highways_removed ? 1 : 0;
+    building_construction_clear_update_ground(x_min, y_min, x_max, y_max, margin);
     building_update_state(); // the update of b state is needed to determine the right images for walls/palisades
-    map_tiles_update_area_walls(x_min, y_min, radius + 1);
-    building_connectable_update_connections();
+    building_construction_clear_update_walls(x_min, y_min, x_max, y_max, margin);
     figure_roamer_preview_reset(BUILDING_CLEAR_LAND);
     window_invalidate();
 

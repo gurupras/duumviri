@@ -159,6 +159,7 @@ static const game_command INVALID[] = {
     { GAME_COMMAND_PLACE_RACE_BET, { 5, 1 } },
     { GAME_COMMAND_PLACE_RACE_BET, { 1, 0 } },
     { GAME_COMMAND_PLACE_RACE_BET, { 1, 1000000000 } },
+    { GAME_COMMAND_UNDO }, // nothing was built to undo
 };
 
 #define ARRAY_COUNT(array) ((int) (sizeof(array) / sizeof((array)[0])))

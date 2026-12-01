@@ -2,6 +2,7 @@
 #define MAP_IMAGE_H
 
 #include "core/buffer.h"
+#include "map/tile_values.h"
 
 unsigned int map_image_at(int grid_offset);
 
@@ -38,5 +39,11 @@ void map_beach_image_clear(void);
 void map_image_save_state_legacy(buffer *buf);
 
 void map_image_load_state_legacy(buffer *buf);
+
+/** @see map_tile_values_get */
+void map_image_get_tile(int grid_offset, int from_backup, map_tile_values *values);
+
+/** @see map_tile_values_set_backup */
+void map_image_set_tile_backup(int grid_offset, const map_tile_values *values);
 
 #endif // MAP_IMAGE_H

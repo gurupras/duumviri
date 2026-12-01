@@ -2,6 +2,7 @@
 #define MAP_PROPERTY_H
 
 #include "core/buffer.h"
+#include "map/tile_values.h"
 
 enum {
     EDGE_X0Y0 = 0,
@@ -69,5 +70,16 @@ void map_property_restore(void);
 void map_property_save_state(buffer *bitfields, buffer *edge);
 void map_property_load_state(buffer *bitfields, buffer *edge);
 void map_property_load_state_u8(buffer *bitfields, buffer *edge);
+
+/**
+ * @return What the bitfields say about a tile being a plaza, earthquake or overgrown garden
+ */
+int map_property_covering_of(int bitfields);
+
+/** @see map_tile_values_get */
+void map_property_get_tile(int grid_offset, int from_backup, map_tile_values *values);
+
+/** @see map_tile_values_set_backup */
+void map_property_set_tile_backup(int grid_offset, const map_tile_values *values);
 
 #endif // MAP_PROPERTY_H

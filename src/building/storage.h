@@ -105,6 +105,16 @@ int building_storage_get_building_id(int storage_id);
 int building_storage_restore(int storage_id);
 
 /**
+ * Keeps a storage's slot within the list, even where nothing uses it
+ */
+void building_storage_keep_slot(int storage_id);
+
+/**
+ * Drops the slots that nothing uses from the end of the list
+ */
+void building_storage_trim(void);
+
+/**
  * Deletes a building storage
  * @param storage_id Storage id
  */

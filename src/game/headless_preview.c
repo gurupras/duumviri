@@ -8,9 +8,12 @@
 #include "building/monument.h"
 #include "building/properties.h"
 #include "building/rotation.h"
+#include "building/storage.h"
 #include "building/type.h"
 #include "city/buildings.h"
+#include "city/finance.h"
 #include "city/message.h"
+#include "city/population.h"
 #include "city/view.h"
 #include "core/array.h"
 #include "core/config.h"
@@ -25,7 +28,10 @@
 #include "game/file.h"
 #include "game/file_io.h"
 #include "game/settings.h"
+#include "game/shared_undo.h"
 #include "game/tick.h"
+#include "game/undo.h"
+#include "game/time.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
 #include "input/hotkey.h"
@@ -34,17 +40,21 @@
 #include "map/bridge.h"
 #include "map/building_tiles.h"
 #include "map/grid.h"
+#include "map/image.h"
 #include "map/property.h"
 #include "map/routing.h"
 #include "map/routing_data.h"
+#include "map/routing_terrain.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "map/tile_values.h"
 #include "map/tiles.h"
 #include "window/city.h"
 #include "window/message_list.h"
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define WARMUP_TICKS 100
@@ -72,6 +82,16 @@
 #define PLAY_REACH 220
 #define MAX_PLAY_COMMANDS 16
 #define TICKS_BETWEEN_PLAYS 5
+#define BURN_OUT_TICKS 3000
+#define DUST_TICKS 100
+// Storages whose positions are this far apart cannot touch
+#define STORAGE_REACH 6
+#define CLEAR_TOOL 6
+#define REPAIR_TOOL 8
+#define FAR_BUILD_TRIES 6
+#define FAR_AWAY 20
+#define UNDO_EXPIRED_TICKS 600
+#define TICK_BEFORE_COLLAPSES 43
 #define COUNT_OF(array) ((int) (sizeof(array) / sizeof(array[0])))
 
 typedef enum {
@@ -226,6 +246,24 @@ static void start_drag(building_type type, const drag *d)
     if (building_construction_in_progress()) {
         building_construction_update(d->x1, d->y1, map_grid_offset(d->x1, d->y1));
     }
+}
+
+// As start_drag(), with the building turned the given way. Returns whether the drag is on
+static int start_turned_drag(building_type type, const drag *d, const building_rotation_settings *rotation)
+{
+    building_construction_set_type(type, 0);
+    building_rotation_set_settings(rotation);
+    if (type == BUILDING_HIPPODROME) {
+        // what drawing the cursor does
+        building_rotation_force_two_orientations();
+    }
+    aim_bridge(type, d);
+    building_construction_start(d->x0, d->y0, map_grid_offset(d->x0, d->y0));
+    int on = building_construction_in_progress();
+    if (on) {
+        building_construction_update(d->x1, d->y1, map_grid_offset(d->x1, d->y1));
+    }
+    return on;
 }
 
 // Builds in one go, as applying a build command would
@@ -498,18 +536,7 @@ static int build_with(build_way way, const tool *t, const drag *d, const buildin
     building_construction_question confirmed, const tool *other, const drag *other_drag)
 {
     building_construction_set_shared(way == AS_A_COMMAND);
-    building_construction_set_type(t->type, 0);
-    building_rotation_set_settings(rotation);
-    if (t->type == BUILDING_HIPPODROME) {
-        // what drawing the cursor does
-        building_rotation_force_two_orientations();
-    }
-    aim_bridge(t->type, d);
-    building_construction_start(d->x0, d->y0, map_grid_offset(d->x0, d->y0));
-    int ok = building_construction_in_progress();
-    if (ok) {
-        building_construction_update(d->x1, d->y1, map_grid_offset(d->x1, d->y1));
-    }
+    int ok = start_turned_drag(t->type, d, rotation);
     if (way == DIRECTLY) {
         if (ok) {
             building_construction_clear_set_deferred(1);
@@ -545,7 +572,10 @@ static int build_with(build_way way, const tool *t, const drag *d, const buildin
     building_construction_clear_type();
     building_rotation_reset_rotation();
     window_city_show();
-    building_construction_set_shared(0);
+    if (way == AS_A_COMMAND) {
+        // which for a lone player would also forget what there is to undo
+        building_construction_set_shared(0);
+    }
     return way == DIRECTLY || ok || !building_construction_in_progress();
 }
 
@@ -1798,6 +1828,1584 @@ static int check_random_play(void)
     return failed;
 }
 
+// The question a tool's drag is answered yes to, if it asks one
+static building_construction_question question_of(const tool *t)
+{
+    if (t->area == ON_BRIDGE) {
+        return BUILDING_CONSTRUCTION_ASK_DELETE_BRIDGE;
+    }
+    return t->area == ON_RUBBLE ? BUILDING_CONSTRUCTION_ASK_REPAIR : BUILDING_CONSTRUCTION_ASK_NOTHING;
+}
+
+// Applies the command that the given player's drag would send. Returns whether it changed the map
+static int build_as(int player, const tool *t, const drag *d, const building_rotation_settings *rotation)
+{
+    int built = 0;
+    building_construction_order order;
+    // A command takes only what the city's menu has, which the lone builds here never ask.
+    // Allow everything, so that both build the same
+    building_menu_enable_all();
+    if (start_turned_drag(t->type, d, rotation) && building_construction_release(&order)) {
+        order.confirmed = question_of(t);
+        issued.count = 0;
+        game_command_set_handler(keep_command);
+        game_command_issue_build(&order);
+        game_command_set_handler(0);
+        if (issued.count == 1) {
+            game_command command = issued.command;
+            command.from_guest = player;
+            uint64_t before = hash_map();
+            game_command_execute(&command);
+            built = hash_map() != before;
+        }
+    }
+    building_construction_cancel();
+    building_construction_clear_type();
+    building_rotation_reset_rotation();
+    window_city_show();
+    return built;
+}
+
+static int undo_as(int player)
+{
+    game_command command = { GAME_COMMAND_UNDO };
+    command.from_guest = player;
+    return game_command_execute(&command);
+}
+
+// What stands on each tile
+typedef struct {
+    int terrain[GRID_SIZE * GRID_SIZE];
+    int plaza[GRID_SIZE * GRID_SIZE];
+    int building[GRID_SIZE * GRID_SIZE]; // its type, which unlike its number does not depend on what else was built
+    int state[GRID_SIZE * GRID_SIZE];
+    int treasury;
+} ground;
+
+static void take_ground(ground *g)
+{
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        g->terrain[i] = map_terrain_get(i) & ~(TERRAIN_RESERVOIR_RANGE | TERRAIN_FOUNTAIN_RANGE);
+        g->plaza[i] = map_property_is_plaza_earthquake_or_overgrown_garden(i) != 0;
+        g->building[i] = map_building_at(i) ? building_get(map_building_at(i))->type : 0;
+        int state = map_building_at(i) ? building_get(map_building_at(i))->state : 0;
+        // which the next change to any building turns into the other
+        g->state[i] = state == BUILDING_STATE_CREATED ? BUILDING_STATE_IN_USE : state;
+    }
+    g->treasury = city_finance_treasury();
+}
+
+// What undo leaves behind of a build, even for a lone player: such as the road a gatehouse laid
+typedef struct {
+    int added[GRID_SIZE * GRID_SIZE];
+    int removed[GRID_SIZE * GRID_SIZE];
+    int tiles;
+    int money;
+} leftovers;
+
+static void expect_leftovers(ground *expected, const leftovers *l)
+{
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        expected->terrain[i] = (expected->terrain[i] | l->added[i]) & ~l->removed[i];
+    }
+    expected->treasury += l->money;
+}
+
+/**
+ * Pictures are not compared: they depend on the order things were drawn in, and a lone player's undo
+ * does not bring all of them back either. check_undo_alone() holds a shared undo to exactly what a
+ * lone one does, pictures and all.
+ */
+static int is_expected_ground(const ground *expected)
+{
+    static ground now;
+    take_ground(&now);
+    int differing = 0;
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        if (now.terrain[i] != expected->terrain[i] || now.plaza[i] != expected->plaza[i] ||
+            now.building[i] != expected->building[i] || now.state[i] != expected->state[i]) {
+            if (differing++ < 4) {
+                printf("  tile (%d,%d): terrain %x for %x, building %d for %d, state %d for %d\n",
+                    map_grid_offset_to_x(i), map_grid_offset_to_y(i), now.terrain[i], expected->terrain[i],
+                    now.building[i], expected->building[i], now.state[i], expected->state[i]);
+            }
+        }
+    }
+    if (now.treasury != expected->treasury) {
+        printf("  money: %d for %d\n", now.treasury, expected->treasury);
+        differing++;
+    }
+    return !differing;
+}
+
+typedef struct {
+    const tool *tool;
+    drag drag;
+    building_rotation_settings rotation;
+} undo_case;
+
+static int load_shared_city(building_type type)
+{
+    building_construction_set_shared(0);
+    if (!load_city_for(type)) {
+        return 0;
+    }
+    building_construction_set_shared(1);
+    return 1;
+}
+
+static int undo_failure(const undo_case *c, const char *what)
+{
+    printf("UNDO %s (%d,%d)-(%d,%d) rotation %d %d %d: %s\n", c->tool->name, c->drag.x0, c->drag.y0,
+        c->drag.x1, c->drag.y1, c->rotation.rotation, c->rotation.variant, c->rotation.road_orientation, what);
+    return 1;
+}
+
+/**
+ * One player builds and takes it back while the other holds a drag: the city has to end up, and
+ * carry on, exactly as when a lone player takes the same build back
+ *
+ * @return -1 if the run could not be done, 0 if the drag built nothing that a lone player can
+ *         undo, otherwise 1, adding to the failures
+ */
+static int check_undo_alone(const undo_case *c, int n, int *failed)
+{
+    static sample lone, lone_later;
+    building_construction_set_shared(0);
+    if (!load_city_for(c->tool->type)) {
+        return -1;
+    }
+    uint64_t before = hash_map();
+    build_with(DIRECTLY, c->tool, &c->drag, &c->rotation, question_of(c->tool), 0, 0);
+    if (hash_map() == before) {
+        return 0;
+    }
+    int undoable = game_can_undo();
+    if (undoable) {
+        game_undo_perform();
+        take_sample(&lone);
+        for (int tick = 0; tick < AFTER_TICKS; tick++) {
+            run_tick();
+        }
+        take_sample(&lone_later);
+    }
+
+    if (!load_shared_city(c->tool->type)) {
+        return -1;
+    }
+    if (undo_as(0)) {
+        *failed += undo_failure(c, "something to undo before anything was built");
+    }
+    if (!build_as(0, c->tool, &c->drag, &c->rotation)) {
+        *failed += undo_failure(c, "the command built nothing");
+        return 1;
+    }
+    if (game_can_undo() || game_shared_undo_is_available(1)) {
+        *failed += undo_failure(c, "someone else can undo it");
+    }
+    if (game_shared_undo_is_available(0) != undoable) {
+        *failed += undo_failure(c, undoable ? "cannot be undone" : "can be undone, unlike alone");
+        return undoable;
+    }
+    if (!undoable) {
+        return 0;
+    }
+    const tool *other = &TOOLS[PARTNER_TOOLS[n % COUNT_OF(PARTNER_TOOLS)]];
+    drag other_drag;
+    random_drag(other, c->drag.x0, c->drag.y0, &other_drag);
+    start_drag(other->type, &other_drag);
+    building_construction_lift_preview();
+    int undone = undo_as(0);
+    building_construction_redraw_preview();
+    building_construction_cancel();
+    building_construction_clear_type();
+    if (!undone) {
+        *failed += undo_failure(c, "refused");
+        return 1;
+    }
+    if (!compare(c->tool->name, "after undo", &lone)) {
+        *failed += undo_failure(c, "not what undoing alone does");
+    }
+    if (undo_as(0)) {
+        *failed += undo_failure(c, "undone twice");
+    }
+    for (int tick = 0; tick < AFTER_TICKS; tick++) {
+        run_tick();
+    }
+    if (!compare(c->tool->name, "later", &lone_later)) {
+        *failed += undo_failure(c, "carries on unlike after undoing alone");
+    }
+    return 1;
+}
+
+/**
+ * Notes what a lone player's undo of a build leaves behind
+ *
+ * @return -1 if the run could not be done, 0 if a lone player cannot undo this build, otherwise 1
+ */
+static int find_leftovers(building_type city_type, const undo_case *c, leftovers *l)
+{
+    static ground before, after;
+    building_construction_set_shared(0);
+    if (!load_city_for(city_type)) {
+        return -1;
+    }
+    take_ground(&before);
+    build_with(DIRECTLY, c->tool, &c->drag, &c->rotation, question_of(c->tool), 0, 0);
+    if (!game_can_undo()) {
+        return 0;
+    }
+    game_undo_perform();
+    take_ground(&after);
+    l->tiles = 0;
+    l->money = after.treasury - before.treasury;
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        l->added[i] = after.terrain[i] & ~before.terrain[i];
+        l->removed[i] = before.terrain[i] & ~after.terrain[i];
+        l->tiles += l->added[i] || l->removed[i];
+    }
+    return 1;
+}
+
+// Looks for something for the other player to build well away from the first build
+static int find_far_build(const undo_case *c, undo_case *far)
+{
+    for (int i = 0; i < FAR_BUILD_TRIES; i++) {
+        far->tool = &TOOLS[PARTNER_TOOLS[pick(COUNT_OF(PARTNER_TOOLS))]];
+        far->rotation = c->rotation;
+        if (!load_city_for(c->tool->type)) {
+            return -1;
+        }
+        if (find_drag(far->tool, -1, -1, &far->drag) &&
+            (abs(far->drag.x0 - c->drag.x0) > FAR_AWAY || abs(far->drag.y0 - c->drag.y0) > FAR_AWAY)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Each takes back their own build, leaving the other's
+static int check_undo_apart(const undo_case *c, int *failed)
+{
+    static leftovers mine, theirs;
+    static ground only_far, untouched;
+    undo_case far;
+    building_construction_set_shared(0);
+    int found = find_far_build(c, &far);
+    if (found <= 0) {
+        return found;
+    }
+    found = find_leftovers(c->tool->type, c, &mine);
+    if (found > 0) {
+        found = find_leftovers(c->tool->type, &far, &theirs);
+    }
+    if (found <= 0) {
+        return found;
+    }
+    if (!load_shared_city(c->tool->type)) {
+        return -1;
+    }
+    if (!build_as(1, far.tool, &far.drag, &far.rotation) || !game_shared_undo_is_available(1)) {
+        return 0;
+    }
+    take_ground(&only_far);
+
+    if (!load_shared_city(c->tool->type)) {
+        return -1;
+    }
+    take_ground(&untouched);
+    if (!build_as(0, c->tool, &c->drag, &c->rotation) || !build_as(1, far.tool, &far.drag, &far.rotation) ||
+        !game_shared_undo_is_available(1)) {
+        return 0;
+    }
+    if (!undo_as(0)) {
+        *failed += undo_failure(c, "refused because the other built elsewhere");
+        return 1;
+    }
+    expect_leftovers(&only_far, &mine);
+    if (!is_expected_ground(&only_far)) {
+        *failed += undo_failure(c, "undoing it did not leave just the other's build");
+        undo_failure(&far, "was the other's build");
+    }
+    expect_leftovers(&untouched, &mine);
+    expect_leftovers(&untouched, &theirs);
+    if (!undo_as(1) || !is_expected_ground(&untouched)) {
+        *failed += undo_failure(c, "undoing both did not bring the city back");
+        undo_failure(&far, "was the other's build");
+    }
+    return 1;
+}
+
+// The other player clears what was built: undo must not touch that, until the clearing is undone
+static int check_undo_touched(const undo_case *c, int *failed)
+{
+    static sample cleared, current;
+    static leftovers mine;
+    static ground untouched;
+    undo_case clearing = *c;
+    clearing.tool = &TOOLS[CLEAR_TOOL];
+    int found = find_leftovers(c->tool->type, c, &mine);
+    if (found <= 0) {
+        return found;
+    }
+    for (int clearer_goes_first = 0; clearer_goes_first < 2; clearer_goes_first++) {
+        if (!load_shared_city(c->tool->type)) {
+            return -1;
+        }
+        take_ground(&untouched);
+        if (!build_as(0, c->tool, &c->drag, &c->rotation) ||
+            !build_as(1, clearing.tool, &clearing.drag, &clearing.rotation) || !game_shared_undo_is_available(1)) {
+            return 0;
+        }
+        if (clearer_goes_first) {
+            expect_leftovers(&untouched, &mine);
+            if (!undo_as(1) || !undo_as(0) || !is_expected_ground(&untouched)) {
+                *failed += undo_failure(c, "undoing the clearing and then this did not bring the city back");
+            }
+        } else {
+            take_sample(&cleared);
+            int undone = undo_as(0);
+            take_sample(&current);
+            if (undone || !is_same_sample(&current, &cleared)) {
+                *failed += undo_failure(c, "undone although the other player had cleared there");
+            }
+            if (!undo_as(1)) {
+                *failed += undo_failure(c, "the other player could no longer undo their clearing");
+            }
+        }
+    }
+    return 1;
+}
+
+// Whether a lone player could still undo the same road after the same short wait: a busy city can end it sooner
+static int lone_road_outlasts_a_short_wait(const drag *d)
+{
+    building_construction_set_shared(0);
+    if (!load_city_for(BUILDING_ROAD)) {
+        return -1;
+    }
+    build(BUILDING_ROAD, d);
+    for (int tick = 0; tick < AFTER_TICKS; tick++) {
+        run_tick();
+    }
+    return game_can_undo();
+}
+
+// What ends the chance to undo
+static int check_undo_ends(void)
+{
+    static const char *WAYS[] = { "waiting a short while", "waiting long", "turning the map", "a new year",
+        "playing alone again", "loading a game" };
+    int failed = 0;
+    for (int way = 0; way < COUNT_OF(WAYS); way++) {
+        if (!load_shared_city(BUILDING_ROAD)) {
+            return -1;
+        }
+        const tool *road = &TOOLS[0];
+        drag d;
+        building_rotation_settings rotation = { 0, 0, 1 };
+        int built = 0;
+        seed = options->clock_seed * 3571u;
+        for (int i = 0; i < MAX_CANDIDATES && !built; i++) {
+            int x, y;
+            if (!pick_anchor(ON_OPEN_LAND, &x, &y)) {
+                break;
+            }
+            random_drag(road, x, y, &d);
+            built = build_as(0, road, &d, &rotation);
+        }
+        if (!built) {
+            printf("UNDO: nowhere to build a road, so nothing ends the chance to undo\n");
+            break;
+        }
+        if (way <= 1) {
+            for (int tick = 0; tick < (way ? UNDO_EXPIRED_TICKS : AFTER_TICKS); tick++) {
+                run_tick();
+            }
+        } else if (way == 2) {
+            game_command turn = { GAME_COMMAND_SET_MAP_ORIENTATION, { (city_view_orientation() + 2) % 8 } };
+            game_command_execute(&turn);
+        } else if (way == 3) {
+            game_tick_cheat_year();
+        } else if (way == 4) {
+            building_construction_set_shared(0);
+            building_construction_set_shared(1);
+        } else if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
+            return -1;
+        }
+        int available = game_shared_undo_is_available(0);
+        int expected = way ? 0 : lone_road_outlasts_a_short_wait(&d);
+        if (expected < 0) {
+            return -1;
+        }
+        if (available != expected) {
+            printf("UNDO after %s: %s\n", WAYS[way], available ? "still possible" : "no longer possible");
+            failed++;
+        }
+    }
+    return failed;
+}
+
+// Warehouses and granaries each need settings of their own, and rubble a building that is still there
+static int count_loose_ends(int *storages, int *rubble)
+{
+    *storages = 0;
+    *rubble = 0;
+    for (int i = 1; i < building_count(); i++) {
+        const building *b = building_get(i);
+        if (b->state != BUILDING_STATE_IN_USE && b->state != BUILDING_STATE_CREATED) {
+            continue;
+        }
+        if (b->type != BUILDING_WAREHOUSE && b->type != BUILDING_GRANARY) {
+            continue;
+        }
+        const data_storage *s = b->storage_id ? building_storage_get_array_entry(b->storage_id) : 0;
+        if (!s || !s->in_use || s->building_id != b->id) {
+            (*storages)++;
+        }
+    }
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        unsigned int id = map_building_rubble_building_id(i);
+        if (id && building_get(id)->state == BUILDING_STATE_UNUSED) {
+            (*rubble)++;
+        }
+    }
+    return *storages + *rubble;
+}
+
+// Whether the city, playing alone or sharing it, still lets the first player undo
+static int can_undo_now(int shared)
+{
+    return shared ? game_shared_undo_is_available(0) : game_can_undo();
+}
+
+// Has some building well away from the given tile fall down at the next check. Returns its number
+static unsigned int wear_out_a_building(int x, int y)
+{
+    for (int i = 1; i < building_count(); i++) {
+        building *b = building_get(i);
+        if (b->state == BUILDING_STATE_IN_USE && !b->fire_proof && !b->house_size && !b->prev_part_building_id &&
+            b->type != BUILDING_HIPPODROME && !building_properties_for_type(b->type)->shared &&
+            (abs(b->x - x) > FAR_AWAY || abs(b->y - y) > FAR_AWAY)) {
+            b->damage_risk = 250;
+            return b->id;
+        }
+    }
+    return 0;
+}
+
+// The chance to undo has to end when it would for a lone player, whatever the city does to end it
+static int check_undo_lasts(void)
+{
+    static const int LASTING_TOOLS[] = { 0, 5, 6, 10, 23, 24 };
+    int runs = 0, cut_short = 0, fallen = 0, failed = 0;
+    for (int i = 0; i < COUNT_OF(LASTING_TOOLS); i++) {
+        for (int collapse = 0; collapse < 2; collapse++) {
+            const tool *t = &TOOLS[LASTING_TOOLS[i]];
+            building_rotation_settings rotation = { 0, 0, 1 };
+            undo_case c = { t };
+            c.rotation = rotation;
+            building_construction_set_shared(0);
+            if (!load_city_for(t->type)) {
+                return -1;
+            }
+            seed = options->clock_seed * 4099u + i;
+            if (!find_drag(t, -1, -1, &c.drag)) {
+                continue;
+            }
+            int lasted[2] = { -1, -1 };
+            for (int shared = 0; shared < 2; shared++) {
+                building_construction_set_shared(0);
+                if (!load_city_for(t->type)) {
+                    return -1;
+                }
+                // buildings fall at one point of the day, which has to come before undo ends anyway
+                while (collapse && game_time_tick() != TICK_BEFORE_COLLAPSES) {
+                    run_tick();
+                }
+                if (shared) {
+                    building_construction_set_shared(1);
+                    build_as(0, t, &c.drag, &c.rotation);
+                } else {
+                    build_with(DIRECTLY, t, &c.drag, &c.rotation, question_of(t), 0, 0);
+                }
+                if (!can_undo_now(shared)) {
+                    break;
+                }
+                unsigned int worn = collapse ? wear_out_a_building(c.drag.x0, c.drag.y0) : 0;
+                lasted[shared] = 0;
+                while (lasted[shared] < UNDO_EXPIRED_TICKS && can_undo_now(shared)) {
+                    run_tick();
+                    lasted[shared]++;
+                }
+                fallen += !shared && worn && building_get(worn)->state != BUILDING_STATE_IN_USE;
+            }
+            if (lasted[0] < 0) {
+                continue;
+            }
+            runs++;
+            cut_short += lasted[0] < 500;
+            if (lasted[0] != lasted[1]) {
+                printf("UNDO %s%s: lasts %d ticks, but %d for a lone player\n", t->name,
+                    collapse ? " with a building about to fall" : "", lasted[1], lasted[0]);
+                failed++;
+            }
+        }
+    }
+    printf("headless: undo lasted compared %d times, %d of them cut short, %d with a building falling, "
+        "%d failures\n", runs, cut_short, fallen, failed);
+    return failed;
+}
+
+// Things built over what already stands there
+typedef struct {
+    tool base;
+    tool top;
+} covering;
+
+static const covering COVERINGS[] = {
+    { { "wall", BUILDING_WALL, 5, NEAR_BUILDINGS }, { "gatehouse on a wall", BUILDING_GATEHOUSE, 0, NEAR_BUILDINGS } },
+    { { "road", BUILDING_ROAD, 5, NEAR_BUILDINGS }, { "gatehouse on a road", BUILDING_GATEHOUSE, 0, NEAR_BUILDINGS } },
+    { { "wall", BUILDING_WALL, 5, NEAR_BUILDINGS }, { "tower on a wall", BUILDING_TOWER, 0, NEAR_BUILDINGS } },
+    { { "road", BUILDING_ROAD, 5, NEAR_BUILDINGS }, { "warehouse on a road", BUILDING_WAREHOUSE, 0, NEAR_BUILDINGS } },
+    { { "road", BUILDING_ROAD, 5, NEAR_BUILDINGS }, { "granary on a road", BUILDING_GRANARY, 0, NEAR_BUILDINGS } },
+    { { "aqueduct", BUILDING_AQUEDUCT, 5, NEAR_BUILDINGS },
+        { "reservoir on an aqueduct", BUILDING_RESERVOIR, 0, NEAR_BUILDINGS } },
+    { { "road", BUILDING_ROAD, 5, NEAR_BUILDINGS },
+        { "triumphal arch on a road", BUILDING_TRIUMPHAL_ARCH, 0, NEAR_BUILDINGS } },
+    { { "road", BUILDING_ROAD, 5, NEAR_BUILDINGS }, { "roadblock on a road", BUILDING_ROADBLOCK, 0, NEAR_BUILDINGS } },
+    { { "highway", BUILDING_HIGHWAY, 5, NEAR_BUILDINGS },
+        { "roadblock on a highway", BUILDING_ROADBLOCK, 0, NEAR_BUILDINGS } },
+};
+
+static int load_covering_city(void)
+{
+    building_construction_set_shared(0);
+    if (!load_city()) {
+        return 0;
+    }
+    config_set(CONFIG_GP_CH_WAREHOUSES_GRANARIES_OVER_ROAD_PLACEMENT, 1);
+    city_buildings_earn_triumphal_arch();
+    building_menu_update();
+    return 1;
+}
+
+static int covers(const drag *base)
+{
+    static int before[16];
+    int n = 0, changed = 0;
+    for (int y = base->y0; y <= base->y1; y++) {
+        for (int x = base->x0; x <= base->x1 && n < 16; x++) {
+            int offset = map_grid_offset(x, y);
+            unsigned int id = map_building_at(offset);
+            int now = map_terrain_get(offset) * 1024 + (id ? building_get(id)->type : 0);
+            changed += before[n] != now;
+            before[n++] = now;
+        }
+    }
+    return changed;
+}
+
+/**
+ * Looks for a place where the base can be built and then covered, trying one site after another.
+ * Returns -1 if the city cannot be loaded, 0 if there is no such place, otherwise 1
+ */
+static int find_covering(const covering *v, drag *base, drag *top)
+{
+    if (!load_covering_city()) {
+        return -1;
+    }
+    for (int attempt = 0; attempt < 300; attempt++) {
+        int x, y;
+        if (!pick_anchor(ON_OPEN_LAND, &x, &y)) {
+            return 0;
+        }
+        int upright = attempt & 1;
+        *base = (drag) { x, y, x + (upright ? 0 : 5), y + (upright ? 5 : 0) };
+        uint64_t before = hash_map();
+        build(v->base.type, base);
+        if (hash_map() == before) {
+            continue;
+        }
+        for (int offset = 0; offset < 15; offset++) {
+            int along = 1 + offset / 3, across = offset % 3 - 1;
+            int tx = x + (upright ? across : along), ty = y + (upright ? along : across);
+            *top = (drag) { tx, ty, tx, ty };
+            covers(base);
+            before = hash_map();
+            build(v->top.type, top);
+            if (hash_map() != before && covers(base)) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+// Undo leaves behind the road that a gatehouse laid in front of itself and behind
+static void allow_gate_roads(ground *expected, int x, int y)
+{
+    for (int along = 0; along < 2; along++) {
+        int sides[] = { map_grid_offset(x + along, y - 1), map_grid_offset(x + along, y + 2),
+            map_grid_offset(x - 1, y + along), map_grid_offset(x + 2, y + along) };
+        for (int i = 0; i < COUNT_OF(sides); i++) {
+            if (!map_building_at(sides[i])) {
+                expected->terrain[sides[i]] |= map_terrain_get(sides[i]) & TERRAIN_ROAD;
+            }
+        }
+    }
+}
+
+static int check_covering(const covering *v)
+{
+    static ground under;
+    building_rotation_settings rotation = { 0, 0, 1 };
+    drag base, top;
+    seed = options->clock_seed * 5003u + v->top.type;
+    int found = find_covering(v, &base, &top);
+    if (found <= 0) {
+        if (!found) {
+            printf("UNDO %s: no place to try it\n", v->top.name);
+        }
+        return found;
+    }
+    int failed = 0;
+    for (int shared = 0; shared < 2; shared++) {
+        const char *who = shared ? "sharing" : "alone";
+        if (!load_covering_city()) {
+            return -1;
+        }
+        if (shared) {
+            building_construction_set_shared(1);
+            build_as(1, &v->base, &base, &rotation);
+        } else {
+            build_with(DIRECTLY, &v->base, &base, &rotation, BUILDING_CONSTRUCTION_ASK_NOTHING, 0, 0);
+        }
+        take_ground(&under);
+        uint64_t before = hash_map();
+        if (shared) {
+            build_as(0, &v->top, &top, &rotation);
+        } else {
+            build_with(DIRECTLY, &v->top, &top, &rotation, BUILDING_CONSTRUCTION_ASK_NOTHING, 0, 0);
+        }
+        if (hash_map() == before || !can_undo_now(shared)) {
+            printf("UNDO %s %s: built %d, cannot be tried\n", v->top.name, who, hash_map() != before);
+            continue;
+        }
+        // undoing a warehouse leaves a road where its tower stood
+        int tower = 0;
+        for (int id = 1; id < building_count(); id++) {
+            if (building_get(id)->type == BUILDING_WAREHOUSE && v->top.type == BUILDING_WAREHOUSE) {
+                tower = building_get(id)->grid_offset;
+            }
+        }
+        int undone = 1;
+        if (shared) {
+            undone = undo_as(0);
+        } else {
+            game_undo_perform();
+        }
+        if (tower) {
+            under.terrain[tower] |= map_terrain_get(tower) & TERRAIN_ROAD;
+        }
+        if (v->top.type == BUILDING_GATEHOUSE) {
+            allow_gate_roads(&under, top.x0, top.y0);
+        }
+        if (!undone || !is_expected_ground(&under)) {
+            printf("UNDO %s %s: %s\n", v->top.name, who,
+                undone ? "does not give back what was covered" : "refused");
+            failed++;
+        }
+    }
+    return failed;
+}
+
+// Has the player build on open land, trying one place after another. A building to keep clear of
+// can be given by where it stood: no storage is wide enough to reach it from further off
+static int build_somewhere(int player, const tool *t, const building_rotation_settings *rotation,
+    const drag *keep_clear_of)
+{
+    for (int attempt = 0; attempt < 200; attempt++) {
+        int x, y;
+        if (!pick_anchor(ON_OPEN_LAND, &x, &y)) {
+            break;
+        }
+        if (keep_clear_of && abs(x - keep_clear_of->x0) < STORAGE_REACH && abs(y - keep_clear_of->y0) < STORAGE_REACH) {
+            continue;
+        }
+        drag d = { x, y, x, y };
+        if (build_as(player, t, &d, rotation)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// One player demolishes storage, the other builds some, and the first takes the demolishing back
+static int check_undo_storage(void)
+{
+    static const tool STORES[] = {
+        { "granary", BUILDING_GRANARY, 0, NEAR_BUILDINGS },
+        { "warehouse", BUILDING_WAREHOUSE, 0, NEAR_BUILDINGS },
+    };
+    int runs = 0, failed = 0;
+    for (int i = 0; i < COUNT_OF(STORES) * COUNT_OF(STORES); i++) {
+        const tool *demolished = &STORES[i % COUNT_OF(STORES)];
+        const tool *built = &STORES[i / COUNT_OF(STORES)];
+        building_rotation_settings rotation = { 0, 0, 1 };
+        if (!load_shared_city(BUILDING_ROAD)) {
+            return -1;
+        }
+        seed = options->clock_seed * 6007u + i;
+        if (!build_somewhere(1, demolished, &rotation, 0)) {
+            printf("UNDO storage: nowhere to build a %s to demolish\n", demolished->name);
+            continue;
+        }
+        // the next command ends the chance to undo that this one left
+        game_shared_undo_clear();
+        building *b = building_first_of_type(demolished->type);
+        while (b->next_of_type) {
+            b = b->next_of_type;
+        }
+        run_tick();
+        unsigned int id = b->id;
+        int storage_id = b->storage_id;
+        building_storage_toggle_empty_all(storage_id);
+        building_storage settings = *building_storage_get(storage_id);
+        drag where = { b->x, b->y, b->x, b->y };
+        if (!build_as(0, &TOOLS[CLEAR_TOOL], &where, &rotation) || !game_shared_undo_is_available(0)) {
+            printf("UNDO storage: demolishing a %s cannot be undone\n", demolished->name);
+            continue;
+        }
+        // on the cleared ground the other's building would rightly end the chance to undo
+        if (!build_somewhere(1, built, &rotation, &where)) {
+            printf("UNDO storage: nowhere to build a %s\n", built->name);
+            continue;
+        }
+        runs++;
+        int storages, rubble;
+        int undone = undo_as(0);
+        b = building_get(id);
+        if (!undone) {
+            printf("UNDO storage: demolishing a %s refused after the other built a %s\n", demolished->name,
+                built->name);
+            failed++;
+        } else if (b->state == BUILDING_STATE_UNUSED || b->type != demolished->type || b->storage_id != storage_id ||
+            memcmp(&settings, building_storage_get(storage_id), sizeof(building_storage))) {
+            printf("UNDO storage: the %s did not come back with its settings after the other built a %s\n",
+                demolished->name, built->name);
+            failed++;
+        }
+        count_loose_ends(&storages, &rubble);
+        if (storages) {
+            printf("UNDO storage: %d storages are mixed up after bringing back a %s\n", storages, demolished->name);
+            failed++;
+        }
+        if (!undo_as(1)) {
+            printf("UNDO storage: the other could no longer undo their %s\n", built->name);
+            failed++;
+        }
+        count_loose_ends(&storages, &rubble);
+        if (storages) {
+            printf("UNDO storage: %d storages are mixed up after undoing both\n", storages);
+            failed++;
+        }
+    }
+    printf("headless: undo of demolished storage tried %d times, %d failures\n", runs, failed);
+    return failed;
+}
+
+// Lets a building that was set on fire burn out. Returns whether it did
+static int burn_out(unsigned int id)
+{
+    for (int tick = 0; tick < BURN_OUT_TICKS; tick++) {
+        run_tick();
+        if (building_get(id)->state == BUILDING_STATE_RUBBLE && !building_is_still_burning(building_get(id))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// A house of more than one tile that stands in the city, or 0
+static unsigned int find_large_house(void)
+{
+    for (int i = 1; i < building_count(); i++) {
+        const building *b = building_get(i);
+        if (b->state == BUILDING_STATE_IN_USE && b->house_size > 1) {
+            return b->id;
+        }
+    }
+    return 0;
+}
+
+// Puts a building up somewhere. Returns its number, or 0 if there is no room for it
+static unsigned int put_up(const tool *t)
+{
+    for (int attempt = 0; attempt < 200; attempt++) {
+        int x, y;
+        if (!pick_anchor(ON_OPEN_LAND, &x, &y)) {
+            break;
+        }
+        drag d = { x, y, x, y };
+        uint64_t before = hash_map();
+        build(t->type, &d);
+        if (hash_map() != before) {
+            building *b = building_first_of_type(t->type);
+            while (b->next_of_type) {
+                b = b->next_of_type;
+            }
+            return b->id;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Puts a building up, or picks a large house, and brings it down, by collapse or by fire, leaving
+ * rubble that names it
+ *
+ * @return its number and where it stood, or 0 if that cannot be done
+ */
+static unsigned int build_a_ruin(const tool *t, drag *area, int by_fire)
+{
+    unsigned int id = building_is_house(t->type) ? find_large_house() : put_up(t);
+    if (!id) {
+        return 0;
+    }
+    run_tick();
+    *area = (drag) { GRID_SIZE, GRID_SIZE, 0, 0 };
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        unsigned int at = map_building_at(i);
+        if (at && building_main(building_get(at))->id == id) {
+            int x = map_grid_offset_to_x(i);
+            int y = map_grid_offset_to_y(i);
+            area->x0 = x < area->x0 ? x : area->x0;
+            area->y0 = y < area->y0 ? y : area->y0;
+            area->x1 = x > area->x1 ? x : area->x1;
+            area->y1 = y > area->y1 ? y : area->y1;
+        }
+    }
+    building *b = building_get(id);
+    if (by_fire) {
+        building_destroy_by_fire(b);
+        if (!burn_out(id)) {
+            return 0;
+        }
+    } else {
+        building_destroy_by_collapse(b);
+        // nothing can be repaired while the dust is still in the air
+        for (int tick = 0; tick < DUST_TICKS; tick++) {
+            run_tick();
+        }
+    }
+    // as the next tick would
+    building_update_state();
+    map_routing_update_land();
+    b = building_get(id);
+    return b->state == BUILDING_STATE_RUBBLE && map_building_rubble_building_id(b->grid_offset) == id ? id : 0;
+}
+
+// Rubble is cleared and brought back, and later cleared again once other things have been built
+static int check_undo_rubble(void)
+{
+    static const tool LOT = { "house", BUILDING_HOUSE_VACANT_LOT, 0, NEAR_BUILDINGS };
+    static const tool RUINED[] = {
+        { "prefecture", BUILDING_PREFECTURE, 0, NEAR_BUILDINGS },
+        { "temple", BUILDING_SMALL_TEMPLE_CERES, 0, NEAR_BUILDINGS },
+        { "granary", BUILDING_GRANARY, 0, NEAR_BUILDINGS },
+        { "warehouse", BUILDING_WAREHOUSE, 0, NEAR_BUILDINGS },
+    };
+    int runs = 0, reused = 0, failed = 0;
+    for (int shared = 0; shared < 2; shared++) {
+        const char *who = shared ? "sharing" : "alone";
+        for (int i = 0; i < COUNT_OF(RUINED); i++) {
+            building_rotation_settings rotation = { 0, 0, 1 };
+            building_construction_set_shared(0);
+            if (!load_city()) {
+                return -1;
+            }
+            seed = options->clock_seed * 7001u + i;
+            drag area;
+            unsigned int id = build_a_ruin(&RUINED[i], &area, 0);
+            if (!id) {
+                printf("UNDO rubble %s: no ruined %s to try it on\n", who, RUINED[i].name);
+                continue;
+            }
+            int storages, rubble_before, rubble;
+            count_loose_ends(&storages, &rubble_before);
+            building_construction_set_shared(shared);
+            const tool *clear = &TOOLS[CLEAR_TOOL];
+            if (shared) {
+                build_as(0, clear, &area, &rotation);
+            } else {
+                build_with(DIRECTLY, clear, &area, &rotation, BUILDING_CONSTRUCTION_ASK_NOTHING, 0, 0);
+            }
+            if (!can_undo_now(shared)) {
+                printf("UNDO rubble %s: clearing a ruined %s cannot be undone\n", who, RUINED[i].name);
+                continue;
+            }
+            if (shared) {
+                if (!undo_as(0)) {
+                    printf("UNDO rubble %s: undo of a cleared %s was refused\n", who, RUINED[i].name);
+                    failed++;
+                }
+            } else {
+                game_undo_perform();
+            }
+            runs++;
+            count_loose_ends(&storages, &rubble);
+            if (rubble > rubble_before) {
+                printf("UNDO rubble %s: %d tiles of a ruined %s name a building that is gone\n", who,
+                    rubble - rubble_before, RUINED[i].name);
+                failed++;
+            }
+            // build until something takes the number the ruined building had
+            for (int attempt = 0; attempt < 3000 && building_get(id)->state == BUILDING_STATE_UNUSED; attempt++) {
+                int x, y;
+                if (!pick_anchor(ON_OPEN_LAND, &x, &y)) {
+                    break;
+                }
+                drag d = { x, y, x, y };
+                if (shared) {
+                    build_as(1, &LOT, &d, &rotation);
+                } else {
+                    build_with(DIRECTLY, &LOT, &d, &rotation, BUILDING_CONSTRUCTION_ASK_NOTHING, 0, 0);
+                }
+            }
+            if (building_get(id)->state == BUILDING_STATE_UNUSED ||
+                building_get(id)->type != BUILDING_HOUSE_VACANT_LOT) {
+                printf("UNDO rubble %s: nothing took the number of the %s\n", who, RUINED[i].name);
+                failed++;
+                continue;
+            }
+            reused++;
+            int where = building_get(id)->grid_offset;
+            if (shared) {
+                build_as(0, clear, &area, &rotation);
+            } else {
+                build_with(DIRECTLY, clear, &area, &rotation, BUILDING_CONSTRUCTION_ASK_NOTHING, 0, 0);
+            }
+            if (building_get(id)->type != BUILDING_HOUSE_VACANT_LOT || map_building_at(where) != id) {
+                printf("UNDO rubble %s: clearing the rubble again destroyed a house at (%d,%d)\n", who,
+                    map_grid_offset_to_x(where), map_grid_offset_to_y(where));
+                failed++;
+            }
+        }
+    }
+    building_construction_set_shared(0);
+    printf("headless: undo of cleared rubble tried %d times, %d with its number reused, %d failures\n",
+        runs, reused, failed);
+    return failed;
+}
+
+// How many tiles of rubble name the given building
+static int tiles_of_rubble(unsigned int id)
+{
+    int tiles = 0;
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        tiles += map_building_rubble_building_id(i) == id;
+    }
+    return tiles;
+}
+
+typedef enum {
+    LEAVES_IT, // nothing, so the first player's undo has to bring the rubble back
+    CLEARS_THE_REST, // so does this
+    REPAIRS_AND_DEMOLISHES // after this the undo has to be refused, if the tile named what was repaired
+} partner_with_ruin;
+
+// How many tiles of rubble in the area name a building
+static int named_rubble(const drag *area)
+{
+    int tiles = 0;
+    for (int y = area->y0; y <= area->y1; y++) {
+        for (int x = area->x0; x <= area->x1; x++) {
+            tiles += map_building_rubble_building_id(map_grid_offset(x, y)) != 0;
+        }
+    }
+    return tiles;
+}
+
+// How many tiles of rubble in the area name a building that is no ruin
+static int misnamed_rubble(const drag *area)
+{
+    int tiles = 0;
+    for (int y = area->y0; y <= area->y1; y++) {
+        for (int x = area->x0; x <= area->x1; x++) {
+            unsigned int id = map_building_rubble_building_id(map_grid_offset(x, y));
+            const building *b = building_get(id);
+            tiles += id && b->state != BUILDING_STATE_RUBBLE &&
+                (b->type != BUILDING_BURNING_RUIN || b->state != BUILDING_STATE_IN_USE);
+        }
+    }
+    return tiles;
+}
+
+// The last tile of rubble in the area that names a building, away from where a warehouse keeps its tower
+static int last_named_rubble(const drag *area)
+{
+    int tile = 0;
+    for (int y = area->y0; y <= area->y1; y++) {
+        for (int x = area->x0; x <= area->x1; x++) {
+            if (map_building_rubble_building_id(map_grid_offset(x, y))) {
+                tile = map_grid_offset(x, y);
+            }
+        }
+    }
+    return tile;
+}
+
+/**
+ * One player clears one tile of a ruined building, then the other does something with what is left
+ *
+ * @return -1 if the run could not be done, 0 if it could not be tried, otherwise 1
+ */
+static int try_partial_clear(const tool *ruined, int by_fire, partner_with_ruin partner, int *failed)
+{
+    static const tool LOT = { "house", BUILDING_HOUSE_VACANT_LOT, 0, NEAR_BUILDINGS };
+    static const char *PARTNER[] = { "left alone", "cleared by the other", "repaired and demolished by the other" };
+    const char *how = by_fire ? "burnt" : "collapsed";
+    building_rotation_settings rotation = { 0, 0, 1 };
+    building_construction_set_shared(0);
+    if (!load_city()) {
+        return -1;
+    }
+    seed = options->clock_seed * 9001u + by_fire;
+    drag area;
+    unsigned int ruin = build_a_ruin(ruined, &area, by_fire);
+    int tiles = ruin ? named_rubble(&area) : 0;
+    if (tiles < 2) {
+        printf("UNDO repair: no %s %s to try it on\n", how, ruined->name);
+        return 0;
+    }
+    int tile = last_named_rubble(&area);
+    // the ruin, or for a warehouse the one part of it that stood there
+    unsigned int id = map_building_rubble_building_id(tile);
+    int x = map_grid_offset_to_x(tile);
+    int y = map_grid_offset_to_y(tile);
+    drag one = { x, y, x, y };
+    building_construction_set_shared(1);
+    const tool *clear = &TOOLS[CLEAR_TOOL];
+    if (!build_as(0, clear, &one, &rotation) || !game_shared_undo_is_available(0) ||
+        named_rubble(&area) != tiles - 1) {
+        printf("UNDO repair: one tile of a %s %s could not be cleared\n", how, ruined->name);
+        return 0;
+    }
+    // clearing the last tile that names something does away with it, and with the name
+    int gone = !tiles_of_rubble(id);
+    map_tile_values cleared;
+    map_tile_values_get(tile, 0, &cleared);
+    if (partner == CLEARS_THE_REST && !build_as(1, clear, &area, &rotation)) {
+        printf("UNDO repair: the rest of a %s %s could not be cleared\n", how, ruined->name);
+        return 0;
+    }
+    if (partner == REPAIRS_AND_DEMOLISHES) {
+        int repaired = build_as(1, &TOOLS[REPAIR_TOOL], &area, &rotation) && map_building_at(tile);
+        if (repaired) {
+            building_type type = building_main(building_get(map_building_at(tile)))->type;
+            repaired = building_is_house(ruined->type) ? building_is_house(type) : type == ruined->type;
+        }
+        if (!repaired) {
+            printf("UNDO repair: a %s %s could not be repaired\n", how, ruined->name);
+            return 0;
+        }
+        if (!build_as(1, clear, &area, &rotation) || map_building_at(tile)) {
+            printf("UNDO repair: a repaired %s could not be demolished\n", ruined->name);
+            return 0;
+        }
+    }
+    if (!game_shared_undo_is_available(0)) {
+        printf("UNDO repair: undo of a %s %s was over before it was tried\n", how, ruined->name);
+        return 0;
+    }
+    int has_to_be_refused = partner == REPAIRS_AND_DEMOLISHES && !gone;
+    map_tile_values now;
+    map_tile_values_get(tile, 0, &now);
+    if (has_to_be_refused && !map_tile_values_hold_the_same(&cleared, &now)) {
+        printf("UNDO repair: the ground of a %s %s changed, so a refusal shows nothing\n", how, ruined->name);
+        (*failed)++;
+    }
+    int undone = undo_as(0);
+    if (has_to_be_refused ? undone : partner != REPAIRS_AND_DEMOLISHES && !undone) {
+        printf("UNDO repair: undo of a %s %s %s was %s\n", how, ruined->name, PARTNER[partner],
+            undone ? "allowed" : "refused");
+        (*failed)++;
+    }
+    if (undone && !map_terrain_is(tile, TERRAIN_RUBBLE)) {
+        printf("UNDO repair: undo did not bring back the rubble of a %s %s\n", how, ruined->name);
+        (*failed)++;
+    }
+    if (partner == LEAVES_IT && named_rubble(&area) != tiles - gone) {
+        printf("UNDO repair: undo left the rubble of a %s %s with the wrong names\n", how, ruined->name);
+        (*failed)++;
+    }
+    if (misnamed_rubble(&area)) {
+        printf("UNDO repair: rubble of a %s %s %s names what is no ruin\n", how, ruined->name, PARTNER[partner]);
+        (*failed)++;
+    }
+    if (partner != REPAIRS_AND_DEMOLISHES) {
+        return 1;
+    }
+    // build until a house takes the number that the tile named, then clear the same tile again
+    for (int attempt = 0; attempt < 3000; attempt++) {
+        if (building_get(id)->state != BUILDING_STATE_UNUSED && building_is_house(building_get(id)->type)) {
+            break;
+        }
+        if (attempt % 50 == 0) {
+            run_tick();
+        }
+        int lot_x, lot_y;
+        if (!pick_anchor(ON_OPEN_LAND, &lot_x, &lot_y)) {
+            break;
+        }
+        if (lot_x == x && lot_y == y) {
+            continue;
+        }
+        drag d = { lot_x, lot_y, lot_x, lot_y };
+        build_as(1, &LOT, &d, &rotation);
+    }
+    if (building_get(id)->state == BUILDING_STATE_UNUSED || !building_is_house(building_get(id)->type)) {
+        printf("UNDO repair: no house took the number after a %s %s\n", how, ruined->name);
+        (*failed)++;
+        return 1;
+    }
+    int where = building_get(id)->grid_offset;
+    build_as(0, clear, &one, &rotation);
+    if (map_building_at(where) != id || !building_is_house(building_get(id)->type)) {
+        printf("UNDO repair: clearing where the %s %s stood destroyed a house at (%d,%d)\n", how, ruined->name,
+            map_grid_offset_to_x(where), map_grid_offset_to_y(where));
+        (*failed)++;
+    }
+    return 1;
+}
+
+// Whether repairing the area, as the given player when sharing, puts the building back on the tile
+static int repairs(int shared, int player, drag *area, int tile, building_type type,
+    const building_rotation_settings *rotation)
+{
+    const tool *repair = &TOOLS[REPAIR_TOOL];
+    if (shared) {
+        build_as(player, repair, area, rotation);
+    } else {
+        // yes to the question of whether to repair
+        build_with(DIRECTLY, repair, area, rotation, BUILDING_CONSTRUCTION_ASK_REPAIR, 0, 0);
+    }
+    return map_building_at(tile) && building_main(building_get(map_building_at(tile)))->type == type;
+}
+
+// The game cannot repair a collapsed warehouse once a part of it is cleared, for a lone player either.
+// Clearing a part does away with its record for good, so after an undo its rubble is back but unnamed,
+// and the warehouse stays beyond repair.
+static int try_cleared_warehouse(const tool *ruined, int shared, int *failed)
+{
+    const char *who = shared ? "sharing" : "alone";
+    building_rotation_settings rotation = { 0, 0, 1 };
+    building_construction_set_shared(0);
+    if (!load_city()) {
+        return -1;
+    }
+    seed = options->clock_seed * 9001u;
+    drag area;
+    if (!build_a_ruin(ruined, &area, 0)) {
+        printf("UNDO repair %s: no collapsed %s to try it on\n", who, ruined->name);
+        return 0;
+    }
+    int tiles = named_rubble(&area);
+    int tile = last_named_rubble(&area);
+    drag one = { map_grid_offset_to_x(tile), map_grid_offset_to_y(tile),
+        map_grid_offset_to_x(tile), map_grid_offset_to_y(tile) };
+    building_construction_set_shared(shared);
+    // Untouched it can be repaired. Without seeing that, a repair that never happens would pass for a refusal
+    if (!repairs(shared, 1, &area, tile, ruined->type, &rotation)) {
+        printf("UNDO repair %s: an untouched collapsed %s could not be repaired\n", who, ruined->name);
+        (*failed)++;
+        return 1;
+    }
+    building_construction_set_shared(0);
+    if (!load_city()) {
+        return -1;
+    }
+    seed = options->clock_seed * 9001u;
+    if (!build_a_ruin(ruined, &area, 0) || named_rubble(&area) != tiles || last_named_rubble(&area) != tile) {
+        printf("UNDO repair %s: the same collapsed %s could not be set up twice\n", who, ruined->name);
+        return 0;
+    }
+    building_construction_set_shared(shared);
+    const tool *clear = &TOOLS[CLEAR_TOOL];
+    if (shared) {
+        build_as(0, clear, &one, &rotation);
+    } else {
+        build_with(DIRECTLY, clear, &one, &rotation, BUILDING_CONSTRUCTION_ASK_NOTHING, 0, 0);
+    }
+    if (!can_undo_now(shared) || named_rubble(&area) != tiles - 1) {
+        printf("UNDO repair %s: one tile of a collapsed %s could not be cleared\n", who, ruined->name);
+        return 0;
+    }
+    // A lone player gives up the undo by so much as trying to repair, so only the other of two tries first
+    if (shared && repairs(shared, 1, &area, tile, ruined->type, &rotation)) {
+        printf("UNDO repair %s: a collapsed %s with a part cleared was repaired after all\n", who, ruined->name);
+        (*failed)++;
+        return 1;
+    }
+    if (shared) {
+        if (!undo_as(0)) {
+            printf("UNDO repair %s: undo was refused after a failed repair of a %s\n", who, ruined->name);
+            (*failed)++;
+            return 1;
+        }
+    } else {
+        game_undo_perform();
+    }
+    if (!map_terrain_is(tile, TERRAIN_RUBBLE) || named_rubble(&area) != tiles - 1 || misnamed_rubble(&area)) {
+        printf("UNDO repair %s: undo did not bring back the rubble of a collapsed %s\n", who, ruined->name);
+        (*failed)++;
+    }
+    if (repairs(shared, 1, &area, tile, ruined->type, &rotation)) {
+        printf("UNDO repair %s: a collapsed %s was repaired without the record of a part\n", who, ruined->name);
+        (*failed)++;
+    }
+    return 1;
+}
+
+// Rubble of which one player cleared a part must never come back once the other has done away with the ruin
+static int check_undo_repair(void)
+{
+    static const tool RUINED[] = {
+        { "temple", BUILDING_SMALL_TEMPLE_CERES, 0, NEAR_BUILDINGS },
+        { "granary", BUILDING_GRANARY, 0, NEAR_BUILDINGS },
+        { "warehouse", BUILDING_WAREHOUSE, 0, NEAR_BUILDINGS },
+        { "large house", BUILDING_HOUSE_VACANT_LOT, 0, NEAR_BUILDINGS },
+    };
+    int runs = 0, wanted = 0, failed = 0;
+    for (int i = 0; i < COUNT_OF(RUINED); i++) {
+        if (building_is_house(RUINED[i].type)) {
+            building_construction_set_shared(0);
+            if (!load_city()) {
+                return -1;
+            }
+            if (!find_large_house()) {
+                printf("headless: no large house in this city to bring down\n");
+                continue;
+            }
+        }
+        // warehouses do not burn
+        int ways = RUINED[i].type == BUILDING_WAREHOUSE ? 1 : 2;
+        for (int by_fire = 0; by_fire < ways; by_fire++) {
+            // what a warehouse allows in place of repairing is tried on its own
+            partner_with_ruin last = RUINED[i].type == BUILDING_WAREHOUSE ? CLEARS_THE_REST : REPAIRS_AND_DEMOLISHES;
+            for (partner_with_ruin partner = LEAVES_IT; partner <= last; partner++) {
+                int result = try_partial_clear(&RUINED[i], by_fire, partner, &failed);
+                if (result < 0) {
+                    return -1;
+                }
+                wanted++;
+                runs += result;
+            }
+        }
+        for (int shared = 0; RUINED[i].type == BUILDING_WAREHOUSE && shared < 2; shared++) {
+            int result = try_cleared_warehouse(&RUINED[i], shared, &failed);
+            if (result < 0) {
+                return -1;
+            }
+            wanted++;
+            runs += result;
+        }
+    }
+    building_construction_set_shared(0);
+    failed += wanted - runs;
+    printf("headless: undo of partly cleared rubble tried %d of %d times, %d failures\n", runs, wanted, failed);
+    return failed;
+}
+
+// Whether the one record that stands for every wall or aqueduct tile is as it was
+static int is_record_unharmed(unsigned int id, int instances)
+{
+    // as the following ticks would
+    building_update_state();
+    building_update_state();
+    const building *b = building_get(id);
+    return (b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_CREATED) &&
+        b->subtype.instances == instances;
+}
+
+// An enemy brings down a tile of wall or aqueduct, which is then cleared and brought back
+static int check_undo_shared_ruin(void)
+{
+    static const int RUINED[] = { 2, 3 }; // wall and aqueduct
+    int runs = 0, failed = 0;
+    for (int shared = 0; shared < 2; shared++) {
+        const char *who = shared ? "sharing" : "alone";
+        for (int i = 0; i < COUNT_OF(RUINED); i++) {
+            const tool *t = &TOOLS[RUINED[i]];
+            building_rotation_settings rotation = { 0, 0, 1 };
+            building_construction_set_shared(0);
+            if (!load_city_for(t->type)) {
+                return -1;
+            }
+            seed = options->clock_seed * 11003u + i;
+            int tile = 0;
+            for (int attempt = 0; attempt < MAX_CANDIDATES && !tile; attempt++) {
+                int x, y;
+                if (!pick_anchor(ON_OPEN_LAND, &x, &y)) {
+                    break;
+                }
+                drag d;
+                random_drag(t, x, y, &d);
+                build(t->type, &d);
+                int offset = map_grid_offset(d.x0, d.y0);
+                if (map_building_at(offset) && building_get(map_building_at(offset))->type == t->type) {
+                    tile = offset;
+                }
+            }
+            if (!tile) {
+                printf("UNDO ruined %s %s: nowhere to build one\n", t->name, who);
+                failed++;
+                continue;
+            }
+            run_tick();
+            int x = map_grid_offset_to_x(tile);
+            int y = map_grid_offset_to_y(tile);
+            unsigned int id = map_building_at(tile);
+            building_destroy_by_enemy(x, y, tile);
+            building_update_state();
+            if (!map_terrain_is(tile, TERRAIN_RUBBLE) || map_building_rubble_building_id(tile) != id) {
+                printf("UNDO ruined %s %s: no rubble naming it was left\n", t->name, who);
+                failed++;
+                continue;
+            }
+            int instances = building_get(id)->subtype.instances;
+            building_construction_set_shared(shared);
+            const tool *clear = &TOOLS[CLEAR_TOOL];
+            drag one = { x, y, x, y };
+            if (shared) {
+                build_as(0, clear, &one, &rotation);
+            } else {
+                build_with(DIRECTLY, clear, &one, &rotation, BUILDING_CONSTRUCTION_ASK_NOTHING, 0, 0);
+            }
+            if (map_terrain_is(tile, TERRAIN_RUBBLE) || !can_undo_now(shared)) {
+                printf("UNDO ruined %s %s: clearing it failed or cannot be undone\n", t->name, who);
+                failed++;
+                continue;
+            }
+            runs++;
+            if (!is_record_unharmed(id, instances)) {
+                printf("UNDO ruined %s %s: clearing the rubble harmed the record of all of them\n", t->name, who);
+                failed++;
+            }
+            if (!can_undo_now(shared)) {
+                printf("UNDO ruined %s %s: undo was over before it was tried\n", t->name, who);
+                failed++;
+                continue;
+            }
+            if (shared) {
+                if (!undo_as(0)) {
+                    printf("UNDO ruined %s %s: undo was refused\n", t->name, who);
+                    failed++;
+                    continue;
+                }
+            } else {
+                game_undo_perform();
+            }
+            if (!map_terrain_is(tile, TERRAIN_RUBBLE) || map_building_rubble_building_id(tile) != id) {
+                printf("UNDO ruined %s %s: undo did not bring back rubble that can be repaired\n", t->name, who);
+                failed++;
+            }
+            if (!is_record_unharmed(id, instances)) {
+                printf("UNDO ruined %s %s: undo harmed the record of all of them\n", t->name, who);
+                failed++;
+            }
+        }
+    }
+    building_construction_set_shared(0);
+    printf("headless: undo of a ruined wall or aqueduct tried %d of 4 times, %d failures\n", runs, failed);
+    return failed;
+}
+
+/**
+ * The other player builds next to or across a build before it is taken back: everything that the
+ * build changed has to be as before it, everything else as the two left it
+ *
+ * @return -1 if the run could not be done, 0 if there was nothing to try, 1 if refused, otherwise 2
+ */
+static int check_undo_adjacent(const undo_case *c, int n, int *failed)
+{
+    static ground untouched, mine, expected;
+    static leftovers left;
+    int found = find_leftovers(c->tool->type, c, &left);
+    if (found <= 0) {
+        return found;
+    }
+    if (!load_shared_city(c->tool->type)) {
+        return -1;
+    }
+    take_ground(&untouched);
+    if (!build_as(0, c->tool, &c->drag, &c->rotation) || !game_shared_undo_is_available(0)) {
+        return 0;
+    }
+    take_ground(&mine);
+    undo_case near = *c;
+    int built = 0;
+    for (int i = 0; i < COUNT_OF(PARTNER_TOOLS) && !built; i++) {
+        near.tool = &TOOLS[PARTNER_TOOLS[(n + i) % COUNT_OF(PARTNER_TOOLS)]];
+        random_drag(near.tool, c->drag.x0, c->drag.y0, &near.drag);
+        built = build_as(1, near.tool, &near.drag, &near.rotation);
+    }
+    if (!built) {
+        return 0;
+    }
+    take_ground(&expected);
+    int storages, rubble, storages_before, rubble_before;
+    count_loose_ends(&storages_before, &rubble_before);
+    if (!undo_as(0)) {
+        return 1;
+    }
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        if (mine.terrain[i] != untouched.terrain[i] || mine.plaza[i] != untouched.plaza[i] ||
+            mine.building[i] != untouched.building[i]) {
+            expected.terrain[i] = untouched.terrain[i];
+            expected.plaza[i] = untouched.plaza[i];
+            expected.building[i] = untouched.building[i];
+            expected.state[i] = untouched.state[i];
+        }
+    }
+    expected.treasury += untouched.treasury - mine.treasury;
+    expect_leftovers(&expected, &left);
+    if (!is_expected_ground(&expected)) {
+        *failed += undo_failure(c, "undoing it next to the other's build did not leave just that");
+        undo_failure(&near, "was the other's build");
+    }
+    count_loose_ends(&storages, &rubble);
+    if (storages > storages_before || rubble > rubble_before) {
+        *failed += undo_failure(c, "undoing it left storage or rubble mixed up");
+        undo_failure(&near, "was the other's build");
+    }
+    for (int tick = 0; tick < AFTER_TICKS; tick++) {
+        run_tick();
+    }
+    return 2;
+}
+
+static int check_undo_cases(void)
+{
+    if (!load_city()) {
+        return -1;
+    }
+    printf("headless: the city has %d buildings and %d people\n", building_count() - 1, city_population());
+    int failed = check_undo_lasts();
+    if (failed < 0) {
+        return -1;
+    }
+    for (int i = 0; i < COUNT_OF(COVERINGS); i++) {
+        int result = check_covering(&COVERINGS[i]);
+        if (result < 0) {
+            return -1;
+        }
+        failed += result;
+    }
+    int storage = check_undo_storage();
+    if (storage < 0) {
+        return -1;
+    }
+    int rubble = check_undo_rubble();
+    if (rubble < 0) {
+        return -1;
+    }
+    int repair = check_undo_repair();
+    if (repair < 0) {
+        return -1;
+    }
+    int shared_ruin = check_undo_shared_ruin();
+    if (shared_ruin < 0) {
+        return -1;
+    }
+    building_construction_set_shared(0);
+    return failed + storage + rubble + repair + shared_ruin;
+}
+
+static int check_shared_undo(void)
+{
+    int alone = 0, apart = 0, touched = 0, skipped = 0, adjacent = 0, refused = 0, failed = 0;
+    for (int i = 0; i < COUNT_OF(TOOLS); i++) {
+        undo_case c = { &TOOLS[i] };
+        int tested = 0;
+        seed = options->clock_seed * 2953u + i * 173u;
+        for (int n = 0; n < BUILD_CANDIDATES && tested < DRAGS_PER_TOOL; n++) {
+            building_construction_set_shared(0);
+            if (!load_city_for(c.tool->type)) {
+                return -1;
+            }
+            if (!building_menu_is_enabled(c.tool->type)) {
+                break;
+            }
+            int x, y;
+            int turn = pick(4);
+            if (building_is_fort(c.tool->type)) {
+                if (!pick_fort_site(turn, &x, &y)) {
+                    continue;
+                }
+            } else if (c.tool->type == BUILDING_HIPPODROME) {
+                turn = 0;
+                if (!pick_hippodrome_site(pick(20), &x, &y) && !pick_hippodrome_site(0, &x, &y)) {
+                    break;
+                }
+            } else if (!pick_anchor(c.tool->area, &x, &y) &&
+                (c.tool->area != NEAR_BUILDINGS || !pick_anchor(ON_OPEN_LAND, &x, &y))) {
+                break;
+            }
+            random_drag(c.tool, x, y, &c.drag);
+            c.rotation = (building_rotation_settings) { turn, pick(4), 1 + pick(2) };
+            int result = check_undo_alone(&c, n, &failed);
+            if (result < 0) {
+                return -1;
+            }
+            if (!result) {
+                continue;
+            }
+            tested++;
+            alone++;
+            result = check_undo_apart(&c, &failed);
+            if (result < 0) {
+                return -1;
+            }
+            apart += result;
+            skipped += !result;
+            result = check_undo_touched(&c, &failed);
+            if (result < 0) {
+                return -1;
+            }
+            touched += result;
+            skipped += !result;
+            result = check_undo_adjacent(&c, n, &failed);
+            if (result < 0) {
+                return -1;
+            }
+            adjacent += result == 2;
+            refused += result == 1;
+            skipped += !result;
+            fflush(stdout);
+        }
+        printf("UNDO %s: %d builds undone\n", c.tool->name, tested);
+    }
+    int ends = check_undo_ends();
+    building_construction_set_shared(0);
+    if (ends < 0) {
+        return -1;
+    }
+    failed += ends;
+    int cases = check_undo_cases();
+    if (cases < 0) {
+        return -1;
+    }
+    failed += cases;
+    printf("headless: undo tested %d times alone, %d times with the other building elsewhere, "
+        "%d times with the other clearing it, %d times next to the other (%d more refused), "
+        "%d times not possible to set up, %d failures\n",
+        alone, apart, touched, adjacent, refused, skipped, failed);
+    fflush(stdout);
+    return failed;
+}
+
 int game_headless_preview_run(const headless_options *headless)
 {
     options = headless;
@@ -1821,6 +3429,11 @@ int game_headless_preview_run(const headless_options *headless)
         return 2;
     }
     build_failures += animal_failures;
+    int undo_failures = check_shared_undo();
+    if (undo_failures < 0) {
+        return 2;
+    }
+    build_failures += undo_failures;
     int interface_failures = check_interface();
     if (interface_failures < 0) {
         return 2;

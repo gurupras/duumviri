@@ -875,13 +875,15 @@ static void give_due_commands(void)
     const split_city *city = split_replay_city(data.split.city);
     while (is_splitting() && data.split.next_command < city->num_commands) {
         const split_command *recorded = split_replay_command(city->first_command + data.split.next_command);
-        if (recorded->command.from_guest == !data.is_host) {
+        if (recorded->by_guest == !data.is_host) {
             if (!split_is_due(recorded->ticks_before, recorded->wait_millis)) {
                 return;
             }
             // as recorded, and so past game_command_issue, which has already had its say
             if (data.is_host) {
-                queue_command(&recorded->command);
+                game_command own = recorded->command;
+                own.from_guest = 0; // as the host marks the guest's when they arrive
+                queue_command(&own);
             } else {
                 send_command(&recorded->command);
             }
@@ -1540,8 +1542,9 @@ static void run_recorded_steps(int ticks)
         static game_command commands[MAX_COMMANDS_PER_STEP];
         int from_guest = 0;
         for (int i = 0; i < step->num_commands; i++) {
-            commands[i] = split_replay_command(step->first_command + i)->command;
-            if (!commands[i].from_guest) {
+            const split_command *recorded = split_replay_command(step->first_command + i);
+            commands[i] = recorded->command;
+            if (!recorded->by_guest) {
                 continue;
             }
             if (from_guest == data.num_commands) {

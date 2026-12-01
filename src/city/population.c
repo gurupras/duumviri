@@ -28,7 +28,7 @@ static const int DEATHS_PER_HEALTH_PER_AGE_DECENNIUM[11][10] = {
 };
 
 static struct {
-    int undo_people_at_age[100];
+    int undo_people_at_age[POPULATION_AGES];
 } data;
 
 int city_population(void)
@@ -510,4 +510,14 @@ int city_population_percentage_in_villas_palaces(void)
 void city_population_reset_undo(void)
 {
     memset(data.undo_people_at_age, 0, sizeof(data.undo_people_at_age));
+}
+
+void city_population_get_undo(int ages[POPULATION_AGES])
+{
+    memcpy(ages, data.undo_people_at_age, sizeof(data.undo_people_at_age));
+}
+
+void city_population_set_undo(const int ages[POPULATION_AGES])
+{
+    memcpy(data.undo_people_at_age, ages, sizeof(data.undo_people_at_age));
 }

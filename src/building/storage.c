@@ -14,6 +14,7 @@
 #include "empire/city.h"
 #include "game/resource.h"
 #include "game/save_version.h"
+#include "game/shared_undo.h"
 #include "graphics/text.h"
 
 #define STORAGE_ARRAY_SIZE_STEP 200
@@ -31,7 +32,7 @@ static void storage_create(data_storage *storage, unsigned int position)
 
 static int storage_in_use(const data_storage *storage)
 {
-    return storage->in_use;
+    return storage->in_use || game_shared_undo_holds_storage(storage->id);
 }
 
 void building_storage_clear_all(void)
@@ -121,10 +122,20 @@ int building_storage_restore(int storage_id)
         return 0;
     }
     array_item(storages, storage_id)->in_use = 1;
+    building_storage_keep_slot(storage_id);
+    return storage_id;
+}
+
+void building_storage_keep_slot(int storage_id)
+{
     if ((unsigned int) storage_id >= storages.size) {
         storages.size = storage_id + 1;
     }
-    return storage_id;
+}
+
+void building_storage_trim(void)
+{
+    array_trim(storages);
 }
 
 int building_storage_change_building(int storage_id, int building_id)
@@ -140,7 +151,7 @@ int building_storage_change_building(int storage_id, int building_id)
 void building_storage_delete(int storage_id)
 {
     array_item(storages, storage_id)->in_use = 0;
-    array_trim(storages);
+    building_storage_trim();
 }
 
 const building_storage *building_storage_get(int storage_id)
