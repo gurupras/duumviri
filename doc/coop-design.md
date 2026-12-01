@@ -211,6 +211,14 @@ nothing for 30 seconds ends the connection. A guest whose connection died can jo
 new connection takes the place of a guest the host has not heard from for 4 seconds. A hidden or
 minimized window stops being drawn, but its shared city keeps running.
 
+**Partner cursor** (`MESSAGE_CURSOR`, either way) Each player sees the tile the other points at, tinted
+blue with the other's name above it. The city widget gives its mouse tile to `coop_share_cursor` every
+frame; a moving cursor goes out at most ten times a second, one that stays once a second, and one that
+leaves the map is sent as none. The receiver checks the tile against its map and stops showing one it has
+not heard of for 3 seconds. It is not a command: it touches nothing in the city, the hash or a recording,
+and a recording or split replay sends none. The protocol number stays, as both ends must have the same
+build to join anyway.
+
 Joining compares a fingerprint of the code both games were built from (`cmake/build_id.cmake`,
 all of `src/`), so copies built from the same code match on any computer, with or without
 version history, and others are refused. It also compares the numbering of pictures (asset names and
@@ -561,7 +569,7 @@ them, since their numbers are taken, but gain no more.)
 | 2 | Command layer, UI writes | Single-player behaves the same; window sweep passes |
 | 3 (in progress) | Host, join, snapshot, lockstep, checksum, resync, pause, shared rotation | Two instances stay in sync; guest joins mid-game |
 | 4 | Campaign, save and resume, disconnect and rejoin | A mission transition and a resume work with two players |
-| 5 | Undo (done); partner cursor, independent rotation, headless server | Optional |
+| 5 | Undo, partner cursor (done); independent rotation, headless server | Optional |
 
 Both machines must run the same build with the same `assets` folder: a run without
 the Augustus assets diverges from one with them, so the join handshake compares

@@ -73,6 +73,19 @@ int coop_is_connected(void);
 const uint8_t *coop_other_name(void);
 
 /**
+ * Tells the other player which tile this one points at, for them to see. It changes nothing in the
+ * city, and is not recorded. Call it every frame the city is shown.
+ * @param grid_offset The tile under the mouse, or 0 if the mouse is not over the map
+ */
+void coop_share_cursor(int grid_offset);
+
+/**
+ * @return The tile the other player points at, or 0 if nobody is connected, they point at no tile, or
+ * they have not moved for a few seconds
+ */
+int coop_other_cursor(void);
+
+/**
  * @return Why the last connection ended, or 0 if none has since co-op was started or closed
  */
 const char *coop_end_reason(void);

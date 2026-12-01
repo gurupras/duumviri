@@ -13,6 +13,8 @@
 #include "core/log.h"
 #include "core/random.h"
 #include "core/time.h"
+#include "map/data.h"
+#include "map/grid.h"
 #include "empire/empire.h"
 #include "game/command.h"
 #include "game/file.h"
@@ -80,6 +82,11 @@
 #define VIEW_VALUES 5 // camera x and y, scale, width and height in tiles
 // steps enough for any commands still waiting when a recorded city is left
 #define MAX_LAST_STEPS 8
+#define CURSOR_SIZE 4 // x and y, 16 bits each
+#define CURSOR_NONE 0xffff
+#define CURSOR_SEND_MILLIS 100 // how often a moving cursor is sent
+#define CURSOR_REPEAT_MILLIS 1000
+#define CURSOR_STALE_MILLIS 3000 // a cursor not heard of for this long is not shown
 
 typedef enum {
     MESSAGE_HELLO = 1, // guest: magic, protocol, game version, picture numbering, name
@@ -96,7 +103,8 @@ typedef enum {
     MESSAGE_REPLAY_OVER, // host: all of the recording has been played, state hash
     MESSAGE_FILES, // host: number of the offer, the files the next city uses
     MESSAGE_FILES_ANSWER, // guest: number of the offer, an answer, then what that answer takes
-    MESSAGE_FILE_DATA // host: which of the files, a piece of it
+    MESSAGE_FILE_DATA, // host: which of the files, a piece of it
+    MESSAGE_CURSOR // either: the tile its player points at (x, y), or none
 } message_type;
 
 typedef enum {
@@ -160,6 +168,10 @@ static struct {
     int closing; // this player is ending co-op
     int shared; // both players have had a city over this connection
     uint8_t other_name[COOP_NAME_LENGTH]; // empty until the other player has said, and if they have none
+    int cursor_sent; // the tile last sent, or -1 for none sent yet
+    time_millis cursor_sent_at;
+    int other_cursor; // the grid offset the other player points at, or 0
+    time_millis other_cursor_at;
     // host only; the first three last as long as the game is hosted
     int wait_for_guest; // the host's choice to keep time stopped until a guest has joined
     int had_guest; // a guest has had a city since hosting began
@@ -374,6 +386,8 @@ static void drop_peer(const char *reason)
         }
     }
     data.other_name[0] = 0;
+    data.other_cursor = 0;
+    data.cursor_sent = -1;
     forget_files();
     queue_free(&data.in);
     queue_free(&data.out);
@@ -1155,6 +1169,18 @@ static void receive_file_data(buffer *buf, size_t size)
     }
 }
 
+// Only a place on the map counts; whatever else is sent is taken as no cursor
+static void receive_cursor(buffer *buf)
+{
+    unsigned int x = buffer_read_u16(buf);
+    unsigned int y = buffer_read_u16(buf);
+    data.other_cursor = 0;
+    if (x < (unsigned int) map_data.width && y < (unsigned int) map_data.height) {
+        data.other_cursor = map_grid_offset(x, y);
+        data.other_cursor_at = time_get_millis();
+    }
+}
+
 static void handle_message(int type, const uint8_t *payload, size_t size)
 {
     buffer buf;
@@ -1165,6 +1191,10 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
             refuse("the one joining is not playing the recording");
         }
         return; // receiving it was enough to show the other end is there
+    }
+    if (type == MESSAGE_CURSOR && data.state == STATE_PLAYING && size == CURSOR_SIZE) {
+        receive_cursor(&buf);
+        return;
     }
     if (data.is_host) {
         if (type == MESSAGE_HELLO) {
@@ -1795,6 +1825,37 @@ int coop_is_connected(void)
 const uint8_t *coop_other_name(void)
 {
     return data.other_name;
+}
+
+void coop_share_cursor(int grid_offset)
+{
+    if (data.peer == PLATFORM_NET_INVALID || data.state != STATE_PLAYING || data.recording || is_splitting()) {
+        return;
+    }
+    time_millis now = time_get_millis();
+    // a moving cursor is sent a few times a second, one that stays once a second so it is not taken for gone
+    time_millis since = now - data.cursor_sent_at;
+    if (grid_offset == data.cursor_sent ? (!grid_offset || since < CURSOR_REPEAT_MILLIS) :
+        (grid_offset && since < CURSOR_SEND_MILLIS)) {
+        return;
+    }
+    data.cursor_sent = grid_offset;
+    data.cursor_sent_at = now;
+    uint8_t payload[CURSOR_SIZE];
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    buffer_write_u16(&buf, grid_offset ? map_grid_offset_to_x(grid_offset) : CURSOR_NONE);
+    buffer_write_u16(&buf, grid_offset ? map_grid_offset_to_y(grid_offset) : CURSOR_NONE);
+    send_message(MESSAGE_CURSOR, payload, sizeof(payload));
+}
+
+int coop_other_cursor(void)
+{
+    if (data.state != STATE_PLAYING || !data.other_cursor ||
+        time_get_millis() - data.other_cursor_at > CURSOR_STALE_MILLIS) {
+        return 0;
+    }
+    return data.other_cursor;
 }
 
 const char *coop_end_reason(void)

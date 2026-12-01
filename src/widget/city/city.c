@@ -31,6 +31,7 @@
 #include "input/scroll.h"
 #include "input/zoom.h"
 #include "input/touch.h"
+#include "net/coop.h"
 #include "map/building.h"
 #include "map/grid.h"
 #include "scenario/property.h"
@@ -645,6 +646,7 @@ static void handle_mouse(const mouse *m)
 {
     map_tile *tile = &data.current_tile;
     update_city_view_coords(m->x, m->y, tile);
+    coop_share_cursor(tile->grid_offset);
     building_construction_reset_draw_as_constructing();
     // time runs in a shared city, so a window can open over a drag and take the release of the button
     if (!m->left.is_down && !m->left.went_up) {

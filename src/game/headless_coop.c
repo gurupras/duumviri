@@ -189,6 +189,8 @@ static void wait_a_moment(void)
     while (system_get_ticks() - start < 1) {}
 }
 
+static unsigned int cursors_seen; // frames in which the other player's cursor could be seen
+
 static void frame(int number)
 {
     time_set_millis(system_get_ticks());
@@ -204,6 +206,11 @@ static void frame(int number)
     }
     if (playing && number % FRAMES_PER_DRAG_MOVE == 0) {
         move_random_drag();
+    }
+    if (coop_get_status() == COOP_PLAYING && !checking_builds) {
+        // a mouse moving over the map, which the other end must hear of and never show off the map
+        coop_share_cursor(map_grid_offset(10 + number / 4 % 20, 10));
+        cursors_seen += coop_other_cursor() != 0;
     }
     if (number % FRAMES_PER_DRAW == 0) {
         game_animation_update();
@@ -519,11 +526,12 @@ static int run_host(const headless_coop_options *options)
         printf("coop: time %s\n", waited ? "waited for the guest" : "DID NOT WAIT for the guest as chosen");
     }
     printf("coop: names %s\n", named ? "exchanged" : "NOT HANDLED as expected");
+    printf("coop: the guest's cursor was seen %u times\n", cursors_seen);
     // saved while still shared, to be resumed by another run
     int saved = !options->saves ||
         (coop_get_status() == COOP_PLAYING && game_headless_coop_saves_write(HOST_SAVE));
     unsigned int expected = (unsigned int) options->steps / options->hash_interval;
-    int ok = saved && waited && named && !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
+    int ok = saved && waited && named && (cursors_seen || !joined) && !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
         coop_matched_count() >= expected && (!options->rejoin_step || left) &&
         (!options->new_city_step || replaced) && (!options->builds || (left && coop_matched_count())) &&
         // a repair nobody asked for means the cities drifted apart by themselves
@@ -658,6 +666,10 @@ static int run_guest(const headless_coop_options *options)
     coop_close();
     if (!named) {
         printf("coop: the guest was not told the host's name\n");
+        return 1;
+    }
+    printf("coop: the host's cursor was seen %u times\n", cursors_seen);
+    if (joined && !cursors_seen) {
         return 1;
     }
     if (view_lost) {
