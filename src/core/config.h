@@ -142,6 +142,7 @@ typedef enum {
     CONFIG_COOP_ACCEPT_FILES, // whether a co-op host may send files this player lacks
     CONFIG_COOP_OWN_UNDO, // whether each player of a shared city can undo their own last build
     CONFIG_GP_FIX_SHARED_RUBBLE, // clearing a ruined wall or aqueduct leaves the record of all of them alone
+    CONFIG_GP_FIX_AQUEDUCT_REPAIR, // repairing a ruined aqueduct tile puts the aqueduct back
     CONFIG_MAX_ENTRIES
 } config_key;
 

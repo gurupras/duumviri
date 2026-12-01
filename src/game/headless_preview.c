@@ -49,6 +49,7 @@
 #include "map/terrain.h"
 #include "map/tile_values.h"
 #include "map/tiles.h"
+#include "map/water_supply.h"
 #include "window/city.h"
 #include "window/message_list.h"
 
@@ -269,8 +270,10 @@ static int start_turned_drag(building_type type, const drag *d, const building_r
 // Builds in one go, as applying a build command would
 static void build(building_type type, const drag *d)
 {
-    // a command has to bring its own rotation, whatever this player last turned theirs to
-    building_rotation_reset_rotation();
+    // a command has to bring its own rotation, whatever this player last turned theirs to: also the road
+    // direction, which choosing the next garden or temple after a build turns, and a gatehouse takes
+    building_rotation_settings own = { 0, 0, 1 };
+    building_rotation_set_settings(&own);
     start_drag(type, d);
     if (building_construction_in_progress()) {
         building_construction_place();
@@ -3222,6 +3225,200 @@ static int check_undo_shared_ruin(void)
     return failed;
 }
 
+#define RUIN_TILES 3
+
+typedef struct {
+    int tiles; // how many aqueduct tiles there are
+    int offset[GRID_SIZE * GRID_SIZE];
+    int terrain[GRID_SIZE * GRID_SIZE];
+    int image[GRID_SIZE * GRID_SIZE];
+} aqueducts;
+
+static int ground_of(int offset)
+{
+    return map_terrain_get(offset) & ~(TERRAIN_RESERVOIR_RANGE | TERRAIN_FOUNTAIN_RANGE);
+}
+
+// Every aqueduct tile as it looks with the water where it now reaches
+static void take_aqueducts(aqueducts *a)
+{
+    map_water_supply_update_reservoir_fountain();
+    int width, height;
+    map_grid_size(&width, &height);
+    a->tiles = 0;
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            int offset = map_grid_offset(x, y);
+            if (map_terrain_is(offset, TERRAIN_AQUEDUCT)) {
+                a->offset[a->tiles] = offset;
+                a->terrain[a->tiles] = ground_of(offset);
+                a->image[a->tiles] = map_image_at(offset);
+                a->tiles++;
+            }
+        }
+    }
+}
+
+// The longest straight run, up to RUIN_TILES, of aqueduct tiles with no road or highway under them
+static int pick_aqueduct_run(const aqueducts *a, drag *area, int *run)
+{
+    int best = 0;
+    for (int i = 0; i < a->tiles && best < RUIN_TILES; i++) {
+        for (int down = 0; down < 2 && best < RUIN_TILES; down++) {
+            int x = map_grid_offset_to_x(a->offset[i]);
+            int y = map_grid_offset_to_y(a->offset[i]);
+            int length = 0;
+            while (length < RUIN_TILES) {
+                int offset = map_grid_offset(x + (down ? 0 : length), y + (down ? length : 0));
+                if (!map_terrain_is(offset, TERRAIN_AQUEDUCT) ||
+                    map_terrain_is(offset, TERRAIN_ROAD | TERRAIN_HIGHWAY)) {
+                    break;
+                }
+                length++;
+            }
+            if (length > best) {
+                best = length;
+                *area = (drag) { x, y, x + (down ? 0 : length - 1), y + (down ? length - 1 : 0) };
+                for (int n = 0; n < length; n++) {
+                    run[n] = map_grid_offset(x + (down ? 0 : n), y + (down ? n : 0));
+                }
+            }
+        }
+    }
+    return best;
+}
+
+typedef enum {
+    REPAIR_ALONE,
+    REPAIR_SHARING,
+    REPAIR_DECLINED,
+    REPAIR_WITHOUT_THE_FIX
+} repair_case;
+
+// Enemies bring down a few tiles of aqueduct, which the repair tool is then dragged over
+static int try_aqueduct_repair(repair_case how, int *failed)
+{
+    static const char *NAME[] = { "alone", "sharing", "declined", "without the fix" };
+    static aqueducts before, after;
+    building_rotation_settings rotation = { 0, 0, 1 };
+    building_construction_set_shared(0);
+    if (!load_city_for(BUILDING_AQUEDUCT)) {
+        return -1;
+    }
+    take_aqueducts(&before);
+    seed = options->clock_seed * 13001u;
+    for (int attempt = 0; attempt < MAX_CANDIDATES && !before.tiles; attempt++) {
+        int x, y;
+        if (!pick_anchor(ON_OPEN_LAND, &x, &y)) {
+            break;
+        }
+        drag d;
+        random_drag(&TOOLS[3], x, y, &d);
+        build(BUILDING_AQUEDUCT, &d);
+        take_aqueducts(&before);
+    }
+    drag area;
+    int run[RUIN_TILES];
+    int length = pick_aqueduct_run(&before, &area, run);
+    if (!length) {
+        return 0;
+    }
+    unsigned int id = map_building_at(run[0]);
+    int instances = building_get(id)->subtype.instances;
+    for (int i = 0; i < length; i++) {
+        building_destroy_by_enemy(map_grid_offset_to_x(run[i]), map_grid_offset_to_y(run[i]), run[i]);
+    }
+    building_update_state();
+    int price = 0;
+    for (int i = 0; i < length; i++) {
+        if (!map_terrain_is(run[i], TERRAIN_RUBBLE) || map_building_rubble_building_id(run[i]) != id) {
+            printf("REPAIR aqueduct %s: no rubble naming it was left\n", NAME[how]);
+            (*failed)++;
+            return 1;
+        }
+        price += building_repair_cost_at(run[i]);
+    }
+    // let go of the button, the tool also takes its own price, whatever is answered
+    int fee = model_get_building(BUILDING_REPAIR_LAND)->cost;
+    int fixed = config_get(CONFIG_GP_FIX_AQUEDUCT_REPAIR);
+    config_set(CONFIG_GP_FIX_AQUEDUCT_REPAIR, how != REPAIR_WITHOUT_THE_FIX);
+    int money = city_finance_treasury();
+    const tool *repair = &TOOLS[REPAIR_TOOL];
+    if (how == REPAIR_SHARING) {
+        building_construction_set_shared(1);
+        build_as(1, repair, &area, &rotation);
+    } else {
+        building_construction_question answer =
+            how == REPAIR_DECLINED ? BUILDING_CONSTRUCTION_ASK_NOTHING : BUILDING_CONSTRUCTION_ASK_REPAIR;
+        build_with(DIRECTLY, repair, &area, &rotation, answer, 0, 0);
+    }
+    int charged = money - city_finance_treasury();
+    config_set(CONFIG_GP_FIX_AQUEDUCT_REPAIR, fixed);
+    building_construction_set_shared(0);
+
+    if (how == REPAIR_DECLINED || how == REPAIR_WITHOUT_THE_FIX) {
+        for (int i = 0; i < length; i++) {
+            if (!map_terrain_is(run[i], TERRAIN_RUBBLE) || map_terrain_is(run[i], TERRAIN_AQUEDUCT) ||
+                map_building_at(run[i])) {
+                printf("REPAIR aqueduct %s: a ruined tile changed\n", NAME[how]);
+                (*failed)++;
+            }
+        }
+        if (charged != fee || !is_record_unharmed(id, instances - length)) {
+            printf("REPAIR aqueduct %s: charged %d, or the record of all of them changed\n", NAME[how], charged);
+            (*failed)++;
+        }
+        return 1;
+    }
+    if (charged != price + fee) {
+        printf("REPAIR aqueduct %s: offered %d tiles for %d, charged %d\n", NAME[how], length, price, charged - fee);
+        (*failed)++;
+    }
+    for (int i = 0; i < length; i++) {
+        if (map_building_at(run[i]) != id || map_building_rubble_building_id(run[i])) {
+            printf("REPAIR aqueduct %s: tile %d of %d was not put back\n", NAME[how], i + 1, length);
+            (*failed)++;
+        }
+    }
+    take_aqueducts(&after);
+    if (after.tiles != before.tiles || memcmp(after.offset, before.offset, before.tiles * sizeof(int)) ||
+        memcmp(after.terrain, before.terrain, before.tiles * sizeof(int)) ||
+        memcmp(after.image, before.image, before.tiles * sizeof(int))) {
+        printf("REPAIR aqueduct %s: the aqueducts or their water are not as before the attack\n", NAME[how]);
+        (*failed)++;
+    }
+    for (int i = 0; i < 20; i++) {
+        run_tick();
+    }
+    // the city goes on by itself, and may bring down another tile of aqueduct somewhere else
+    int lost = 0, held = 1;
+    for (int i = 0; i < before.tiles; i++) {
+        lost += !map_terrain_is(before.offset[i], TERRAIN_AQUEDUCT);
+    }
+    for (int i = 0; i < length; i++) {
+        held &= map_terrain_is(run[i], TERRAIN_AQUEDUCT) && map_building_at(run[i]) == id;
+    }
+    if (!held || !is_record_unharmed(id, instances - lost)) {
+        printf("REPAIR aqueduct %s: it did not last\n", NAME[how]);
+        (*failed)++;
+    }
+    return 1;
+}
+
+static int check_aqueduct_repair(void)
+{
+    int runs = 0, failed = 0;
+    for (repair_case how = REPAIR_ALONE; how <= REPAIR_WITHOUT_THE_FIX; how++) {
+        int result = try_aqueduct_repair(how, &failed);
+        if (result < 0) {
+            return -1;
+        }
+        runs += result;
+    }
+    printf("headless: repair of a ruined aqueduct tried %d of 4 times, %d failures\n", runs, failed);
+    return failed;
+}
+
 /**
  * The other player builds next to or across a build before it is taken back: everything that the
  * build changed has to be as before it, everything else as the two left it
@@ -3434,6 +3631,11 @@ int game_headless_preview_run(const headless_options *headless)
         return 2;
     }
     build_failures += undo_failures;
+    int repair_failures = check_aqueduct_repair();
+    if (repair_failures < 0) {
+        return 2;
+    }
+    build_failures += repair_failures;
     int interface_failures = check_interface();
     if (interface_failures < 0) {
         return 2;
