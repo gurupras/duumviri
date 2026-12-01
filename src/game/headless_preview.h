@@ -15,7 +15,9 @@
  * be the same after every tick. Each drag is also played without lifting the preview, to show how
  * often that would have been noticed.
  *
- * Before that it also checks building where animals rest, and makes drags with the mouse through the
+ * Before that it also checks that each player of a shared city can undo their own last build, which
+ * then has to do exactly what undo does for a lone player, without touching what the other has built.
+ * It also checks building where animals rest, and makes drags with the mouse through the
  * city window, answering the confirmation dialog both ways: a shared city must not change before the
  * command arrives, and then has to end up like a lone player's. Every tool of the build menu is then
  * played with at random through the mouse and keys, where the city may only change through commands.

@@ -45,10 +45,13 @@
 #include "game/orientation.h"
 #include "game/resource.h"
 #include "game/settings.h"
+#include "game/shared_undo.h"
 #include "game/speed.h"
 #include "game/state.h"
+#include "game/undo.h"
 #include "graphics/window.h"
 #include "map/grid.h"
+#include "net/coop.h"
 #include "scenario/property.h"
 #include "scenario/request.h"
 #include "sound/effect.h"
@@ -770,8 +773,14 @@ static int is_build_tile(int grid_offset, building_type type)
         map_grid_is_inside(x + 1, y + 1, 1));
 }
 
-static int build(const int32_t *args)
+static int player_of(const game_command *command)
 {
+    return command->from_guest != 0;
+}
+
+static int build(const game_command *command)
+{
+    const int32_t *args = command->args;
     int type = args[GAME_COMMAND_BUILD_TYPE];
     if (!is_between(type, BUILDING_NONE + 1, BUILDING_TYPE_MAX - 1) || !building_menu_is_enabled(type) ||
         !is_build_tile(args[GAME_COMMAND_BUILD_START], type) ||
@@ -793,7 +802,7 @@ static int build(const int32_t *args)
         },
         .confirmed = args[GAME_COMMAND_BUILD_CONFIRMED]
     };
-    if (!building_construction_execute(&order)) {
+    if (!building_construction_execute(&order, player_of(command))) {
         return 0;
     }
     widget_minimap_invalidate();
@@ -907,6 +916,16 @@ static int place_race_bet(int horse, int amount)
     return 1;
 }
 
+static int undo(const game_command *command)
+{
+    if (!game_shared_undo_perform(player_of(command))) {
+        city_warning_show(WARNING_COOP_UNDO_REFUSED, NEW_WARNING_SLOT);
+        return 0;
+    }
+    widget_minimap_invalidate();
+    return 1;
+}
+
 int game_command_is_host_only(game_command_type type)
 {
     return type == GAME_COMMAND_ACCEPT_VICTORY || type == GAME_COMMAND_CONTINUE_GOVERNING ||
@@ -1008,7 +1027,7 @@ static int execute(const game_command *command)
         case GAME_COMMAND_SET_LEGION_LAYOUT:
             return set_legion_layout(arg0, arg1);
         case GAME_COMMAND_BUILD:
-            return build(command->args);
+            return build(command);
         case GAME_COMMAND_SET_MAP_ORIENTATION:
             return set_map_orientation(arg0);
         case GAME_COMMAND_PASTE_BUILDING_SETTINGS:
@@ -1036,7 +1055,13 @@ static int execute(const game_command *command)
             for (int i = 0; i < GAME_CHEAT_VALUES; i++) {
                 values[i] = command->args[1 + i];
             }
-            return game_cheat_execute(arg0, values, game_command_is_passed_on());
+            unsigned int undo_disabled = game_undo_times_disabled();
+            int done = game_cheat_execute(arg0, values, game_command_is_passed_on());
+            // as in a tick: a cheat that ends a lone player's undo, by destroying a building, ends everybody's
+            if (game_undo_times_disabled() != undo_disabled) {
+                game_shared_undo_clear();
+            }
+            return done;
         }
         case GAME_COMMAND_SET_CITY_MINT_OUTPUT:
             return set_city_mint_output(arg0, arg1);
@@ -1048,6 +1073,8 @@ static int execute(const game_command *command)
             return hold_games(arg0);
         case GAME_COMMAND_PLACE_RACE_BET:
             return place_race_bet(arg0, arg1);
+        case GAME_COMMAND_UNDO:
+            return undo(command);
         default:
             return 0;
     }
@@ -1106,6 +1133,22 @@ void game_command_issue(game_command_type type, int arg0, int arg1)
     }
     game_command command = { type, { arg0, arg1 } };
     issue(&command);
+}
+
+int game_command_can_undo(void)
+{
+    return building_construction_is_shared() ?
+        game_shared_undo_is_available(coop_is_guest()) : game_can_undo();
+}
+
+void game_command_issue_undo(void)
+{
+    if (!building_construction_is_shared()) {
+        game_undo_perform();
+        window_invalidate();
+    } else if (game_command_can_undo()) {
+        game_command_issue(GAME_COMMAND_UNDO, 0, 0);
+    }
 }
 
 void game_command_issue_toggle_pause(void)

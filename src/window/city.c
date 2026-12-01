@@ -24,7 +24,6 @@
 #include "game/settings.h"
 #include "game/state.h"
 #include "game/time.h"
-#include "game/undo.h"
 #include "widget/complex_button.h"
 #include "graphics/graphics.h"
 #include "graphics/image.h"
@@ -851,8 +850,7 @@ static void handle_hotkeys(const hotkeys *h)
         set_construction_building_type(h->building, 0);
     }
     if (h->undo) {
-        game_undo_perform();
-        window_invalidate();
+        game_command_issue_undo();
     }
     if (h->mothball_toggle) {
         int building_id = map_building_at(widget_city_current_grid_offset());

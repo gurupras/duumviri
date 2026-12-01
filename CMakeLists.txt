@@ -492,6 +492,7 @@ set(GAME_FILES
     ${PROJECT_SOURCE_DIR}/src/game/resource.c
     ${PROJECT_SOURCE_DIR}/src/game/rules.c
     ${PROJECT_SOURCE_DIR}/src/game/settings.c
+    ${PROJECT_SOURCE_DIR}/src/game/shared_undo.c
     ${PROJECT_SOURCE_DIR}/src/game/speed.c
     ${PROJECT_SOURCE_DIR}/src/game/state.c
     ${PROJECT_SOURCE_DIR}/src/game/tick.c
@@ -547,6 +548,7 @@ set(MAP_FILES
     ${PROJECT_SOURCE_DIR}/src/map/soldier_strength.c
     ${PROJECT_SOURCE_DIR}/src/map/sprite.c
     ${PROJECT_SOURCE_DIR}/src/map/terrain.c
+    ${PROJECT_SOURCE_DIR}/src/map/tile_values.c
     ${PROJECT_SOURCE_DIR}/src/map/tiles.c
     ${PROJECT_SOURCE_DIR}/src/map/water.c
     ${PROJECT_SOURCE_DIR}/src/map/water_supply.c

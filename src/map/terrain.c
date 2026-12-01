@@ -475,6 +475,17 @@ void map_terrain_restore(void)
     map_grid_copy_u32(terrain_grid_backup.items, terrain_grid.items);
 }
 
+void map_terrain_get_tile(int grid_offset, int from_backup, map_tile_values *values)
+{
+    values->terrain = (from_backup ? &terrain_grid_backup : &terrain_grid)->items[grid_offset];
+}
+
+void map_terrain_set_tile_backup(int grid_offset, const map_tile_values *values)
+{
+    const uint32_t ranges = TERRAIN_RESERVOIR_RANGE | TERRAIN_FOUNTAIN_RANGE;
+    terrain_grid_backup.items[grid_offset] = (values->terrain & ~ranges) | (terrain_grid.items[grid_offset] & ranges);
+}
+
 void map_terrain_clear(void)
 {
     map_grid_clear_u32(terrain_grid.items);

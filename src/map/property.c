@@ -192,6 +192,11 @@ int map_property_is_plaza_earthquake_or_overgrown_garden(int grid_offset)
     return bitfields_grid.items[grid_offset] & BIT_PLAZA_EARTHQUAKE_OR_OVERGROWN_GARDEN;
 }
 
+int map_property_covering_of(int bitfields)
+{
+    return bitfields & BIT_PLAZA_EARTHQUAKE_OR_OVERGROWN_GARDEN;
+}
+
 void map_property_mark_plaza_earthquake_or_overgrown_garden(int grid_offset)
 {
     bitfields_grid.items[grid_offset] |= BIT_PLAZA_EARTHQUAKE_OR_OVERGROWN_GARDEN;
@@ -283,6 +288,18 @@ void map_property_restore(void)
 {
     map_grid_copy_u16(bitfields_backup.items, bitfields_grid.items);
     map_grid_copy_u8(edge_backup.items, edge_grid.items);
+}
+
+void map_property_get_tile(int grid_offset, int from_backup, map_tile_values *values)
+{
+    values->bitfields = (from_backup ? &bitfields_backup : &bitfields_grid)->items[grid_offset];
+    values->edge = (from_backup ? &edge_backup : &edge_grid)->items[grid_offset];
+}
+
+void map_property_set_tile_backup(int grid_offset, const map_tile_values *values)
+{
+    bitfields_backup.items[grid_offset] = values->bitfields;
+    edge_backup.items[grid_offset] = values->edge;
 }
 
 void map_property_save_state(buffer *bitfields, buffer *edge)

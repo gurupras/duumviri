@@ -13,7 +13,8 @@
  * through, the steps and comparisons of each, and who gives which command.
  *
  * The commands only the host may give, and those that stop time or change its speed, are the
- * host's. The others go to the two players in turn.
+ * host's. An undo goes to whoever got the build before it, and the others go to the two players in
+ * turn. Replayed exactly, each is still applied as the command of whoever gave it in the recorded game.
  */
 
 // the most commands a recorded step may hold
@@ -25,7 +26,8 @@ typedef struct {
 } split_bytes;
 
 typedef struct {
-    game_command command; // from_guest says who gives it
+    game_command command; // as recorded
+    int by_guest; // which of the two gives it now
     int ticks_before; // ticks that had run in this city when it was applied
     uint32_t wait_millis; // how long after the last of those, or after arriving
 } split_command;

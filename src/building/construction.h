@@ -105,10 +105,11 @@ int building_construction_release(building_construction_order *order);
 /**
  * Builds what was ordered, whatever this player has selected or is previewing, which both stay as
  * they were. Shows no questions. The order has to name a type and tiles inside the map.
+ * In a shared city the player who gave the order can then undo it.
  * @return Whether the city changed. If nothing could be built it did not, unless animals resting
  *         there were told to move or vegetation had already been cleared away.
  */
-int building_construction_execute(const building_construction_order *order);
+int building_construction_execute(const building_construction_order *order, int player);
 
 int building_construction_is_shared(void);
 

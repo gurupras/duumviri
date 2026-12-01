@@ -110,6 +110,11 @@ static void issue_random_command(void)
         }
         return;
     }
+    // and each takes back what they just built now and then
+    if (!next_input(COMMANDS_PER_TURN)) {
+        game_command_issue_undo();
+        return;
+    }
     game_command_type type = tame ?
         TAME_COMMANDS[next_input(sizeof(TAME_COMMANDS) / sizeof(TAME_COMMANDS[0]))] :
         (game_command_type) next_input(GAME_COMMAND_MAX);

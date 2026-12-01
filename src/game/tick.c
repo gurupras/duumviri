@@ -39,6 +39,7 @@
 #include "figuretype/crime.h"
 #include "game/file.h"
 #include "game/settings.h"
+#include "game/shared_undo.h"
 #include "game/time.h"
 #include "game/tutorial.h"
 #include "game/undo.h"
@@ -66,6 +67,7 @@
 static void advance_year(void)
 {
     game_undo_disable();
+    game_shared_undo_clear();
     game_time_advance_year();
 
     city_message_clear_old_messages();
@@ -212,12 +214,18 @@ void game_tick_run(void)
     }
     random_generate_next();
     game_undo_reduce_time_available();
+    game_shared_undo_reduce_time_available();
+    unsigned int undo_disabled = game_undo_times_disabled();
     advance_tick();
     figure_action_handle();
     scenario_earthquake_process();
     scenario_gladiator_revolt_process();
     scenario_emperor_change_process();
     city_victory_check();
+    // whatever ends a lone player's undo, such as a house merging or a fire, ends everybody's
+    if (game_undo_times_disabled() != undo_disabled) {
+        game_shared_undo_clear();
+    }
 }
 
 void game_tick_cheat_year(void)

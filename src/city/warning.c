@@ -32,6 +32,8 @@ static const uint8_t *get_text_for_warning(warning_type type)
             return lang_get_string(17, city_view_orientation());
         case WARNING_RACE_BET_ALREADY_PLACED:
             return translation_for(TR_WARNING_RACE_BET_ALREADY_PLACED);
+        case WARNING_COOP_UNDO_REFUSED:
+            return translation_for(TR_COOP_UNDO_REFUSED);
         case WARNING_NO_MESS_HALL:
             return translation_for(TR_WARNING_NO_MESS_HALL);
         case WARNING_MAX_GRAND_TEMPLES:

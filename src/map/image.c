@@ -104,6 +104,16 @@ void map_image_restore_at(int grid_offset)
     images.items[grid_offset] = images_backup.items[grid_offset];
 }
 
+void map_image_get_tile(int grid_offset, int from_backup, map_tile_values *values)
+{
+    values->image = (from_backup ? &images_backup : &images)->items[grid_offset];
+}
+
+void map_image_set_tile_backup(int grid_offset, const map_tile_values *values)
+{
+    images_backup.items[grid_offset] = values->image;
+}
+
 void map_image_clear(void)
 {
     map_grid_clear_u32(images.items);

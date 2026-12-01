@@ -26,6 +26,7 @@
 #include "core/image.h"
 #include "figure/formation.h"
 #include "figuretype/animal.h"
+#include "game/shared_undo.h"
 #include "game/speed.h"
 #include "game/undo.h"
 #include "graphics/window.h"
@@ -795,6 +796,7 @@ void building_construction_set_shared(int shared)
 {
     preview.shared = shared;
     game_undo_set_allowed(!shared);
+    game_shared_undo_clear();
     game_speed_set_shared(shared);
     figure_animal_set_nudge_allowed(!shared);
 }
@@ -1679,7 +1681,7 @@ static void build_order(const building_construction_order *order)
     building_construction_start(x_start, y_start, order->start_grid_offset);
 }
 
-int building_construction_execute(const building_construction_order *order)
+int building_construction_execute(const building_construction_order *order, int player)
 {
     int lifted_here = !preview.lifted;
     if (lifted_here) {
@@ -1691,6 +1693,9 @@ int building_construction_execute(const building_construction_order *order)
     building_rotation_get_settings(&own_rotation);
     executing_order = 1;
     building_construction_clear_set_deferred(1);
+    if (preview.shared) {
+        game_undo_disable(); // so that only a step this order begins can be taken for its own
+    }
 
     int treasury = city_finance_treasury();
     int placed = 0;
@@ -1714,6 +1719,10 @@ int building_construction_execute(const building_construction_order *order)
         }
     }
     map_property_clear_constructing_and_deleted();
+    // before this player's preview is drawn again, which starts another step to undo
+    if (changed && preview.shared) {
+        game_shared_undo_record(player);
+    }
 
     building_construction_clear_set_deferred(0);
     executing_order = 0;

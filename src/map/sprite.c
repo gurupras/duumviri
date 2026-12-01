@@ -45,6 +45,16 @@ void map_sprite_restore(void)
     map_grid_copy_u8(sprite_backup.items, sprite.items);
 }
 
+void map_sprite_get_tile(int grid_offset, int from_backup, map_tile_values *values)
+{
+    values->sprite = (from_backup ? &sprite_backup : &sprite)->items[grid_offset];
+}
+
+void map_sprite_set_tile_backup(int grid_offset, const map_tile_values *values)
+{
+    sprite_backup.items[grid_offset] = values->sprite;
+}
+
 void map_sprite_save_state(buffer *buf, buffer *backup)
 {
     map_grid_save_state_u8(sprite.items, buf);

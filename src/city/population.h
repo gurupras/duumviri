@@ -1,6 +1,8 @@
 #ifndef CITY_POPULATION_H
 #define CITY_POPULATION_H
 
+#define POPULATION_AGES 100
+
 int city_population(void);
 int city_population_school_age(void);
 int city_population_academy_age(void);
@@ -93,5 +95,15 @@ int city_population_count_at_level(int level);
  * Resets the people that should be restored when undoing house deletion
  */
 void city_population_reset_undo(void);
+
+/**
+ * Gets the number of people of each age that undoing house deletion would restore
+ */
+void city_population_get_undo(int ages[POPULATION_AGES]);
+
+/**
+ * Sets the number of people of each age that undoing house deletion is to restore
+ */
+void city_population_set_undo(const int ages[POPULATION_AGES]);
 
 #endif // CITY_POPULATION_H

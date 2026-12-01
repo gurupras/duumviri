@@ -75,6 +75,15 @@ void map_building_set_rubble_grid_building_id(int grid_offset, unsigned int buil
     }
 }
 
+void map_building_forget_kept_rubble(unsigned int building_id)
+{
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        if (rubble_info_grid_backup.items[i] == building_id) {
+            rubble_info_grid_backup.items[i] = 0;
+        }
+    }
+}
+
 int map_building_ruins_left(unsigned int building_id)
 {
     // doesnt work for hippodromes and forts - forts shouldnt turn to rubble, hippodromes are not repairable
@@ -110,6 +119,20 @@ void map_building_restore(void)
     map_grid_copy_u32(buildings_grid_backup.items, buildings_grid.items);
     map_grid_copy_u8(damage_grid_backup.items, damage_grid.items);
     map_grid_copy_u32(rubble_info_grid_backup.items, rubble_info_grid.items);
+}
+
+void map_building_get_tile(int grid_offset, int from_backup, map_tile_values *values)
+{
+    values->building = (from_backup ? &buildings_grid_backup : &buildings_grid)->items[grid_offset];
+    values->damage = (from_backup ? &damage_grid_backup : &damage_grid)->items[grid_offset];
+    values->rubble = (from_backup ? &rubble_info_grid_backup : &rubble_info_grid)->items[grid_offset];
+}
+
+void map_building_set_tile_backup(int grid_offset, const map_tile_values *values)
+{
+    buildings_grid_backup.items[grid_offset] = values->building;
+    damage_grid_backup.items[grid_offset] = values->damage;
+    rubble_info_grid_backup.items[grid_offset] = values->rubble;
 }
 
 void map_building_clear_backup(void)

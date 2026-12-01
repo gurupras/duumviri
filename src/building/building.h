@@ -268,6 +268,12 @@ void building_delete(building *b);
 
 building *building_restore_from_undo(building *to_restore);
 
+/**
+ * Keeps a slot that has held a building within the list of buildings, so that no new building takes
+ * it while the list counts it as in use
+ */
+void building_keep_slot(unsigned int id);
+
 void building_trim(void);
 
 void building_update_state(void);

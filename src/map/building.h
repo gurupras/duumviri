@@ -5,6 +5,7 @@
 #include "building/type.h"
 #include "core/buffer.h"
 #include "game/save_version.h"
+#include "map/tile_values.h"
 
 /**
  * Returns the building at the given offset
@@ -44,6 +45,11 @@ void map_building_set_rubble_grid_building_id(int grid_offset, unsigned int buil
 
 int map_building_ruins_left(unsigned int building_id);
 
+/**
+ * Removes a building from the rubble marks that were kept before the last build
+ */
+void map_building_forget_kept_rubble(unsigned int building_id);
+
 void map_building_backup(void);
 
 /**
@@ -60,5 +66,11 @@ void map_building_save_state(buffer *buildings, buffer *damage, buffer *rubble);
 void map_building_load_state(buffer *buildings, buffer *damage, buffer *rubble, savegame_version_t version);
 
 int map_building_is_reservoir(int x, int y);
+
+/** @see map_tile_values_get */
+void map_building_get_tile(int grid_offset, int from_backup, map_tile_values *values);
+
+/** @see map_tile_values_set_backup */
+void map_building_set_tile_backup(int grid_offset, const map_tile_values *values);
 
 #endif // MAP_BUILDING_H
