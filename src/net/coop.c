@@ -8,6 +8,7 @@
 #include "city/view.h"
 #include "city/warning.h"
 #include "core/buffer.h"
+#include "core/config.h"
 #include "core/dir.h"
 #include "core/log.h"
 #include "core/random.h"
@@ -26,6 +27,7 @@
 #include "graphics/video.h"
 #include "graphics/window.h"
 #include "map/bookmark.h"
+#include "net/coop_files.h"
 #include "net/coop_name.h"
 #include "net/coop_wire.h"
 #include "net/recording_file.h"
@@ -53,7 +55,11 @@
 // the widest a message over the city may be
 #define MESSAGE_WIDTH 440
 #define HEADER_SIZE 5 // payload size and message type
-#define MAX_PAYLOAD_FROM_GUEST 256
+// the number of an offer of files and the answer to it, before one byte for each file offered
+#define FILES_ANSWER_HEADER_SIZE 5
+#define MAX_PAYLOAD_FROM_GUEST (FILES_ANSWER_HEADER_SIZE + COOP_FILES_MAX_COUNT)
+#define MAX_FILE_BYTES_WAITING (512 * 1024) // how much of the files waits to be sent at a time
+#define REASON_SIZE (COOP_FILES_MAX_PATH + 80) // room to name a file in why a connection ended
 #define MAX_PAYLOAD_FROM_HOST (32 * 1024 * 1024)
 // far more than a player can give while the guest is behind; if it ever fills, the guest is parted with
 #define MAX_QUEUED_COMMANDS 16384
@@ -87,8 +93,24 @@ typedef enum {
     MESSAGE_HOLD, // host: the city stands still until the next one
     MESSAGE_WELCOME, // host: its name, in answer to a hello it accepts
     MESSAGE_REPLAY, // guest, after its hello: which recording it is playing again with the host
-    MESSAGE_REPLAY_OVER // host: all of the recording has been played, state hash
+    MESSAGE_REPLAY_OVER, // host: all of the recording has been played, state hash
+    MESSAGE_FILES, // host: number of the offer, the files the next city uses
+    MESSAGE_FILES_ANSWER, // guest: number of the offer, an answer, then what that answer takes
+    MESSAGE_FILE_DATA // host: which of the files, a piece of it
 } message_type;
+
+typedef enum {
+    FILES_TAKEN, // then one byte for each file offered, set for those to send
+    FILES_DECLINED, // lacking some and not accepting any: then which is the first
+    FILES_DIFFER // another campaign of the same name is in the way: then which file shows it
+} files_answer;
+
+typedef enum {
+    FILES_NOT_OFFERED, // the guest has yet to hear what the city uses
+    FILES_OFFERED, // waiting for its answer
+    FILES_SENDING,
+    FILES_SETTLED // the guest has them
+} files_state;
 
 typedef enum {
     STATE_OFF,
@@ -134,7 +156,7 @@ static struct {
     int has_rules; // host: this guest has been given rules
     int quick_repairs;
     uint32_t repairs;
-    char end_reason[160]; // why the last connection ended
+    char end_reason[REASON_SIZE]; // why the last connection ended
     int closing; // this player is ending co-op
     int shared; // both players have had a city over this connection
     uint8_t other_name[COOP_NAME_LENGTH]; // empty until the other player has said, and if they have none
@@ -147,6 +169,15 @@ static struct {
     int map_seen; // the host has been on the map of the current city
     int guest_kept_out; // a guest waits for the host to go back to the map
     uint8_t rules[GAME_RULES_SIZE]; // host: the rules this guest plays by
+    // what a city uses that did not come with the game
+    struct {
+        files_state state; // host
+        coop_file_list list; // as offered by the host, for the city at hand
+        coop_file_list confirmed; // host: what this guest is known to have
+        uint32_t offer; // the number of the last one
+        int receiving; // guest
+        char refusal[REASON_SIZE]; // why the guest cannot have the city
+    } files;
     int recording; // a host with a file in the guest's place
     int replaying; // a guest with a file in the host's place
     char recording_path[FILE_NAME_MAX + 64]; // a folder and a name in it
@@ -234,12 +265,11 @@ static void prepare_to_load(void)
     building_construction_lift_preview();
 }
 
-// Back to playing alone: commands apply as they are given again, and this player's own rules count
-static void play_alone(void)
+// From now on commands apply as they are given; on the host, those still waiting apply first
+static void apply_commands_at_once(void)
 {
     game_command_set_handler(0);
     if (data.is_host) {
-        // what was waiting to be applied still is
         if (data.num_commands) {
             building_construction_lift_preview();
         }
@@ -248,6 +278,12 @@ static void play_alone(void)
         }
     }
     data.num_commands = 0;
+}
+
+// Back to playing alone: commands apply as they are given again, and this player's own rules count
+static void play_alone(void)
+{
+    apply_commands_at_once();
     data.repairing = 0;
     data.replaced = 0;
     data.shared = 0;
@@ -301,17 +337,36 @@ static void end_split(coop_split_status status)
     split_replay_close();
 }
 
+static void forget_files(void)
+{
+    // both read the list, so they end first
+    coop_files_send_stop();
+    coop_files_receive_stop();
+    coop_files_clear(&data.files.list);
+    coop_files_clear(&data.files.confirmed);
+    data.files.state = FILES_NOT_OFFERED;
+    data.files.receiving = 0;
+    data.files.refusal[0] = 0;
+}
+
 static void drop_peer(const char *reason)
 {
     if (data.peer == PLATFORM_NET_INVALID) {
         return;
     }
+    // however the connection then ends, files that could not be had are why
+    int lacks_files = data.files.refusal[0] != 0;
+    if (lacks_files) {
+        reason = data.files.refusal;
+    }
     log_info("Co-op: connection ended:", reason, (int) data.step);
     snprintf(data.end_reason, sizeof(data.end_reason), "%s", reason);
     platform_net_close(data.peer);
     data.peer = PLATFORM_NET_INVALID;
-    // only someone who was sharing the city needs to hear that it ended
-    if (!data.closing && data.shared) {
+    // otherwise only someone who was sharing the city needs to hear that it ended
+    if (!data.closing && lacks_files) {
+        tell_player(data.is_host ? TR_COOP_GUEST_LACKS_FILES : TR_COOP_FILES_NEEDED);
+    } else if (!data.closing && data.shared) {
         if (data.is_host) {
             tell_player_about_other(TR_COOP_NAMED_LEFT, TR_COOP_GUEST_LEFT);
         } else {
@@ -319,6 +374,7 @@ static void drop_peer(const char *reason)
         }
     }
     data.other_name[0] = 0;
+    forget_files();
     queue_free(&data.in);
     queue_free(&data.out);
     data.state = data.is_host ? STATE_LISTENING : STATE_OFF;
@@ -729,6 +785,10 @@ static void receive_snapshot(const uint8_t *payload, size_t size)
         drop_peer("unexpected city");
         return;
     }
+    // files still on their way, or lacking, were for a city that is gone
+    coop_files_receive_stop();
+    data.files.receiving = 0;
+    data.files.refusal[0] = 0;
     if (!load_city(payload, size)) {
         drop_peer("unable to load the city");
         return;
@@ -958,6 +1018,141 @@ static void receive_replay_over(buffer *buf)
     }
 }
 
+// What a city uses has all reached the guest
+static void settle_files(void)
+{
+    coop_files_send_stop();
+    coop_files_clear(&data.files.confirmed);
+    data.files.confirmed = data.files.list;
+    memset(&data.files.list, 0, sizeof(data.files.list));
+    data.files.state = FILES_SETTLED;
+}
+
+static void receive_files_answer(buffer *buf, size_t size)
+{
+    uint32_t offer = buffer_read_u32(buf);
+    int answer = buffer_read_u8(buf);
+    if (data.files.state != FILES_OFFERED || offer != data.files.offer) {
+        return; // about a city that has since been replaced
+    }
+    uint32_t count = data.files.list.count;
+    if (answer == FILES_TAKEN && size == FILES_ANSWER_HEADER_SIZE + (size_t) count) {
+        const uint8_t *wanted = buf->data + FILES_ANSWER_HEADER_SIZE;
+        if (!memchr(wanted, 1, count)) {
+            settle_files();
+        } else if (coop_files_send_start(&data.files.list, wanted)) {
+            data.files.state = FILES_SENDING;
+            tell_player(TR_COOP_SENDING_FILES);
+        } else {
+            drop_peer("out of memory");
+        }
+        return;
+    }
+    uint32_t index = size == FILES_ANSWER_HEADER_SIZE + 4 ? buffer_read_u32(buf) : count;
+    if ((answer != FILES_DECLINED && answer != FILES_DIFFER) || index >= count) {
+        drop_peer("broken answer about files");
+        return;
+    }
+    // named from the host's own list: the guest's words are not shown
+    char name[COOP_FILES_MAX_PATH];
+    coop_files_get_name(&data.files.list, (int) index, name);
+    snprintf(data.files.refusal, sizeof(data.files.refusal), answer == FILES_DECLINED ?
+        "the other player does not have: %s" : "the other player has a different: %s", name);
+    drop_peer(data.files.refusal);
+}
+
+static void answer_files(files_answer answer, const void *rest, size_t size)
+{
+    static uint8_t payload[MAX_PAYLOAD_FROM_GUEST];
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    buffer_write_u32(&buf, data.files.offer);
+    buffer_write_u8(&buf, answer);
+    buffer_write_raw(&buf, rest, size);
+    send_message(MESSAGE_FILES_ANSWER, payload, FILES_ANSWER_HEADER_SIZE + size);
+}
+
+// The guest cannot have the city. It says so, and the host then ends the connection
+static void refuse_files(files_answer answer, int first, int others)
+{
+    char name[COOP_FILES_MAX_PATH];
+    coop_files_get_name(&data.files.list, first, name);
+    if (answer == FILES_DIFFER) {
+        snprintf(data.files.refusal, sizeof(data.files.refusal),
+            "yours differs from the host's, move it away first: %s", name);
+    } else if (others) {
+        snprintf(data.files.refusal, sizeof(data.files.refusal),
+            "first get these from the host: %s and %d more", name, others);
+    } else {
+        snprintf(data.files.refusal, sizeof(data.files.refusal), "first get this from the host: %s", name);
+    }
+    log_info("Co-op: unable to take the city:", data.files.refusal, 0);
+    uint8_t index[4];
+    buffer buf;
+    buffer_init(&buf, index, sizeof(index));
+    buffer_write_u32(&buf, first);
+    answer_files(answer, index, sizeof(index));
+}
+
+// What the host's next city uses: this player takes what is lacking, if they allow that
+static void receive_files(const uint8_t *payload, size_t size)
+{
+    if ((data.state != STATE_GREETING && data.state != STATE_PLAYING) || data.files.refusal[0] || size < 4) {
+        drop_peer("unexpected files");
+        return;
+    }
+    // whatever was still arriving was for a city that is gone
+    coop_files_receive_stop();
+    data.files.receiving = 0;
+    buffer buf;
+    buffer_init(&buf, (void *) payload, 4);
+    data.files.offer = buffer_read_u32(&buf);
+    buffer_init(&buf, (void *) (payload + 4), size - 4);
+    if (!coop_files_read_list(&buf, &data.files.list)) {
+        drop_peer("the host offered files that cannot be accepted");
+        return;
+    }
+    int count = data.files.list.count;
+    uint8_t *wanted = calloc(count + 1, 1);
+    if (!wanted) {
+        drop_peer("out of memory");
+        return;
+    }
+    int first;
+    int others;
+    coop_files_state found = coop_files_check(&data.files.list, wanted, &first, &others);
+    if (found == COOP_FILES_DIFFERENT) {
+        refuse_files(FILES_DIFFER, first, others);
+    } else if (found == COOP_FILES_MISSING && !config_get(CONFIG_COOP_ACCEPT_FILES)) {
+        refuse_files(FILES_DECLINED, first, others);
+    } else if (found == COOP_FILES_MISSING && !coop_files_receive_start(&data.files.list, wanted)) {
+        drop_peer("unable to receive the host's files");
+    } else {
+        if (found == COOP_FILES_MISSING) {
+            data.files.receiving = 1;
+            tell_player(TR_COOP_RECEIVING_FILES);
+        }
+        answer_files(FILES_TAKEN, wanted, count);
+    }
+    free(wanted);
+}
+
+static void receive_file_data(buffer *buf, size_t size)
+{
+    if (!data.files.receiving || size < 4) {
+        drop_peer("unexpected file");
+        return;
+    }
+    uint32_t index = buffer_read_u32(buf);
+    coop_files_receive_result result = coop_files_receive((int) index, buf->data + 4, size - 4);
+    if (result == COOP_FILES_RECEIVE_FAILED) {
+        drop_peer("unable to receive the host's files");
+    } else if (result == COOP_FILES_RECEIVE_DONE) {
+        data.files.receiving = 0;
+        log_info("Co-op: received the files", 0, 0);
+    }
+}
+
 static void handle_message(int type, const uint8_t *payload, size_t size)
 {
     buffer buf;
@@ -972,6 +1167,8 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
     if (data.is_host) {
         if (type == MESSAGE_HELLO) {
             receive_hello(&buf, size);
+        } else if (type == MESSAGE_FILES_ANSWER && size >= FILES_ANSWER_HEADER_SIZE) {
+            receive_files_answer(&buf, size);
         } else if (type == MESSAGE_REPLAY && is_splitting() && !data.split.ready &&
             data.state == STATE_LOADING && size == 8) {
             receive_replay(&buf);
@@ -993,6 +1190,10 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
             receive_snapshot(payload, size);
         } else if (type == MESSAGE_STEP) {
             receive_step(&buf, size);
+        } else if (type == MESSAGE_FILES) {
+            receive_files(payload, size);
+        } else if (type == MESSAGE_FILE_DATA) {
+            receive_file_data(&buf, size);
         } else if (type == MESSAGE_WELCOME && data.state == STATE_GREETING && size == COOP_NAME_WIRE_SIZE) {
             coop_name_read(data.other_name, (const char *) payload);
         } else if (type == MESSAGE_HOLD && data.state == STATE_PLAYING && !size) {
@@ -1170,11 +1371,81 @@ static int hold_time(void)
     return 1;
 }
 
+static int files_are_under_way(void)
+{
+    return data.files.state == FILES_OFFERED || data.files.state == FILES_SENDING;
+}
+
+// Tells the guest what the city in front of the host uses, unless that is nothing new
+static void offer_files(void)
+{
+    coop_files_collect(&data.files.list);
+    if (!data.files.list.count || coop_files_are_same(&data.files.list, &data.files.confirmed)) {
+        data.files.state = FILES_SETTLED;
+        return;
+    }
+    size_t size = 4 + coop_files_list_size(&data.files.list);
+    uint8_t *payload = malloc(size);
+    if (!payload) {
+        drop_peer("out of memory");
+        return;
+    }
+    buffer buf;
+    buffer_init(&buf, payload, size);
+    buffer_write_u32(&buf, ++data.files.offer);
+    coop_files_write_list(&buf, &data.files.list);
+    data.files.state = FILES_OFFERED;
+    send_message(MESSAGE_FILES, payload, size);
+    free(payload);
+}
+
+// Files can take long, so the host plays on meanwhile, and the city goes out as it is by then.
+// Returns whether time was stopped to wait for a first guest.
+static int play_on_while_sending(void)
+{
+    // a drag begun in a shared city cannot be finished as one begun alone
+    if (building_construction_is_shared() && building_construction_in_progress()) {
+        building_construction_cancel();
+    }
+    apply_commands_at_once();
+    building_construction_set_shared(0);
+    // a guest who was there before the map was is waited for like one yet to come
+    if (data.had_guest || data.arrived) {
+        return 0;
+    }
+    data.arrived = 1;
+    return hold_time();
+}
+
+// Passes on more of the files, as fast as the connection takes them
+static void send_files(void)
+{
+    static uint8_t payload[4 + COOP_FILES_CHUNK_SIZE];
+    while (data.peer != PLATFORM_NET_INVALID && data.out.size < MAX_FILE_BYTES_WAITING) {
+        int index;
+        size_t size;
+        coop_files_send_result result = coop_files_send_next(&index, payload + 4, &size);
+        if (result == COOP_FILES_SEND_FAILED) {
+            drop_peer("unable to read a file to send");
+            return;
+        }
+        if (result == COOP_FILES_SEND_DONE) {
+            log_info("Co-op: sent the files", 0, 0);
+            settle_files();
+            return;
+        }
+        buffer buf;
+        buffer_init(&buf, payload, 4);
+        buffer_write_u32(&buf, index);
+        send_message(MESSAGE_FILE_DATA, payload, 4 + size);
+    }
+}
+
 // A guest gets the city only while the host is on the map, so a host looking at something else is told
 static void watch_for_kept_out_guest(void)
 {
     int kept_out = data.state == STATE_LOADING && !data.snapshot_hash && data.map_seen &&
-        !window_is(WINDOW_CITY);
+        !files_are_under_way() && !window_is(WINDOW_CITY);
     if (kept_out != data.guest_kept_out) {
         data.guest_kept_out = kept_out;
         window_invalidate();
@@ -1412,14 +1683,30 @@ static int run_session(int ticks)
         }
         watch_for_kept_out_guest();
     }
+    int sending_files = 0;
     if (data.is_host && data.state == STATE_LOADING) {
-        // a recorded city goes out whatever the host is looking at
-        if (!data.snapshot_hash &&
-            (is_splitting() && !data.repairing ? data.split.ready : window_is(WINDOW_CITY))) {
-            start_snapshot();
+        if (data.files.state == FILES_SENDING) {
+            send_files();
         }
-        // the city stands still until both have it
-        ticks = 0;
+        // a recorded city goes out whatever the host is looking at
+        if (data.state == STATE_LOADING && !data.snapshot_hash &&
+            (is_splitting() && !data.repairing ? data.split.ready : window_is(WINDOW_CITY))) {
+            // a recording has no guest to ask, and two who play one again each bring their own files
+            if (!data.recording && !is_splitting() && data.files.state == FILES_NOT_OFFERED) {
+                offer_files();
+                if (files_are_under_way()) {
+                    held_now |= play_on_while_sending();
+                }
+            }
+            if (data.state == STATE_LOADING && !files_are_under_way()) {
+                start_snapshot();
+            }
+        }
+        sending_files = data.state == STATE_LOADING && files_are_under_way();
+        // once the city is on its way, it stands still until both have it
+        if (!sending_files) {
+            ticks = 0;
+        }
     } else if (data.is_host && data.state == STATE_PLAYING && is_splitting()) {
         run_split_host(ticks);
     } else if (data.is_host && data.state == STATE_PLAYING) {
@@ -1447,7 +1734,8 @@ static int run_session(int ticks)
     }
     // without a guest, or before one has connected properly, the host plays as usual, though
     // ticks counted for a frame in which time was stopped are dropped
-    return !data.is_host || data.state == STATE_LOADING || data.state == STATE_PLAYING || held_now;
+    return !data.is_host || (data.state == STATE_LOADING && !sending_files) || data.state == STATE_PLAYING ||
+        held_now;
 }
 
 int coop_city_is_borrowed(void)
@@ -1462,6 +1750,11 @@ void coop_city_replaced(void)
         // another city, or none: what was done on arriving at the last one is to be done again
         data.arrived = 0;
         data.map_seen = 0;
+        if (data.is_host) {
+            // the next city may use other files
+            coop_files_send_stop();
+            data.files.state = FILES_NOT_OFFERED;
+        }
     }
     if (!data.is_host || data.loading_snapshot || is_splitting() ||
         (data.state != STATE_LOADING && data.state != STATE_PLAYING) ||
@@ -1509,6 +1802,17 @@ const char *coop_end_reason(void)
 int coop_is_preparing_city(void)
 {
     return data.is_host && data.state == STATE_LOADING && !data.snapshot_hash;
+}
+
+int coop_files_progress(void)
+{
+    if (data.state == STATE_OFF) {
+        return -1;
+    }
+    if (data.files.receiving) {
+        return coop_files_receive_percent();
+    }
+    return data.is_host && data.files.state == FILES_SENDING ? coop_files_send_percent() : -1;
 }
 
 int coop_is_guest(void)

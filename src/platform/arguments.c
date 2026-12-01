@@ -102,6 +102,9 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->coop_split = 0;
     output_args->coop_realistic = 0;
     output_args->coop_hurry = 1;
+    output_args->coop_campaign = 0;
+    output_args->coop_new_campaign = 0;
+    output_args->coop_no_files = 0;
     output_args->headless_fixtures = 0;
     output_args->headless_fuzz_events = 0;
     output_args->headless_fuzz_seed = 1;
@@ -198,6 +201,12 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->coop_realistic = 1;
         } else if (strcmp(argv[i], "--hurry") == 0 && i + 1 < argc) {
             output_args->coop_hurry = strtol(argv[++i], 0, 10);
+        } else if (strcmp(argv[i], "--campaign") == 0 && i + 1 < argc) {
+            output_args->coop_campaign = argv[++i];
+        } else if (strcmp(argv[i], "--new-campaign") == 0 && i + 1 < argc) {
+            output_args->coop_new_campaign = argv[++i];
+        } else if (strcmp(argv[i], "--no-files") == 0) {
+            output_args->coop_no_files = 1;
         } else if (strcmp(argv[i], "--new-city") == 0 && i + 1 < argc) {
             output_args->coop_new_city_step = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--sweep") == 0) {
@@ -274,6 +283,8 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         print_log("          [--builds] on both has the guest place and demolish everything the build menu offers");
         print_log("          [--tame] on both keeps the random input mild, so that the city stays alive");
         print_log("          [--wait] on the host checks that time can wait for the guest");
+        print_log("          [--campaign NAME] on the host puts the city in this campaign, [--new-campaign NAME]");
+        print_log("          the replaced one in another; [--no-files] on the guest takes no files from the host");
         print_log("--record FILE, --replay FILE");
         print_log("          With --headless, records a test game played alone, or replays a recording and");
         print_log("          compares the cities. --desync STEP and --new-city STEP work with --record too");

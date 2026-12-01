@@ -2460,6 +2460,13 @@ static translation_string all_strings[] = {
     {TR_COOP_RECORDING_CITY, "Recording this city"},
     {TR_COOP_RECORDING_SAVED, "Recording saved"},
     {TR_COOP_REPLAY_OVER, "The recorded game is over. The city is yours now"},
+    {TR_COOP_ACCEPT_FILES, "Accept maps and videos the host sends"},
+    {TR_COOP_SENDING_FILES, "Sending the other player the files this city uses"},
+    {TR_COOP_RECEIVING_FILES, "Receiving the files this city uses from the host"},
+    {TR_COOP_SENDING_PROGRESS, "Files sent:"},
+    {TR_COOP_RECEIVING_PROGRESS, "Files received:"},
+    {TR_COOP_FILES_NEEDED, "You lack files the city uses. See File, Play together"},
+    {TR_COOP_GUEST_LACKS_FILES, "The other player lacks files. See File, Play together"},
     {TR_WARNING_RACE_BET_ALREADY_PLACED, "A bet has already been placed on this race."}
 };
 

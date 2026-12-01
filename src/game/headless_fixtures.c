@@ -27,6 +27,7 @@
 #include "game/campaign.h"
 #include "game/cheats.h"
 #include "game/command.h"
+#include "game/headless_fixtures_files.h"
 #include "game/resource.h"
 #include "game/tick.h"
 #include "game/time.h"
@@ -772,6 +773,7 @@ int game_headless_fixtures_apply(int print)
     set_up_victory();
     set_up_cheats();
     check_campaign_files_not_needed();
+    require("files shared between players", game_headless_fixtures_check_files());
     fflush(stdout);
     return !data.failed;
 }

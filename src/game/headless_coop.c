@@ -15,6 +15,7 @@
 #include "empire/empire.h"
 #include "game/animation.h"
 #include "game/command.h"
+#include "game/campaign.h"
 #include "game/file.h"
 #include "game/headless_coop_builds.h"
 #include "game/headless_coop_saves.h"
@@ -377,17 +378,29 @@ static void lag_while_guest_rejoins(void)
     while (system_get_ticks() - start < LAG_MILLIS) {}
 }
 
+static int load_host_city(const headless_coop_options *options, const char *campaign)
+{
+    if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
+        fprintf(stderr, "coop: unable to load %s\n", options->save_file);
+        return 0;
+    }
+    if (campaign && !game_campaign_load(campaign)) {
+        fprintf(stderr, "coop: unable to load the campaign %s\n", campaign);
+        return 0;
+    }
+    window_city_show();
+    return 1;
+}
+
 static int run_host(const headless_coop_options *options)
 {
     // as from the menu: the host waits for the guest first, then loads a game
     if (options->saves && !coop_host(options->host_address)) {
         return 2;
     }
-    if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
-        fprintf(stderr, "coop: unable to load %s\n", options->save_file);
+    if (!load_host_city(options, options->campaign)) {
         return 2;
     }
-    window_city_show();
     if (options->saves) {
         game_headless_coop_saves_print("loaded");
     }
@@ -427,10 +440,9 @@ static int run_host(const headless_coop_options *options)
         }
         if (options->new_city_step && !replaced && coop_get_status() == COOP_PLAYING &&
             coop_step_count() >= (unsigned int) options->new_city_step) {
-            if (game_file_load_saved_game(options->save_file) != FILE_LOAD_SUCCESS) {
+            if (!load_host_city(options, options->new_campaign ? options->new_campaign : options->campaign)) {
                 break;
             }
-            window_city_show();
             replaced = 1;
             reloading = 1;
         }
@@ -562,6 +574,7 @@ static void change_own_view(uint8_t *view)
 static int run_guest(const headless_coop_options *options)
 {
     change_own_rules();
+    config_set(CONFIG_COOP_ACCEPT_FILES, !options->no_files);
     if (options->saves) {
         game_headless_coop_saves_note_own();
     }
