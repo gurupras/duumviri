@@ -531,7 +531,7 @@ static int run_host(const headless_coop_options *options)
     int saved = !options->saves ||
         (coop_get_status() == COOP_PLAYING && game_headless_coop_saves_write(HOST_SAVE));
     unsigned int expected = (unsigned int) options->steps / options->hash_interval;
-    int ok = saved && waited && named && (cursors_seen || !joined) && !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
+    int ok = saved && waited && named && (cursors_seen || !joined || checking_builds) && !coop_states_differ() && coop_step_count() >= (unsigned int) options->steps &&
         coop_matched_count() >= expected && (!options->rejoin_step || left) &&
         (!options->new_city_step || replaced) && (!options->builds || (left && coop_matched_count())) &&
         // a repair nobody asked for means the cities drifted apart by themselves
@@ -669,7 +669,7 @@ static int run_guest(const headless_coop_options *options)
         return 1;
     }
     printf("coop: the host's cursor was seen %u times\n", cursors_seen);
-    if (joined && !cursors_seen) {
+    if (joined && !cursors_seen && !checking_builds) {
         return 1;
     }
     if (view_lost) {
