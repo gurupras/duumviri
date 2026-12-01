@@ -325,6 +325,8 @@ void game_undo_perform(void)
             map_building_restore();
             map_sprite_restore();
             restore_map_images();
+            // boats would otherwise go on treating the tiles as a bridge
+            map_routing_update_water();
         } else if (data.type == BUILDING_PLAZA || data.type == BUILDING_GARDENS ||
             data.type == BUILDING_OVERGROWN_GARDENS) {
             map_terrain_restore();
