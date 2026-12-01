@@ -1192,8 +1192,11 @@ static void handle_message(int type, const uint8_t *payload, size_t size)
         }
         return; // receiving it was enough to show the other end is there
     }
-    if (type == MESSAGE_CURSOR && data.state == STATE_PLAYING && size == CURSOR_SIZE) {
-        receive_cursor(&buf);
+    if (type == MESSAGE_CURSOR && size == CURSOR_SIZE) {
+        // one sent just before a city is replaced arrives while this end is not playing, and is of no use
+        if (data.state == STATE_PLAYING && !data.repairing && !data.replaced) {
+            receive_cursor(&buf);
+        }
         return;
     }
     if (data.is_host) {
