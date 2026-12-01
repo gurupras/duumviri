@@ -32,6 +32,7 @@
 #include "graphics/graphics.h"
 #include "graphics/image.h"
 #include "graphics/renderer.h"
+#include "graphics/text.h"
 #include "graphics/weather.h"
 #include "graphics/window.h"
 #include "input/scroll.h"
@@ -39,6 +40,7 @@
 #include "map/building.h"
 #include "map/figure.h"
 #include "map/grid.h"
+#include "net/coop.h"
 #include "map/image.h"
 #include "map/property.h"
 #include "map/sprite.h"
@@ -88,6 +90,7 @@ static struct {
     const city_overlay *overlay;
 
     float scale;
+    int partner_cursor;
 } draw_context;
 
 static void init_draw_context(int selected_figure_id, pixel_coordinate *figure_coord, int highlighted_formation)
@@ -106,6 +109,7 @@ static void init_draw_context(int selected_figure_id, pixel_coordinate *figure_c
     draw_context.selected_figure_coord = figure_coord;
     draw_context.highlighted_formation = highlighted_formation;
     draw_context.scale = city_view_get_scale() / 100.0f;
+    draw_context.partner_cursor = coop_other_cursor();
     draw_context.overlay = city_overlay_get();
 
     if (draw_context.overlay->type == OVERLAY_NONE) {
@@ -1236,6 +1240,23 @@ static void draw_elevated_figures(int x, int y, int grid_offset)
     }
 }
 
+// Where the other player of a shared city points: the tile tinted, and their name above it
+static void draw_partner_cursor(int x, int y, int grid_offset)
+{
+    if (grid_offset <= 0 || grid_offset != draw_context.partner_cursor) {
+        return;
+    }
+    image_draw_isometric_footprint(image_group(GROUP_TERRAIN_FLAT_TILE), x, y, COLOR_MASK_BLUE, draw_context.scale);
+    const uint8_t *name = coop_other_name();
+    if (*name) {
+        // this view's pixels are drawn smaller or larger on screen by the zoom
+        float shown = 1.0f / draw_context.scale;
+        int width = (int) (text_get_width(name, FONT_SMALL_PLAIN) * shown);
+        text_draw_scaled(name, (int) (x * shown) + ((int) (58 * shown) - width) / 2, (int) ((y - 14) * shown),
+            FONT_SMALL_PLAIN, COLOR_WHITE, shown);
+    }
+}
+
 static void draw_hippodrome_ornaments(int x, int y, int grid_offset)
 {
     if (!map_property_is_draw_tile(grid_offset)) {
@@ -1396,6 +1417,9 @@ void city_draw(int selected_figure_id, pixel_coordinate *figure_coord, const map
             draw_hippodrome_ornaments,
             0
         );
+        if (draw_context.partner_cursor) {
+            city_view_foreach_valid_map_tile(draw_partner_cursor);
+        }
     } else {
         city_view_foreach_valid_map_tile(deletion_draw_terrain_top);
         city_view_foreach_valid_map_tile(deletion_draw_figures_animations);
