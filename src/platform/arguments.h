@@ -38,6 +38,9 @@ typedef struct {
     const char *coop_split;
     int coop_realistic;
     int coop_hurry;
+    const char *coop_campaign;
+    const char *coop_new_campaign;
+    int coop_no_files;
     int headless_fixtures;
     int headless_fuzz_events;
     int headless_fuzz_seed;

@@ -139,6 +139,7 @@ typedef enum {
     CONFIG_UI_SHOW_OUTSKIRTS_DESIRABILITY,
     CONFIG_UI_SCROLL_LEGACY_SCROLLBAR,
     CONFIG_FIX_EMPIRE_MAP_DIMENSIONS,
+    CONFIG_COOP_ACCEPT_FILES, // whether a co-op host may send files this player lacks
     CONFIG_MAX_ENTRIES
 } config_key;
 

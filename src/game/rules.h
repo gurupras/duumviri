@@ -8,7 +8,10 @@
  * The settings that change how the city behaves: difficulty, gods and the gameplay options.
  * In a shared city every copy uses the host's, without touching the player's own settings.
  */
-#define GAME_RULES_SIZE (4 * (CONFIG_MAX_ENTRIES + 2))
+// Rules are laid out with room for this many options, however many the config has: the size of a city
+// on its way to the other player, and in a recording, depends on it
+#define GAME_RULES_VALUES 135
+#define GAME_RULES_SIZE (4 * (GAME_RULES_VALUES + 2))
 
 /**
  * Writes this player's own rules, GAME_RULES_SIZE bytes

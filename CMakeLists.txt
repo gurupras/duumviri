@@ -485,6 +485,7 @@ set(GAME_FILES
     ${PROJECT_SOURCE_DIR}/src/game/headless_coop_builds.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_coop_saves.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_fixtures.c
+    ${PROJECT_SOURCE_DIR}/src/game/headless_fixtures_files.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_fuzz.c
     ${PROJECT_SOURCE_DIR}/src/game/mission.c
     ${PROJECT_SOURCE_DIR}/src/game/orientation.c
@@ -500,6 +501,7 @@ set(GAME_FILES
 )
 set(NET_FILES
     ${PROJECT_SOURCE_DIR}/src/net/coop.c
+    ${PROJECT_SOURCE_DIR}/src/net/coop_files.c
     ${PROJECT_SOURCE_DIR}/src/net/coop_name.c
     ${PROJECT_SOURCE_DIR}/src/net/coop_wire.c
     ${PROJECT_SOURCE_DIR}/src/net/recording_file.c

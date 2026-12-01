@@ -21,6 +21,9 @@ typedef struct {
     const char *split_file; // both: play this recording again between them
     int realistic; // host: see coop_split_replay_start()
     int hurry; // both
+    const char *campaign; // host: the campaign the city belongs to
+    const char *new_campaign; // host: the campaign of the city that replaces it, if another
+    int no_files; // guest: takes no files from the host
 } headless_coop_options;
 
 /**

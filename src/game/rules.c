@@ -54,6 +54,9 @@ static const config_key RULES[] = {
 
 #define NUM_RULES (sizeof(RULES) / sizeof(RULES[0]))
 
+// fails to compile if the rules outgrow their room
+typedef char rules_fit_their_room[NUM_RULES <= GAME_RULES_VALUES ? 1 : -1];
+
 void game_rules_write(buffer *buf)
 {
     buffer_write_i32(buf, setting_own_difficulty());
@@ -62,7 +65,7 @@ void game_rules_write(buffer *buf)
         buffer_write_i32(buf, config_get_own(RULES[i]));
     }
     // the rest of the block is unused
-    for (unsigned int i = NUM_RULES; i < CONFIG_MAX_ENTRIES; i++) {
+    for (unsigned int i = NUM_RULES; i < GAME_RULES_VALUES; i++) {
         buffer_write_i32(buf, 0);
     }
 }

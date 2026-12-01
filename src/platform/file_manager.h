@@ -116,6 +116,14 @@ int platform_file_manager_close_file(FILE *stream);
 int platform_file_manager_remove_file(const char *filename);
 
 /**
+ * Gives a file or directory another name, on the same drive
+ * @param from The file or directory to rename
+ * @param to Its new full name, which should not exist yet: what happens otherwise varies
+ * @return 1 if it was renamed, 0 otherwise
+ */
+int platform_file_manager_rename(const char *from, const char *to);
+
+/**
  * Creates a directory
  * @param name The full path to the new directory
  * @param location The base location to create the directory. The game won't attempt to create the directories in location.

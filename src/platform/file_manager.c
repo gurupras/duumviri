@@ -38,6 +38,7 @@
 #define fs_chdir _wchdir
 #define fs_fopen _wfopen
 #define fs_remove _wremove
+#define fs_rename _wrename
 #define dir_entry_name(d) wchar_to_utf8(d)
 typedef struct _stat stat_info;
 typedef wchar_t file_name;
@@ -90,6 +91,7 @@ static void copy_file_times(FILE *src, FILE *dst)
 #define fs_chdir chdir
 #define fs_fopen fopen
 #define fs_remove remove
+#define fs_rename rename
 typedef struct stat stat_info;
 typedef char file_name;
 
@@ -695,6 +697,34 @@ int platform_file_manager_close_file(FILE *stream)
     }
 #endif
     return result == 0;
+}
+
+int platform_file_manager_rename(const char *from, const char *to)
+{
+#ifdef __ANDROID__
+    // files are reached through the system's own handles, which offer no renaming
+    return 0;
+#else
+    const file_name *wfrom = set_file_name(from);
+    const file_name *wto = set_file_name(to);
+    int result = fs_rename(wfrom, wto) == 0;
+    free_file_name(wfrom);
+    free_file_name(wto);
+#ifdef USE_FILE_CACHE
+    if (result) {
+        platform_file_manager_cache_delete_file_info(from);
+        platform_file_manager_cache_update_file_info(to);
+    }
+#endif
+#if defined(__EMSCRIPTEN__)
+    if (result) {
+        EM_ASM(
+            Module.syncFS();
+        );
+    }
+#endif
+    return result;
+#endif
 }
 
 int platform_file_manager_create_directory(const char *name, const char *location, int overwrite)

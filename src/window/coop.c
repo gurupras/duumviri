@@ -1,6 +1,7 @@
 #include "coop.h"
 
 #include "core/config.h"
+#include "core/encoding.h"
 #include "core/file.h"
 #include "core/image_group.h"
 #include "core/string.h"
@@ -29,6 +30,7 @@ static void button_name(const generic_button *button);
 static void button_host(const generic_button *button);
 static void button_address(const generic_button *button);
 static void button_join(const generic_button *button);
+static void button_accept_files(const generic_button *button);
 static void button_record(const generic_button *button);
 static void button_choose_city(const generic_button *button);
 static void button_return(const generic_button *button);
@@ -38,11 +40,12 @@ static void button_back(const generic_button *button);
 
 // one set for each thing the player can be doing
 static generic_button start_buttons[] = {
-    {192, 84, 256, 25, button_name, 0, TR_COOP_SET_NAME},
-    {192, 120, 256, 25, button_host, 0, TR_COOP_HOST},
-    {192, 186, 256, 25, button_address, 0, TR_COOP_ADDRESS_HINT},
-    {192, 226, 256, 25, button_join, 0, TR_COOP_JOIN},
-    {192, 262, 256, 25, button_record, 0, TR_COOP_RECORD},
+    {192, 80, 256, 25, button_name, 0, TR_COOP_SET_NAME},
+    {192, 112, 256, 25, button_host, 0, TR_COOP_HOST},
+    {192, 164, 256, 25, button_address, 0, TR_COOP_ADDRESS_HINT},
+    {144, 193, 352, 26, button_accept_files, 0, TR_COOP_ACCEPT_FILES},
+    {192, 224, 256, 25, button_join, 0, TR_COOP_JOIN},
+    {192, 260, 256, 25, button_record, 0, TR_COOP_RECORD},
     {192, 378, 256, 25, button_back, 0, TR_COOP_BACK},
 };
 
@@ -126,9 +129,27 @@ static void draw_message_about_other(translation_key named, translation_key unna
     text_draw_multiline(coop_name_text(named, unnamed, coop_other_name(), 0), 144, y, 352, 1, FONT_NORMAL_BLACK, 0);
 }
 
+static void draw_end_reason(int y)
+{
+    static uint8_t reason[300];
+    encoding_from_utf8(coop_end_reason(), reason, sizeof(reason));
+    draw_message(TR_COOP_DISCONNECTED, y);
+    text_draw_multiline(reason, 144, y + 20, 352, 1, FONT_NORMAL_BLACK, 0);
+}
+
+static void draw_files_progress(translation_key message)
+{
+    int percent = coop_files_progress();
+    if (percent >= 0) {
+        text_draw_label_and_number_centered(translation_for(message), percent, "%", 112, 200, 416,
+            FONT_NORMAL_BLACK, 0);
+    }
+}
+
 static void draw_host(void)
 {
     if (coop_is_connected()) {
+        draw_files_progress(TR_COOP_SENDING_PROGRESS);
         if (!data.in_city) {
             draw_message_about_other(TR_COOP_NAMED_CONNECTED, TR_COOP_GUEST_CONNECTED, 124);
         } else if (coop_guest_is_kept_out()) {
@@ -145,6 +166,10 @@ static void draw_host(void)
             text_draw_centered(string_from_ascii(data.own_addresses[i]), 112, 188 + 18 * i, 416,
                 FONT_NORMAL_BLACK, 0);
         }
+    }
+    // why the last one to join has gone
+    if (coop_end_reason()) {
+        draw_end_reason(312);
     }
 }
 
@@ -168,8 +193,7 @@ static void draw_last_outcome(void)
     if (data.error) {
         draw_message(data.error, 300);
     } else if (coop_end_reason()) {
-        draw_message(TR_COOP_DISCONNECTED, 300);
-        text_draw_multiline(string_from_ascii(coop_end_reason()), 144, 320, 352, 1, FONT_NORMAL_BLACK, 0);
+        draw_end_reason(300);
     } else if (coop_recording_problem()) {
         draw_message(TR_COOP_RECORDING_STOPPED, 300);
         text_draw_multiline(string_from_ascii(coop_recording_problem()), 144, 320, 352, 1, FONT_NORMAL_BLACK, 0);
@@ -201,20 +225,23 @@ static void draw_foreground(void)
     const char *address = config_get_string(CONFIG_STRING_COOP_ADDRESS);
 
     if (buttons == start_buttons) {
-        text_draw_centered(translation_for(TR_COOP_ADDRESS), 112, 160, 416, FONT_NORMAL_BLACK, 0);
+        text_draw_centered(translation_for(TR_COOP_ADDRESS), 112, 144, 416, FONT_NORMAL_BLACK, 0);
         draw_last_outcome();
     } else if (coop_is_recording()) {
         draw_recording();
     } else if (buttons == guest_buttons) {
         draw_message_about_other(TR_COOP_NAMED_WAITING_FOR_CITY, TR_COOP_WAITING_FOR_CITY, 120);
+        draw_files_progress(TR_COOP_RECEIVING_PROGRESS);
     } else {
         draw_host();
     }
 
     for (unsigned int i = 0; i < num_buttons; i++) {
         const generic_button *b = &buttons[i];
-        if (b->left_click_handler == button_wait) {
-            draw_checkbox(b, coop_waits_for_guest(), data.focus_button_id == i + 1);
+        if (b->left_click_handler == button_wait || b->left_click_handler == button_accept_files) {
+            int checked = b->left_click_handler == button_wait ?
+                coop_waits_for_guest() : config_get(CONFIG_COOP_ACCEPT_FILES);
+            draw_checkbox(b, checked, data.focus_button_id == i + 1);
             continue;
         }
         large_label_draw_custom_size(b->x, b->y, b->width, b->height);
@@ -299,6 +326,12 @@ static void button_join(const generic_button *button)
         snprintf(address, sizeof(address), "%s:%s", typed, COOP_DEFAULT_PORT);
     }
     data.error = *typed && coop_join(address) ? 0 : TR_COOP_JOIN_FAILED;
+}
+
+static void button_accept_files(const generic_button *button)
+{
+    config_set(CONFIG_COOP_ACCEPT_FILES, !config_get(CONFIG_COOP_ACCEPT_FILES));
+    data.error = 0;
 }
 
 static void button_record(const generic_button *button)

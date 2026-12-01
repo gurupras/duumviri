@@ -217,7 +217,37 @@ version history, and others are refused. It also compares the numbering of pictu
 frame counts, original graphics groups).
 
 Not there yet: other data files are not compared; a guest's direct changes to the city are not
-blocked; campaign files are not shared.
+blocked.
+
+**Shared files** (`src/net/coop_files.*`) A city may use files that did not come with the game: its
+custom campaign, packed or in a folder, and from the community folder the videos, sounds and
+pictures named by its custom messages and the picture of its trade map. A custom map that uses none
+of these needs nothing, as the city arrives whole. Whoever joins decides beforehand whether the host
+may send what they lack: "Accept maps and videos the host sends" on the multiplayer screen, on
+unless cleared, and kept in the settings.
+
+- Before a city that uses such files, the host lists them with their sizes and a fingerprint of
+  each. The guest answers with the ones it lacks, which go over in pieces, and the city follows.
+  Until then the host plays on, and the city is sent as it is by then. The same files are not offered
+  again on one connection, also not for a repair.
+- A guest that has not allowed it, and lacks something, is told the name (of the campaign, or the
+  path under the user folder) and that it must be fetched first; the connection ends and the host is
+  told the same name.
+- A campaign has to be the same on both sides. A guest with a different one under that name is told
+  to move it away, and nothing is overwritten. A community file the guest already has is kept,
+  whatever is in it, as these only change what is seen and heard.
+- What a host offers is not trusted. A list is refused as a whole unless every path leads into the
+  campaigns folder (one campaign) or the community image, audio and video folders, ends in a kind of
+  file the game reads as data, and is a plain name on every system; it may hold 4096 files and 1 GiB.
+  A guest takes only the pieces it asked for, in order. A campaign is gathered in
+  `campaigns/.receiving` and a community file as `*.coop-part`, put in place once all have arrived
+  and match their fingerprints, and removed otherwise. The fingerprint finds damage; it is no
+  protection against a host who means harm.
+- Sharing a city still means reading data from the other player: only join people you trust.
+- Nothing is offered while recording or when a recording is played between two, where each player
+  needs the files beforehand.
+- A guest already in a city who is sent files for the next one sees a message, without the progress
+  the multiplayer screen shows.
 
 **Rules** (`src/game/rules.*`) The host's difficulty, gods setting, gameplay options and the two
 interface options the city logic reads (paved roads near granaries, deleting old messages) travel
@@ -315,10 +345,11 @@ joining takes the host's orientation.
 **Campaign**
 Synchronise campaign start and rank, province choice, briefing start, victory accept or continue,
 defeat and restart. Progress lives outside saves (`c3.inf` savings, `campaign_player_data.xml`).
-The guest does not need a custom campaign's files: the city arrives complete. Such a guest lacks the
-campaign's videos, sounds and pictures, and cannot go on to its next mission from a city it hosts
-itself. Its saves still name the campaign, so a player with the files who loads one is back in the
-campaign. The name is left out of the comparison.
+A guest gets a custom campaign's files before the city (see "Shared files"), and so can later host
+its own save and go on to the next mission. A city needs none of them to arrive complete: a save
+whose campaign is not there loads all the same, without the campaign's videos, sounds and pictures
+and without a next mission, and still names it, so a player with the files who loads it is back in
+the campaign. The name is left out of the comparison.
 
 - Accepting a victory and going on to govern for two or five years are commands, which only the host
   may give (`game_command_is_host_only()`; the host drops them if the guest sends one). From the victory
@@ -422,7 +453,9 @@ the state differs (`--fuzz-seed`,
 `--fuzz-window NAME`, `--fuzz-trace`). It skips construction. `--fixtures` first gives the loaded
 city what the rarer commands need (trade policy buildings, requests, a distant battle, a
 warehouse, a cart depot) and checks that those, the building, depot and legion orders, pasted
-settings and map rotation are applied or refused.
+settings and map rotation are applied or refused. It also checks which files may travel between
+players and that they arrive whole or not at all, writing and removing files named `coop-fixture` in
+the campaigns and community folders.
 
 Adding `--host` or `--join` to `--headless` plays a test game between two processes: both issue
 random commands (map turns more often than the rest), start, move, release and give up build drags,
@@ -456,6 +489,11 @@ own. The host at the end, and the guest half way through, save by name (`resume-
 the drag put away. A guest also fails if one of its own autosaves or its backup count changed. A host prints the campaign, ranks, savings and size of the city it loads, and each
 side the same when saving. To check resuming, host each saved file in a new run and compare these
 lines.
+
+`--campaign NAME` on the host makes the loaded city part of that custom campaign, and
+`--new-campaign NAME` does so for the city `--new-city` loads. `--no-files` on the guest refuses the
+host's files. Each side then needs its own data directory, which is where the headless run looks for
+campaigns.
 
 `--record FILE` plays the test game of one machine, doing what the two would, and records it;
 `--ticks`, `--clock-seed`, `--hash-interval`, `--new-city` and `--desync` (an extra tick the

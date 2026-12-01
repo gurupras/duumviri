@@ -16,6 +16,10 @@
  * A player alone can have their game recorded: it runs as a host's does, with a file in the
  * guest's place. A replay reads that file as a guest would, and compares the city as it goes.
  *
+ * A city may use a custom campaign or community files that the guest lacks. The host lists them
+ * before sending the city, and sends those the guest asks for, playing on meanwhile. A guest whose
+ * player does not accept files leaves instead, saying what to get. See coop_files.h.
+ *
  * Two players can also play a recording again between them. Each has the file and gives a share
  * of its commands as a player would, while the host decides the steps. In the exact way, the host
  * makes the steps as recorded, waiting for the guest's commands, and compares the city with the
@@ -112,6 +116,12 @@ int coop_is_preparing_city(void);
  * after the connection ends, until another city replaces it
  */
 int coop_city_is_borrowed(void);
+
+/**
+ * @return How much of the files a city needs has reached the guest, from 0 to 100, or -1 while
+ * none are on the way
+ */
+int coop_files_progress(void);
 
 /**
  * @return 1 for the player who joined, while connected
