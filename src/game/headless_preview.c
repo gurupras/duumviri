@@ -270,8 +270,10 @@ static int start_turned_drag(building_type type, const drag *d, const building_r
 // Builds in one go, as applying a build command would
 static void build(building_type type, const drag *d)
 {
-    // a command has to bring its own rotation, whatever this player last turned theirs to
-    building_rotation_reset_rotation();
+    // a command has to bring its own rotation, whatever this player last turned theirs to: also the road
+    // direction, which choosing the next garden or temple after a build turns, and a gatehouse takes
+    building_rotation_settings own = { 0, 0, 1 };
+    building_rotation_set_settings(&own);
     start_drag(type, d);
     if (building_construction_in_progress()) {
         building_construction_place();
