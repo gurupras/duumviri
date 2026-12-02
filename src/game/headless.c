@@ -17,6 +17,7 @@
 #include "game/headless_fuzz.h"
 #include "game/headless_preview.h"
 #include "game/headless_round_trip.h"
+#include "game/headless_scenario.h"
 #include "game/headless_view_state.h"
 #include "game/orientation.h"
 #include "game/resource.h"
@@ -385,7 +386,10 @@ static int run_once(const headless_options *options, unsigned int clock_seed,
         return 0;
     }
     time_millis now = 0;
-    if (options->fixtures && !game_headless_fixtures_apply(print_commands)) {
+    if (options->fixtures == 1 && !game_headless_fixtures_apply(print_commands)) {
+        return 0;
+    }
+    if (options->fixtures == 2 && !game_headless_scenario_apply(1)) {
         return 0;
     }
     if (options->snapshot_file) {
@@ -403,9 +407,15 @@ static int run_once(const headless_options *options, unsigned int clock_seed,
             take_sample(&samples[sample]);
             sample++;
         }
+        if (options->fixtures == 2 && tick % 1000 == 0) {
+            game_headless_scenario_census();
+        }
         if (tick < options->ticks) {
             if (options->commands) {
                 run_script(tick, print_commands);
+            }
+            if (options->fixtures == 2) {
+                game_headless_scenario_tick();
             }
             run_tick(&now, &clock_seed);
         }

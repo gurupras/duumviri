@@ -217,6 +217,8 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->coop_new_city_step = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--sweep") == 0) {
             output_args->headless_sweep = 1;
+        } else if (strcmp(argv[i], "--scenario") == 0) {
+            output_args->headless_fixtures = 2;
         } else if (strcmp(argv[i], "--fixtures") == 0) {
             output_args->headless_fixtures = 1;
         } else if (strcmp(argv[i], "--fuzz") == 0 && i + 1 < argc) {
@@ -278,7 +280,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         print_log("--software-cursor");
         print_log("          Uses a software cursor instead of the default hardware cursor");
         print_log("--headless SAVE [--ticks N] [--hash-interval N] [--clock-seed N] [--game-seed N]");
-        print_log("          [--snapshot TICK FILE] [--pieces] [--view 0|2|4|6 [--guest-view 0|2|4|6]]\n          [--commands] [--fixtures] [--sweep] [--previews]\n          [--round-trip FILE] [--capture INTERVAL FILE]\n          [--fuzz EVENTS [--fuzz-seed N] [--fuzz-window NAME] [--fuzz-trace]]");
+        print_log("          [--snapshot TICK FILE] [--pieces] [--view 0|2|4|6 [--guest-view 0|2|4|6]]\n          [--commands] [--fixtures|--scenario] [--sweep] [--previews]\n          [--round-trip FILE] [--capture INTERVAL FILE]\n          [--fuzz EVENTS [--fuzz-seed N] [--fuzz-window NAME] [--fuzz-trace]]");
         print_log("          Runs a saved game (absolute path) twice without a window and compares the results,\n          or with --capture draws it into FILE. Requires DATA_DIR");
         print_log("--host [ADDRESS:]PORT");
         print_log("          Waits for a second player to join the city you are playing. Use only on a trusted network");
