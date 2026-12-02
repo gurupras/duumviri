@@ -23,6 +23,7 @@ typedef struct {
     const char *fuzz_window; // optional
     int fuzz_trace;
     const char *round_trip_file; // instead of comparing runs, see headless_round_trip.h
+    int view; // if not -1, look at the city from this side (0, 2, 4 or 6) after loading, to compare views
 } headless_options;
 
 /**

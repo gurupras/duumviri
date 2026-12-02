@@ -735,7 +735,7 @@ static void setup(const augustus_args *args)
             args->headless_capture, args->headless_capture_interval, args->headless_commands, args->headless_sweep,
             args->headless_previews, args->headless_fixtures,
             args->headless_fuzz_events, (unsigned int) args->headless_fuzz_seed, args->headless_fuzz_window,
-            args->headless_fuzz_trace, args->headless_round_trip
+            args->headless_fuzz_trace, args->headless_round_trip, args->headless_view
         };
         // exit without game_exit(), which would overwrite the player's settings
         exit_with_status(game_headless_run(&options));

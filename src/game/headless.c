@@ -5,6 +5,7 @@
 #include "city/trade_policy.h"
 #include "city/view.h"
 #include "core/config.h"
+#include "core/direction.h"
 #include "core/random.h"
 #include "core/time.h"
 #include "game/animation.h"
@@ -16,6 +17,7 @@
 #include "game/headless_preview.h"
 #include "game/headless_round_trip.h"
 #include "game/headless_view_state.h"
+#include "game/orientation.h"
 #include "game/resource.h"
 #include "game/settings.h"
 #include "game/tick.h"
@@ -177,6 +179,15 @@ static int load(const headless_options *options, const char *file)
     if (game_file_load_saved_game(file) != FILE_LOAD_SUCCESS) {
         fprintf(stderr, "headless: unable to load %s\n", file);
         return 0;
+    }
+    if (options->view >= 0) {
+        if (options->view > DIR_6_LEFT || options->view % 2) {
+            fprintf(stderr, "headless: the view must be 0, 2, 4 or 6\n");
+            return 0;
+        }
+        while (city_view_orientation() != options->view) {
+            game_orientation_rotate_left();
+        }
     }
     return 1;
 }
