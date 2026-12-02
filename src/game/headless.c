@@ -3,6 +3,7 @@
 #include "building/building.h"
 #include "city/constants.h"
 #include "city/trade_policy.h"
+#include "building/construction.h"
 #include "city/view.h"
 #include "core/config.h"
 #include "core/direction.h"
@@ -185,6 +186,7 @@ static int load(const headless_options *options, const char *file)
             fprintf(stderr, "headless: the view must be 0, 2, 4 or 6\n");
             return 0;
         }
+        building_construction_set_shared(1); // as in a co-op city, where each player turns their own view
         while (city_view_orientation() != options->view) {
             game_orientation_rotate_left();
         }

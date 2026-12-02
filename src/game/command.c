@@ -782,12 +782,18 @@ static int build(const game_command *command)
 {
     const int32_t *args = command->args;
     int type = args[GAME_COMMAND_BUILD_TYPE];
+    // the road orientation also carries which side the player looked from, if each looks from their own
+    int road_orientation = args[GAME_COMMAND_BUILD_ROAD_ORIENTATION] % 256;
+    int view = args[GAME_COMMAND_BUILD_ROAD_ORIENTATION] / 256 * 2;
+    if (!is_between(args[GAME_COMMAND_BUILD_ROAD_ORIENTATION], 0, GAME_COMMAND_PAIR(3, 255))) {
+        return 0;
+    }
     if (!is_between(type, BUILDING_NONE + 1, BUILDING_TYPE_MAX - 1) || !building_menu_is_enabled(type) ||
         !is_build_tile(args[GAME_COMMAND_BUILD_START], type) ||
         !is_build_tile(args[GAME_COMMAND_BUILD_END], type) ||
         !is_between(args[GAME_COMMAND_BUILD_ROTATION], 0, MAX_BUILD_ROTATION) ||
         !is_between(args[GAME_COMMAND_BUILD_VARIANT], 0, MAX_BUILD_VARIANT) ||
-        !is_between(args[GAME_COMMAND_BUILD_ROAD_ORIENTATION], 1, 2) ||
+        !is_between(road_orientation, 1, 2) ||
         !is_between(args[GAME_COMMAND_BUILD_CONFIRMED], 0, BUILDING_CONSTRUCTION_ASK_MAX - 1)) {
         return 0;
     }
@@ -798,11 +804,16 @@ static int build(const game_command *command)
         .rotation = {
             .rotation = args[GAME_COMMAND_BUILD_ROTATION],
             .variant = args[GAME_COMMAND_BUILD_VARIANT],
-            .road_orientation = args[GAME_COMMAND_BUILD_ROAD_ORIENTATION]
+            .road_orientation = road_orientation
         },
         .confirmed = args[GAME_COMMAND_BUILD_CONFIRMED]
     };
-    if (!building_construction_execute(&order, player_of(command))) {
+    if (city_view_is_own()) {
+        city_view_set_placement_orientation(view);
+    }
+    int built = building_construction_execute(&order, player_of(command));
+    city_view_set_placement_orientation(-1);
+    if (!built) {
         return 0;
     }
     widget_minimap_invalidate();
@@ -1173,6 +1184,10 @@ void game_command_issue_build(const building_construction_order *order)
     command.args[GAME_COMMAND_BUILD_ROTATION] = order->rotation.rotation;
     command.args[GAME_COMMAND_BUILD_VARIANT] = order->rotation.variant;
     command.args[GAME_COMMAND_BUILD_ROAD_ORIENTATION] = order->rotation.road_orientation;
+    if (city_view_is_own()) {
+        command.args[GAME_COMMAND_BUILD_ROAD_ORIENTATION] =
+            GAME_COMMAND_PAIR(city_view_orientation() / 2, order->rotation.road_orientation);
+    }
     command.args[GAME_COMMAND_BUILD_CONFIRMED] = order->confirmed;
     issue(&command);
 }

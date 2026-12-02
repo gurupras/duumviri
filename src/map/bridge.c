@@ -537,9 +537,31 @@ void map_bridge_update_after_rotate(int counter_clockwise)
     }
 }
 
+int map_bridge_sprite_from_top(int sprite)
+{
+    int turns = city_view_orientation() / 2; // each turn to the left lowers a ramp's number
+    switch (sprite) {
+        case 1: case 2: case 3: case 4:
+            return (sprite - 1 + turns) % 4 + 1;
+        case 7: case 8: case 9: case 10:
+            return (sprite - 7 + turns) % 4 + 7;
+        case 5: case 6:
+            return turns % 2 ? 11 - sprite : sprite;
+        case 11: case 12:
+            return turns % 2 ? 23 - sprite : sprite;
+        case 14: case 15:
+            return turns % 2 ? 29 - sprite : sprite;
+        default:
+            return sprite;
+    }
+}
+
 int map_bridge_height(int grid_offset)
 {
     int sprite = map_sprite_bridge_at(grid_offset);
+    if (city_view_is_own()) {
+        sprite = map_bridge_sprite_from_top(sprite);
+    }
     if (sprite <= 6) {
         // low bridge
         switch (sprite) {

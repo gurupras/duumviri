@@ -28,6 +28,29 @@ void city_view_restore_lookup(void);
 
 int city_view_orientation(void);
 
+/**
+ * @return Whether the players of this city each turn their own view: it is shared and its host's rule is on.
+ * Otherwise the map turns for everyone, as when playing alone.
+ */
+int city_view_is_own(void);
+
+/**
+ * @return The side the game rules play from. With own views that is always the top, so that both
+ * machines agree; otherwise it is the side everyone looks from.
+ */
+int city_view_sim_orientation(void);
+
+/**
+ * @return The side a build or placement is worked out from: that of the player who gave it while
+ * their command runs, otherwise this machine's view
+ */
+int city_view_placement_orientation(void);
+
+/**
+ * Sets the side placements are worked out from, until cleared with -1
+ */
+void city_view_set_placement_orientation(int orientation);
+
 void city_view_reset_orientation(void);
 
 int city_view_get_scale(void);

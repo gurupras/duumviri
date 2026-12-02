@@ -153,6 +153,7 @@ static const char *ini_keys[] = {
     [CONFIG_COOP_OWN_UNDO] = "coop_own_undo",
     [CONFIG_GP_FIX_SHARED_RUBBLE] = "gameplay_fix_shared_rubble",
     [CONFIG_GP_FIX_AQUEDUCT_REPAIR] = "gameplay_fix_aqueduct_repair",
+    [CONFIG_COOP_OWN_VIEW] = "coop_own_view",
 };
 
 static const char *ini_string_keys[] = {
@@ -241,7 +242,8 @@ static int default_values[CONFIG_MAX_ENTRIES] = {
     [CONFIG_COOP_ACCEPT_FILES] = 1,
     [CONFIG_COOP_OWN_UNDO] = 1,
     [CONFIG_GP_FIX_SHARED_RUBBLE] = 1,
-    [CONFIG_GP_FIX_AQUEDUCT_REPAIR] = 1,//keep the comma after last entry please
+    [CONFIG_GP_FIX_AQUEDUCT_REPAIR] = 1,
+    [CONFIG_COOP_OWN_VIEW] = 1,//keep the comma after last entry please
 };
 
 static const char default_string_values[CONFIG_STRING_MAX_ENTRIES][CONFIG_STRING_VALUE_MAX] = { 0 };
