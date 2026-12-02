@@ -27,6 +27,7 @@
 #include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
+#include "game/orientation.h"
 #include "game/settings.h"
 #include "game/shared_undo.h"
 #include "game/tick.h"
@@ -2221,13 +2222,20 @@ static int check_undo_ends(void)
             printf("UNDO: nowhere to build a road, so nothing ends the chance to undo\n");
             break;
         }
+        int turned_own_view = 0;
         if (way <= 1) {
             for (int tick = 0; tick < (way ? UNDO_EXPIRED_TICKS : AFTER_TICKS); tick++) {
                 run_tick();
             }
         } else if (way == 2) {
-            game_command turn = { GAME_COMMAND_SET_MAP_ORIENTATION, { (city_view_orientation() + 2) % 8 } };
-            game_command_execute(&turn);
+            // a player who turns only their own view keeps the chance to undo
+            turned_own_view = city_view_is_own();
+            if (turned_own_view) {
+                game_orientation_rotate_left();
+            } else {
+                game_command turn = { GAME_COMMAND_SET_MAP_ORIENTATION, { (city_view_orientation() + 2) % 8 } };
+                game_command_execute(&turn);
+            }
         } else if (way == 3) {
             game_tick_cheat_year();
         } else if (way == 4) {
@@ -2237,7 +2245,7 @@ static int check_undo_ends(void)
             return -1;
         }
         int available = game_shared_undo_is_available(0);
-        int expected = way ? 0 : lone_road_outlasts_a_short_wait(&d);
+        int expected = way == 2 && turned_own_view ? 1 : way ? 0 : lone_road_outlasts_a_short_wait(&d);
         if (expected < 0) {
             return -1;
         }
@@ -3605,6 +3613,8 @@ static int check_shared_undo(void)
 
 int game_headless_preview_run(const headless_options *headless)
 {
+    // samples of a lone and a shared city are compared with each other
+    game_file_io_hash_always_masks_view(1);
     options = headless;
     static sample samples[TICKS];
     int build_failures = check_build_commands();

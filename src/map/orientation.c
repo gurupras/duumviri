@@ -28,6 +28,21 @@
 #include <stdlib.h>
 
 
+// Which tiles are native land is a fact the rules read. Redrawing for another side must not change it
+static void keep_native_land(uint8_t *marks, int restore)
+{
+    if (restore) {
+        map_property_clear_all_native_land();
+    }
+    for (int grid_offset = 0; grid_offset < GRID_SIZE * GRID_SIZE; grid_offset++) {
+        if (!restore) {
+            marks[grid_offset] = map_property_is_native_land(grid_offset) != 0;
+        } else if (marks[grid_offset]) {
+            map_property_mark_native_land(grid_offset);
+        }
+    }
+}
+
 static void determine_leftmost_tile(void)
 {
     int orientation = city_view_orientation();
@@ -52,6 +67,10 @@ static void determine_leftmost_tile(void)
 void map_orientation_change(int counter_clockwise)
 {
     int own_view = city_view_is_own();
+    static uint8_t native_land[GRID_SIZE * GRID_SIZE];
+    if (own_view) {
+        keep_native_land(native_land, 0);
+    }
     map_tiles_remove_entry_exit_flags();
     if (!own_view) {
         game_undo_disable();
@@ -82,12 +101,12 @@ void map_orientation_change(int counter_clockwise)
 
     map_orientation_update_buildings();
     map_bridge_update_after_rotate(counter_clockwise);
-    // Rewriting the tiles of buildings drops the native land marks, and this puts them back. It
-    // does not depend on the view, so it runs for a player turning their own view too
-    map_natives_check_land(0);
     if (own_view) {
+        keep_native_land(native_land, 1);
         return; // the rules look from the top whatever side this player does
     }
+    // rewriting the tiles of buildings drops the native land marks, and this puts them back
+    map_natives_check_land(0);
     map_routing_update_walls();
 
     figure_tower_sentry_reroute();

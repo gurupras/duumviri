@@ -17,6 +17,7 @@
 #include "city/message.h"
 #include "city/victory.h"
 #include "city/view.h"
+#include "core/config.h"
 #include "core/dir.h"
 #include "core/file.h"
 #include "core/log.h"
@@ -2062,12 +2063,25 @@ static void swap_figure_looks(figure_look *other)
     }
 }
 
+static int hash_always_masks_view;
+
+void game_file_io_hash_always_masks_view(int on)
+{
+    hash_always_masks_view = on;
+}
+
+// Whether the hash leaves out what depends on the side this machine looks from
+static int hash_masks_view(void)
+{
+    return city_view_is_own() || (hash_always_masks_view && config_get(CONFIG_COOP_OWN_VIEW));
+}
+
 // The same for map grids: a building's animation frame, and the colosseum's picture
 static int is_view_tile(const buffer *piece, int grid_offset)
 {
     int building_id = map_building_at(grid_offset);
     if (map_is_bridge(grid_offset) && piece == savegame_data.state.sprite_grid) {
-        return city_view_is_own(); // a bridge's sprite turns with the player's own view
+        return hash_masks_view(); // a bridge's sprite turns with the player's own view
     }
     if (!building_id || map_is_bridge(grid_offset)) {
         return 0; // bridges, which are buildings too, keep their shape in the sprite grid
@@ -2084,7 +2098,7 @@ int game_file_io_hash_state(uint64_t *piece_hashes, int *piece_lines)
     if (animations) {
         swap_building_animations(animations); // save them all as zero
     }
-    figure_look *looks = city_view_is_own() ? calloc(figure_count(), sizeof(figure_look)) : 0;
+    figure_look *looks = hash_masks_view() ? calloc(figure_count(), sizeof(figure_look)) : 0;
     if (looks) {
         swap_figure_looks(looks);
     }
@@ -2113,7 +2127,7 @@ int game_file_io_hash_state(uint64_t *piece_hashes, int *piece_lines)
             if (tile_size && is_view_tile(buf, (int) (byte / tile_size))) {
                 value = 0;
             }
-            if (buf == savegame_data.state.edge_grid && city_view_is_own()) {
+            if (buf == savegame_data.state.edge_grid && hash_masks_view()) {
                 value &= 0xbf; // which corner is drawn depends on the view
             }
             hash = (hash ^ value) * UINT64_C(1099511628211);
@@ -2125,7 +2139,7 @@ int game_file_io_hash_state(uint64_t *piece_hashes, int *piece_lines)
         int is_view = buf == savegame_data.state.sprite_backup_grid || buf == savegame_data.state.empire || buf == savegame_data.state.city_view_camera ||
             buf == savegame_data.state.bookmarks || buf == savegame_data.state.city_graph_order ||
             buf == savegame_data.state.campaign_name ||
-            (buf == savegame_data.state.city_view_orientation && city_view_is_own());
+            (buf == savegame_data.state.city_view_orientation && hash_masks_view());
         piece_hashes[i] = is_view ? 0 : hash;
         piece_lines[i] = savegame_data.pieces[i].source_line;
     }
