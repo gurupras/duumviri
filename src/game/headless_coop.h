@@ -24,6 +24,8 @@ typedef struct {
     const char *campaign; // host: the campaign the city belongs to
     const char *new_campaign; // host: the campaign of the city that replaces it, if another
     int no_files; // guest: takes no files from the host
+    int guest_view; // the guest looks from this side, if not the same as the host
+    int view; // split replay: -1, or the side this player looks from, 0, 2, 4 or 6, with each turning their own view forced on
 } headless_coop_options;
 
 /**

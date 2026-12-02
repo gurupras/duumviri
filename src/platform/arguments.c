@@ -83,6 +83,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->headless_snapshot_at = 0;
     output_args->headless_pieces = 0;
     output_args->headless_view = -1;
+    output_args->headless_guest_view = -1;
     output_args->headless_capture = 0;
     output_args->headless_capture_interval = 0;
     output_args->headless_commands = 0;
@@ -172,6 +173,8 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->headless_pieces = 1;
         } else if (strcmp(argv[i], "--view") == 0 && i + 1 < argc) {
             output_args->headless_view = strtol(argv[++i], 0, 10);
+        } else if (strcmp(argv[i], "--guest-view") == 0 && i + 1 < argc) {
+            output_args->headless_guest_view = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--commands") == 0) {
             output_args->headless_commands = 1;
         } else if (strcmp(argv[i], "--round-trip") == 0 && i + 1 < argc) {
@@ -275,7 +278,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         print_log("--software-cursor");
         print_log("          Uses a software cursor instead of the default hardware cursor");
         print_log("--headless SAVE [--ticks N] [--hash-interval N] [--clock-seed N] [--game-seed N]");
-        print_log("          [--snapshot TICK FILE] [--pieces] [--view 0|2|4|6]\n          [--commands] [--fixtures] [--sweep] [--previews]\n          [--round-trip FILE] [--capture INTERVAL FILE]\n          [--fuzz EVENTS [--fuzz-seed N] [--fuzz-window NAME] [--fuzz-trace]]");
+        print_log("          [--snapshot TICK FILE] [--pieces] [--view 0|2|4|6 [--guest-view 0|2|4|6]]\n          [--commands] [--fixtures] [--sweep] [--previews]\n          [--round-trip FILE] [--capture INTERVAL FILE]\n          [--fuzz EVENTS [--fuzz-seed N] [--fuzz-window NAME] [--fuzz-trace]]");
         print_log("          Runs a saved game (absolute path) twice without a window and compares the results,\n          or with --capture draws it into FILE. Requires DATA_DIR");
         print_log("--host [ADDRESS:]PORT");
         print_log("          Waits for a second player to join the city you are playing. Use only on a trusted network");

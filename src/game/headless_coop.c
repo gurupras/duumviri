@@ -7,6 +7,8 @@
 #include "city/population.h"
 #include "city/victory.h"
 #include "city/view.h"
+#include "game/orientation.h"
+#include "game/rules.h"
 #include "core/buffer.h"
 #include "core/config.h"
 #include "core/random.h"
@@ -191,9 +193,15 @@ static void wait_a_moment(void)
 
 static unsigned int cursors_seen; // frames in which the other player's cursor could be seen
 
+static int pinned_view = -1; // the side this player looks from; -1: no rule forced and no pinning
+
 static void frame(int number)
 {
     time_set_millis(system_get_ticks());
+    // each player looks from a side of their own, whatever the city was saved with
+    while (pinned_view >= 0 && city_view_is_own() && city_view_orientation() != pinned_view) {
+        game_orientation_rotate_left();
+    }
     if (orientation != city_view_orientation()) {
         orientation = city_view_orientation();
         turns++;
@@ -785,6 +793,7 @@ static int run_split(const headless_coop_options *options)
 {
     int is_host = options->host_address != 0;
     change_own_rules(); // the recorded rules must win
+
     if (is_host ? !coop_host(options->host_address) : !coop_join(options->join_address)) {
         return 2;
     }
@@ -864,6 +873,10 @@ int game_headless_coop_run(const headless_coop_options *options)
     input_seed = options->seed;
     checking_builds = options->builds;
     tame = options->tame;
+    pinned_view = options->host_address || options->guest_view < 0 ? options->view : options->guest_view;
+    if (pinned_view >= 0) {
+        game_rules_force_own_view(1);
+    }
     // both sides may share one user directory, except when checking saves, which also wants autosaves
     if (setting_monthly_autosave() != options->saves) {
         setting_toggle_monthly_autosave();

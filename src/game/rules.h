@@ -29,4 +29,15 @@ int game_rules_use(buffer *buf);
  */
 void game_rules_restore(void);
 
+/**
+ * For tests: makes every copy of the rules say whether each player turns their own view, whatever
+ * the recording or the host's options say. -1 stops forcing it
+ */
+void game_rules_force_own_view(int on);
+
+/**
+ * @return Whether a test forces the rule, which the hashes of older recordings do not fit
+ */
+int game_rules_own_view_is_forced(void);
+
 #endif // GAME_RULES_H

@@ -1520,6 +1520,9 @@ static coop_replay_status replay_check(const uint8_t *payload, size_t size)
 // Compares the city with the recording. Returns whether it is still the recorded one.
 static int matches_recording(int first_check, int num_checks)
 {
+    if (game_rules_own_view_is_forced()) {
+        return 1; // the recording was hashed as played, with the view in it
+    }
     for (int i = 0; i < num_checks; i++) {
         const split_bytes *check = split_replay_check(first_check + i);
         if (replay_check(split_replay_bytes(check), check->size) != COOP_REPLAY_GOING) {

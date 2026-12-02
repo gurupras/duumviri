@@ -19,6 +19,7 @@ typedef struct {
     const char *headless_snapshot;
     int headless_snapshot_at;
     int headless_pieces;
+    int headless_guest_view; // -1: the same as headless_view
     int headless_view; // -1: leave the saved view; else 0, 2, 4 or 6
     const char *headless_capture;
     int headless_capture_interval;

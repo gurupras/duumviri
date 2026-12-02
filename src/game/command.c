@@ -668,7 +668,7 @@ static int set_legion_layout(int formation_id, int layout)
 // The map is shared, so it turns for everyone; each player keeps their own scroll and zoom
 static int set_map_orientation(int orientation)
 {
-    if (!is_between(orientation, DIR_0_TOP, DIR_6_LEFT) || orientation % 2 ||
+    if (city_view_is_own() || !is_between(orientation, DIR_0_TOP, DIR_6_LEFT) || orientation % 2 ||
         orientation == city_view_orientation()) {
         return 0;
     }
