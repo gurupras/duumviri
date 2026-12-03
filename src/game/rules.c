@@ -54,6 +54,7 @@ static const config_key RULES[] = {
     CONFIG_GP_FIX_SHARED_RUBBLE, // with 0, as in older recordings, a game plays as it was played
     CONFIG_GP_FIX_AQUEDUCT_REPAIR, // likewise
     CONFIG_COOP_OWN_VIEW, // 0 in older recordings: the map turns for both players, as it was played
+    CONFIG_GP_FIX_DEPOT_CART, // 0 in older recordings, as it was played
 };
 
 #define NUM_RULES (sizeof(RULES) / sizeof(RULES[0]))

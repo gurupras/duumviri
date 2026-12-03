@@ -123,11 +123,12 @@ Independent zoom and scroll (already per player), a headless server, connectivit
 6. **Hash masks:** only the draw-tile bit of the edge grid (`multi_tile_xy` is read by `water_supply.c:126`),
    `x_offset_cart`/`y_offset_cart`, figure heights if not fixed by item 3, missile `image_id`.
 7. **Co-op check.** Rules default to 1 in single-player, so "rule on" means "rule on and a co-op session is active".
-8. **Visual trade-off, needs the user's say.** With the simulation fixed at `DIR_0_TOP`, tower sentries stand on the
-   tile that is the visible one from the top view (`wall.c:63`), hippodrome horses run lanes chosen for the top view
-   (`animal.c:365`), and the wall tiles soldiers may walk are those of the top view (`routing_terrain.c:300`). From the
-   other three sides sentries can hide behind their towers and horses can look off the track. Options: accept; or
-   adjust at draw time (sentry and horse offsets) while the simulation stays fixed.
+8. **Visual trade-off, fixed in drawing (2026-12-03).** With the simulation fixed at `DIR_0_TOP`, tower sentries stand
+   on the tile that is the visible one from the top view (`wall.c:63`), hippodrome horses run lanes chosen for the top
+   view (`animal.c:365`), and the wall tiles soldiers may walk are those of the top view (`routing_terrain.c:300`). In
+   play, sentries walked down the outer face of walls and chariots looked off. `widget/city/figure.c` now draws sentries
+   and ballistas on the tile the player's side shows, and nudges each chariot by the lap point it is at on that side.
+   The simulation is unchanged.
 9. **Experiment method.** Load, then rotate with `game_orientation_rotate_*` (never edit the saved orientation, it leaves
    edge bits and bridge sprites inconsistent). Compare pieces at tick 0, then find the first differing tick per piece.
    Saves must include bridges with figures on ramps, docks on corners, a hippodrome race, towers with sentries, walls, carts.

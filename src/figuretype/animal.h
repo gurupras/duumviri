@@ -19,6 +19,9 @@ void figure_hippodrome_horse_action(figure *f);
 
 void figure_hippodrome_horse_reroute(void);
 
+// The point of the lap the horse is at, counted as for the side the city is looked at from
+int figure_hippodrome_horse_view_lane_index(const figure *f);
+
 /**
  * Sets whether previewing a building may move animals out of its way. It must not in a shared
  * city: only the player who is previewing would see them move.

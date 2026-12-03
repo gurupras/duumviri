@@ -144,6 +144,7 @@ typedef enum {
     CONFIG_GP_FIX_SHARED_RUBBLE, // clearing a ruined wall or aqueduct leaves the record of all of them alone
     CONFIG_GP_FIX_AQUEDUCT_REPAIR, // repairing a ruined aqueduct tile puts the aqueduct back
     CONFIG_COOP_OWN_VIEW, // in a shared city each player turns their own view; the rules play as seen from the top
+    CONFIG_GP_FIX_DEPOT_CART, // a loaded depot cart that cannot take its goods back goes home instead
     CONFIG_MAX_ENTRIES
 } config_key;
 

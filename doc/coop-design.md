@@ -269,6 +269,9 @@ rubble of a wall or aqueduct from marking the one record of all of them as delet
 `CONFIG_GP_FIX_AQUEDUCT_REPAIR` (on by default) lets the repair tool put a ruined aqueduct tile back
 for the price it shows. Without it nothing is rebuilt. A road or highway that ran under the tile is
 not brought back: the rubble does not record it.
+`CONFIG_GP_FIX_DEPOT_CART` (on by default) sends a loaded depot cart home when its source storage is
+destroyed or refuses the goods, and the goods are lost. Without it the cart keeps heading back there:
+it ends up on the ruins, blocks their repair and ignores a recall.
 The game speed and the campaign savings kept in `c3.inf` follow the shared city, so the player who
 joined has them set aside: they come back when the connection ends, and quitting mid-game saves
 them rather than the city's (`setting_keep_own_progress()`). The host's are its own and follow the
