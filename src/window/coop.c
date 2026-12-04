@@ -307,7 +307,7 @@ static void add_host_buttons(void)
 static void add_settings_buttons(void)
 {
     const net_transport *transport = settings_transport();
-    generic_button tabs = {192, 76, 256, 25, button_transport, 0, transport->name};
+    generic_button tabs = {192, 82, 256, 25, button_transport, 0, transport->name};
     add_button(&tabs);
     for (int i = 0; i < transport->num_fields; i++) {
         const net_field *field = &transport->fields[i];
@@ -999,7 +999,7 @@ static void button_server(const generic_button *button)
 {
     static uint8_t text[CONFIG_STRING_VALUE_MAX];
     encoding_from_utf8(net_settings_get(online_transport(), "server"), text, sizeof(text));
-    window_text_input_expanded_show(translation_for(TR_COOP_SERVER_ASK), 0, text, sizeof(text), set_server,
+    window_text_input_expanded_show(translation_for(TR_COOP_FIELD_SERVER), 0, text, sizeof(text), set_server,
         ADDRESS_CHARS);
 }
 

@@ -1053,7 +1053,7 @@ static void online_status(net_link *base, net_link_status *status)
     status->route = link->paths ? paths_route(link->paths) : NET_ROUTE_UNKNOWN;
     status->end = link->end;
     status->round_trip_millis = link->paths ? paths_round_trip(link->paths) : -1;
-    static const char *ROUTES[] = { "no way yet", "local network", "direct", "relayed" };
+    static const char *ROUTES[] = { "not connected", "local network", "direct", "relayed" };
     snprintf(status->detail, sizeof(status->detail), "online, %s", ROUTES[status->route]);
 }
 
