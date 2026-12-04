@@ -273,6 +273,71 @@ void platform_net_close(platform_net_socket socket)
     }
 }
 
+platform_net_socket platform_net_udp_open(void)
+{
+    if (!start_up()) {
+        return PLATFORM_NET_INVALID;
+    }
+    native_socket s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s == INVALID_SOCKET) {
+        return PLATFORM_NET_INVALID;
+    }
+    struct sockaddr_in any;
+    memset(&any, 0, sizeof(any));
+    any.sin_family = AF_INET;
+    if (bind(s, (struct sockaddr *) &any, sizeof(any)) != 0 || !make_non_blocking(s)) {
+        close_native(s);
+        return PLATFORM_NET_INVALID;
+    }
+#ifdef _WIN32
+    // otherwise a "port unreachable" answer to an earlier datagram makes later receives fail
+    BOOL report = FALSE;
+    DWORD returned = 0;
+    WSAIoctl(s, _WSAIOW(IOC_VENDOR, 12), &report, sizeof(report), 0, 0, &returned, 0, 0);
+#endif
+    return (platform_net_socket) s;
+}
+
+int platform_net_udp_resolve(const char *host, uint16_t port, platform_net_address *address)
+{
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    struct addrinfo *found = 0;
+    if (!start_up() || getaddrinfo(host, 0, &hints, &found) != 0 || !found) {
+        return 0;
+    }
+    address->ip = ((const struct sockaddr_in *) found->ai_addr)->sin_addr.s_addr;
+    address->port = port;
+    freeaddrinfo(found);
+    return 1;
+}
+
+void platform_net_udp_send(platform_net_socket socket, const platform_net_address *to,
+    const void *data, size_t size)
+{
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = to->ip;
+    a.sin_port = htons(to->port);
+    sendto((native_socket) socket, data, (int) size, MSG_NOSIGNAL, (struct sockaddr *) &a, sizeof(a));
+}
+
+int platform_net_udp_receive(platform_net_socket socket, platform_net_address *from, void *data, size_t size)
+{
+    struct sockaddr_in a;
+    socklen_t length = sizeof(a);
+    int received = (int) recvfrom((native_socket) socket, data, (int) size, 0, (struct sockaddr *) &a, &length);
+    if (received <= 0) {
+        return 0;
+    }
+    from->ip = a.sin_addr.s_addr;
+    from->port = ntohs(a.sin_port);
+    return received;
+}
+
 // The address this computer would send out of its network from, in host byte order, or 0
 static uint32_t address_of_the_way_out(void)
 {
@@ -431,6 +496,25 @@ int platform_net_receive(platform_net_socket socket, void *data, size_t size)
 
 void platform_net_close(platform_net_socket socket)
 {}
+
+platform_net_socket platform_net_udp_open(void)
+{
+    return PLATFORM_NET_INVALID;
+}
+
+int platform_net_udp_resolve(const char *host, uint16_t port, platform_net_address *address)
+{
+    return 0;
+}
+
+void platform_net_udp_send(platform_net_socket socket, const platform_net_address *to,
+    const void *data, size_t size)
+{}
+
+int platform_net_udp_receive(platform_net_socket socket, platform_net_address *from, void *data, size_t size)
+{
+    return 0;
+}
 
 int platform_net_local_addresses(char addresses[][PLATFORM_NET_ADDRESS_SIZE], int max)
 {

@@ -18,8 +18,11 @@ option(AV1_VIDEO_SUPPORT "Enable AV1 video support." OFF)
 option(TRANSPORT_TCP "Co-op by network address, over TCP." ON)
 cmake_dependent_option(TRANSPORT_FAKE "A co-op transport with made-up network faults, for tests." OFF
     "TRANSPORT_TCP" OFF)
-option(TRANSPORT_ONLINE "Co-op over the internet." OFF)
+cmake_dependent_option(TRANSPORT_ONLINE "Co-op over the internet, through a play server." ON
+    "TARGET_PLATFORM STREQUAL default" OFF)
+set(COOP_PLAY_SERVER "" CACHE STRING "The play server co-op over the internet starts out set to, as name[:port].")
 option(NET_CONFORMANCE_TEST "Build the test of the co-op transports." OFF)
+option(NET_ONLINE_FAULTS "Let tests make the network of co-op over the internet bad. Not for release." OFF)
 option(NET_CRYPTO_TEST "Build the test of the cryptography of co-op over the internet." OFF)
 
 if(${TARGET_PLATFORM} STREQUAL "vita" AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
@@ -524,17 +527,60 @@ if(TRANSPORT_FAKE)
     list(APPEND NET_FILES ${PROJECT_SOURCE_DIR}/src/net/transport/fake.c)
     add_definitions(-DNET_TRANSPORT_FAKE)
 endif()
+set(ONLINE_LIBRARY_FILES
+    ${PROJECT_SOURCE_DIR}/ext/kcp/ikcp.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/addr.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/agent.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/base64.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/conn.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/conn_mux.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/conn_poll.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/conn_thread.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/const_time.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/crc32.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/hash.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/hmac.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/ice.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/juice.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/log.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/random.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/server.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/stun.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/tcp.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/timestamp.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/turn.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/udp.c
+    ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher.c
+    ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher-ed25519.c
+)
 set(ONLINE_CRYPTO_FILES
     ${PROJECT_SOURCE_DIR}/src/net/transport/online/pake.c
     ${PROJECT_SOURCE_DIR}/src/net/transport/online/random.c
     ${PROJECT_SOURCE_DIR}/src/net/transport/online/seal.c
-    ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher.c
-    ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher-ed25519.c
 )
 if(TRANSPORT_ONLINE)
-    list(APPEND NET_FILES ${ONLINE_CRYPTO_FILES})
-    include_directories(SYSTEM ${PROJECT_SOURCE_DIR}/ext/monocypher)
-    add_definitions(-DNET_TRANSPORT_ONLINE)
+    list(APPEND NET_FILES ${ONLINE_CRYPTO_FILES}
+        ${PROJECT_SOURCE_DIR}/src/net/transport/online/code.c
+        ${PROJECT_SOURCE_DIR}/src/net/transport/online/online.c
+        ${PROJECT_SOURCE_DIR}/src/net/transport/online/path.c
+        ${PROJECT_SOURCE_DIR}/src/net/transport/online/service.c
+        ${ONLINE_LIBRARY_FILES})
+    include_directories(SYSTEM ${PROJECT_SOURCE_DIR}/ext/kcp ${PROJECT_SOURCE_DIR}/ext/libjuice/include
+        ${PROJECT_SOURCE_DIR}/ext/libjuice/include/juice ${PROJECT_SOURCE_DIR}/ext/monocypher)
+    add_definitions(-DNET_TRANSPORT_ONLINE -DJUICE_STATIC -DUSE_NETTLE=0)
+    if(NET_ONLINE_FAULTS)
+        list(APPEND NET_FILES ${PROJECT_SOURCE_DIR}/tests/net/netfault.c)
+        list(APPEND ONLINE_LIBRARY_FILES ${PROJECT_SOURCE_DIR}/tests/net/netfault.c)
+        add_definitions(-DNET_ONLINE_FAULTS)
+    endif()
+    set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/net/transport/online/online.c APPEND PROPERTY
+        COMPILE_DEFINITIONS "COOP_PLAY_SERVER=\"${COOP_PLAY_SERVER}\"")
+    find_package(Threads REQUIRED)
+    if(WIN32)
+        set(ONLINE_SYSTEM_LIBRARIES ws2_32 bcrypt iphlpapi)
+    else()
+        set(ONLINE_SYSTEM_LIBRARIES ${CMAKE_THREAD_LIBS_INIT})
+    endif()
 endif()
 set(INPUT_FILES
     ${PROJECT_SOURCE_DIR}/src/input/cursor.c
@@ -974,12 +1020,9 @@ else()
     add_executable(${SHORT_NAME} WIN32 ${SOURCE_FILES})
 endif()
 
-if(TRANSPORT_ONLINE AND WIN32)
-    target_link_libraries(${SHORT_NAME} bcrypt)
-endif()
-
 if(NET_CRYPTO_TEST)
-    add_executable(net_crypto ${PROJECT_SOURCE_DIR}/tests/net/crypto_test.c ${ONLINE_CRYPTO_FILES})
+    add_executable(net_crypto ${PROJECT_SOURCE_DIR}/tests/net/crypto_test.c ${ONLINE_CRYPTO_FILES}
+        ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher.c ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher-ed25519.c)
     target_include_directories(net_crypto PRIVATE ${PROJECT_SOURCE_DIR}/ext/monocypher)
     if(WIN32)
         target_link_libraries(net_crypto bcrypt)
@@ -990,16 +1033,15 @@ if(NET_CONFORMANCE_TEST)
     set(CONFORMANCE_FILES ${NET_FILES})
     list(FILTER CONFORMANCE_FILES INCLUDE REGEX "/net/transport/")
     if(TRANSPORT_ONLINE)
-        list(APPEND CONFORMANCE_FILES ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher.c
-            ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher-ed25519.c)
+        list(APPEND CONFORMANCE_FILES ${ONLINE_LIBRARY_FILES})
     endif()
     add_executable(net_conformance ${PROJECT_SOURCE_DIR}/tests/net/conformance.c ${CONFORMANCE_FILES}
         ${PROJECT_SOURCE_DIR}/src/platform/net.c ${PROJECT_SOURCE_DIR}/src/core/time.c)
     if(WIN32)
         target_link_libraries(net_conformance ws2_32)
-        if(TRANSPORT_ONLINE)
-            target_link_libraries(net_conformance bcrypt)
-        endif()
+    endif()
+    if(TRANSPORT_ONLINE)
+        target_link_libraries(net_conformance ${ONLINE_SYSTEM_LIBRARIES})
     endif()
 endif()
 
@@ -1021,6 +1063,21 @@ if(MSVC)
     set_source_files_properties(${SOURCE_FILES} PROPERTIES COMPILE_FLAGS "/W4")
     set_source_files_properties(${PROJECT_SOURCE_DIR}/res/augustus.rc PROPERTIES COMPILE_FLAGS "")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} /utf-8 /wd4100 /wd4244 /we4013")
+endif()
+
+# the vendored libraries of co-op over the internet are not held to our warnings, and libjuice wants C11
+if(TRANSPORT_ONLINE)
+    if(MSVC)
+        set_source_files_properties(${ONLINE_LIBRARY_FILES} PROPERTIES COMPILE_FLAGS "/W3")
+    else()
+        set_source_files_properties(${ONLINE_LIBRARY_FILES} PROPERTIES COMPILE_FLAGS "-std=gnu11 -w")
+    endif()
+    if(NET_ONLINE_FAULTS)
+        file(GLOB JUICE_FILES ${PROJECT_SOURCE_DIR}/ext/libjuice/src/*.c)
+        set_property(SOURCE ${JUICE_FILES} APPEND PROPERTY COMPILE_DEFINITIONS
+            sendto=netfault_sendto recvfrom=netfault_recvfrom)
+    endif()
+    target_link_libraries(${SHORT_NAME} ${ONLINE_SYSTEM_LIBRARIES})
 endif()
 
 # Show debug info on crash on 32 bit builds compiled with MinGW
