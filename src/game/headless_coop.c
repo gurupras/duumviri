@@ -497,7 +497,7 @@ static int run_host(const headless_coop_options *options)
         if (options->wait && left && !free_after && !coop_is_connected()) {
             free_after = check_time_not_held_again() ? 1 : -1;
         }
-        if (coop_states_differ() || (left && !options->rejoin_step)) {
+        if (coop_states_differ() || (left && !options->rejoin_step && !options->reconnect)) {
             break;
         }
         if (coop_step_count() != last_step) {
@@ -605,6 +605,7 @@ static int run_guest(const headless_coop_options *options)
     int saved = 0;
     unsigned int last_step = 0;
     time_millis last_progress = system_get_ticks();
+    int reconnections = 0;
     for (int number = 0; coop_get_status() != COOP_OFF; number++) {
         frame(number);
         if (joined && number % FRAMES_PER_DRAW == FRAMES_PER_DRAW / 2) {
@@ -614,6 +615,17 @@ static int run_guest(const headless_coop_options *options)
         joined |= coop_get_status() == COOP_PLAYING;
         if (coop_get_status() == COOP_PLAYING) {
             named &= other_is_named(HOST_NAME);
+        }
+        net_link_status connection;
+        if (options->reconnect && coop_get_status() == COOP_OFF && coop_lost_city() &&
+            coop_connection(&connection) && connection.end == NET_END_SILENT) {
+            // as a player pressing "Join again" a moment later
+            time_millis left = system_get_ticks();
+            while (system_get_ticks() - left < REJOIN_DELAY_MILLIS) {}
+            if (coop_rejoin()) {
+                reconnections++;
+                last_progress = system_get_ticks();
+            }
         }
         if (checking_builds && coop_get_status() == COOP_PLAYING && game_headless_coop_builds_frame()) {
             break;
@@ -660,6 +672,9 @@ static int run_guest(const headless_coop_options *options)
     // a computer too busy to run the game for half a minute loses the connection like any other
     if (coop_end_reason()) {
         printf("coop: the connection ended: %s\n", coop_end_reason());
+    }
+    if (options->reconnect) {
+        printf("coop: joined again %d times\n", reconnections);
     }
     printf("coop: guest %s after %u steps, %u drags, %u builds and %u turns (%u in a drag)\n",
         joined ? "left" : "never joined", coop_step_count(), drags, builds, turns, turns_in_drag);

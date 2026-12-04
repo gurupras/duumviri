@@ -15,7 +15,6 @@
 #include "input/input.h"
 #include "net/coop.h"
 #include "net/coop_name.h"
-#include "platform/net.h"
 #include "translation/translation.h"
 #include "window/main_menu.h"
 #include "window/text_input.h"
@@ -24,7 +23,8 @@
 #include <string.h>
 
 #define ADDRESS_CHARS "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:_"
-#define MAX_ADDRESSES 4
+#define MAX_WAYS_SHOWN 4
+#define SHOW_SECONDS_AFTER_MILLIS 2000
 
 static void button_name(const generic_button *button);
 static void button_host(const generic_button *button);
@@ -37,6 +37,8 @@ static void button_return(const generic_button *button);
 static void button_wait(const generic_button *button);
 static void button_stop(const generic_button *button);
 static void button_back(const generic_button *button);
+static void button_rejoin(const generic_button *button);
+static void button_leave(const generic_button *button);
 
 // one set for each thing the player can be doing
 static generic_button start_buttons[] = {
@@ -66,6 +68,17 @@ static generic_button guest_buttons[] = {
     {192, 378, 256, 25, button_stop, 0, TR_BUTTON_CANCEL},
 };
 
+// After joining has come to nothing. The first is not there when trying again cannot help.
+static generic_button ended_buttons[] = {
+    {192, 340, 256, 25, button_rejoin, 0, TR_COOP_TRY_AGAIN},
+    {192, 378, 256, 25, button_leave, 0, TR_COOP_BACK},
+};
+
+static generic_button lost_buttons[] = {
+    {192, 340, 256, 25, button_rejoin, 0, TR_COOP_JOIN_AGAIN},
+    {192, 378, 256, 25, button_leave, 0, TR_COOP_BACK},
+};
+
 static generic_button recording_buttons[] = {
     {192, 84, 256, 25, button_choose_city, 0, TR_COOP_CHOOSE_CITY},
     {192, 378, 256, 25, button_stop, 0, TR_COOP_STOP_RECORDING},
@@ -80,21 +93,24 @@ static struct {
     unsigned int focus_button_id;
     translation_key error;
     int in_city; // opened over the host's city rather than from the main menu
-    char own_addresses[MAX_ADDRESSES][PLATFORM_NET_ADDRESS_SIZE];
-    int num_own_addresses;
 } data;
-
-// looked up when the screen opens or hosting starts, not on every frame
-static void find_own_addresses(void)
-{
-    data.num_own_addresses = platform_net_local_addresses(data.own_addresses, MAX_ADDRESSES);
-}
 
 static generic_button *current_buttons(unsigned int *num_buttons)
 {
     if (coop_is_recording()) {
         *num_buttons = sizeof(recording_buttons) / sizeof(generic_button);
         return data.in_city ? recording_in_city_buttons : recording_buttons;
+    }
+    if (coop_can_rejoin()) {
+        generic_button *buttons = coop_lost_city() ? lost_buttons : ended_buttons;
+        net_link_status status;
+        coop_connection(&status);
+        *num_buttons = sizeof(ended_buttons) / sizeof(generic_button);
+        if (status.end == NET_END_BAD_INPUT) {
+            *num_buttons -= 1;
+            buttons++;
+        }
+        return buttons;
     }
     if (coop_get_status() == COOP_OFF) {
         *num_buttons = sizeof(start_buttons) / sizeof(generic_button);
@@ -146,6 +162,87 @@ static void draw_files_progress(translation_key message)
     }
 }
 
+// How a guest can get in: the addresses of this computer, without the port if it is the usual one
+static void draw_ways(void)
+{
+    net_listener_status status;
+    if (!coop_hosting(&status) || !status.num_ways) {
+        return;
+    }
+    text_draw_centered(translation_for(TR_COOP_OWN_ADDRESS), 112, 168, 416, FONT_NORMAL_BLACK, 0);
+    int shown = 0;
+    for (int i = 0; i < status.num_ways && shown < MAX_WAYS_SHOWN; i++) {
+        net_way way;
+        if (!coop_hosting_way(i, &way)) {
+            continue;
+        }
+        char *colon = strrchr(way.text, ':');
+        if (way.kind == NET_WAY_ADDRESS && colon && strcmp(colon + 1, COOP_DEFAULT_PORT) == 0) {
+            *colon = 0;
+        }
+        text_draw_centered(string_from_ascii(way.text), 112, 188 + 18 * shown++, 416, FONT_NORMAL_BLACK, 0);
+    }
+}
+
+static void draw_connecting(const net_link_status *status)
+{
+    static const translation_key STAGES[] = {
+        [NET_STAGE_STARTING] = TR_COOP_STAGE_STARTING,
+        [NET_STAGE_SERVER] = TR_COOP_STAGE_SERVER,
+        [NET_STAGE_HOST] = TR_COOP_STAGE_HOST,
+        [NET_STAGE_CODE] = TR_COOP_STAGE_CODE,
+        [NET_STAGE_PATH] = TR_COOP_STAGE_PATH,
+        [NET_STAGE_DONE] = TR_COOP_STAGE_STARTING
+    };
+    text_draw_centered(translation_for(STAGES[status->stage]), 112, 140, 416, FONT_NORMAL_BLACK, 0);
+    if (status->stage_millis >= SHOW_SECONDS_AFTER_MILLIS) {
+        text_draw_number_centered_postfix(status->stage_millis / 1000, "s", 112, 166, 416, FONT_NORMAL_BLACK);
+    }
+}
+
+static void draw_guest(void)
+{
+    net_link_status status;
+    if (coop_connection(&status) && status.state == NET_CONNECTING) {
+        draw_connecting(&status);
+        return;
+    }
+    draw_message_about_other(TR_COOP_NAMED_WAITING_FOR_CITY, TR_COOP_WAITING_FOR_CITY, 120);
+    draw_files_progress(TR_COOP_RECEIVING_PROGRESS);
+}
+
+// Joining came to nothing, or what it brought has ended
+static void draw_ended(void)
+{
+    net_link_status status;
+    coop_connection(&status);
+    draw_message(coop_lost_city() ? TR_COOP_CONNECTION_LOST : TR_COOP_COULD_NOT_CONNECT, 100);
+    translation_key why = 0;
+    switch (status.end) {
+        case NET_END_PEER: why = TR_COOP_END_PEER; break;
+        case NET_END_SILENT: why = TR_COOP_END_SILENT; break;
+        case NET_END_BAD_INPUT: why = TR_COOP_END_BAD_INPUT; break;
+        case NET_END_NOT_FOUND: why = TR_COOP_END_NOT_FOUND; break;
+        case NET_END_REFUSED: why = TR_COOP_END_REFUSED; break;
+        case NET_END_UNREACHABLE: why = TR_COOP_END_UNREACHABLE; break;
+        case NET_END_SERVER_UNSET: why = TR_COOP_END_SERVER_UNSET; break;
+        case NET_END_SERVER_SILENT: why = TR_COOP_END_SERVER_SILENT; break;
+        case NET_END_SERVER_REFUSED: why = TR_COOP_END_SERVER_REFUSED; break;
+        case NET_END_NO_HOST: why = TR_COOP_END_NO_HOST; break;
+        case NET_END_WRONG_CODE: why = TR_COOP_END_WRONG_CODE; break;
+        case NET_END_CODE_USED_UP: why = TR_COOP_END_CODE_USED_UP; break;
+        case NET_END_VERSION: why = TR_COOP_END_VERSION; break;
+        case NET_END_LOCAL: why = TR_COOP_END_LOCAL; break;
+        default: break;
+    }
+    if (why) {
+        draw_message(why, 150);
+    } else if (coop_end_reason()) {
+        // the game ended it, and says why itself
+        draw_end_reason(150);
+    }
+}
+
 static void draw_host(void)
 {
     if (coop_is_connected()) {
@@ -160,13 +257,7 @@ static void draw_host(void)
         return;
     }
     draw_message(TR_COOP_JOIN_NOW_OR_LATER, 124);
-    if (data.num_own_addresses) {
-        text_draw_centered(translation_for(TR_COOP_OWN_ADDRESS), 112, 168, 416, FONT_NORMAL_BLACK, 0);
-        for (int i = 0; i < data.num_own_addresses; i++) {
-            text_draw_centered(string_from_ascii(data.own_addresses[i]), 112, 188 + 18 * i, 416,
-                FONT_NORMAL_BLACK, 0);
-        }
-    }
+    draw_ways();
     // why the last one to join has gone
     if (coop_end_reason()) {
         draw_end_reason(312);
@@ -230,8 +321,9 @@ static void draw_foreground(void)
     } else if (coop_is_recording()) {
         draw_recording();
     } else if (buttons == guest_buttons) {
-        draw_message_about_other(TR_COOP_NAMED_WAITING_FOR_CITY, TR_COOP_WAITING_FOR_CITY, 120);
-        draw_files_progress(TR_COOP_RECEIVING_PROGRESS);
+        draw_guest();
+    } else if (coop_can_rejoin()) {
+        draw_ended();
     } else {
         draw_host();
     }
@@ -274,7 +366,7 @@ static void handle_input(const mouse *m, const hotkeys *h)
             return;
         }
         // a game being hosted keeps waiting; joining is given up
-        if (coop_is_guest()) {
+        if (coop_is_guest() || coop_can_rejoin()) {
             coop_close();
         }
         window_main_menu_show(0);
@@ -296,7 +388,6 @@ static void button_name(const generic_button *button)
 static void button_host(const generic_button *button)
 {
     data.error = coop_host(COOP_DEFAULT_PORT) ? 0 : TR_COOP_HOST_FAILED;
-    find_own_addresses();
 }
 
 static void set_address(const uint8_t *text)
@@ -325,7 +416,8 @@ static void button_join(const generic_button *button)
     } else {
         snprintf(address, sizeof(address), "%s:%s", typed, COOP_DEFAULT_PORT);
     }
-    data.error = *typed && coop_join(address) ? 0 : TR_COOP_JOIN_FAILED;
+    // an attempt that fails says why on a screen of its own
+    data.error = *typed && (coop_join(address) || coop_can_rejoin()) ? 0 : TR_COOP_JOIN_FAILED;
 }
 
 static void button_accept_files(const generic_button *button)
@@ -373,12 +465,22 @@ static void button_back(const generic_button *button)
     window_main_menu_show(0);
 }
 
+static void button_rejoin(const generic_button *button)
+{
+    // whether it starts or not, the screen then shows how it stands
+    coop_rejoin();
+}
+
+static void button_leave(const generic_button *button)
+{
+    coop_close(); // forgets how the last attempt ended
+}
+
 static void show(int in_city)
 {
     data.focus_button_id = 0;
     data.error = 0;
     data.in_city = in_city;
-    find_own_addresses();
     window_type window = {
         WINDOW_COOP,
         in_city ? window_draw_underlying_window : draw_background,

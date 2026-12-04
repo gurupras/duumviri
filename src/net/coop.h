@@ -1,6 +1,8 @@
 #ifndef NET_COOP_H
 #define NET_COOP_H
 
+#include "net/link.h"
+
 #include <stdint.h>
 
 /**
@@ -36,6 +38,13 @@ typedef enum {
 } coop_status;
 
 /**
+ * Chooses the transport that coop_host() and coop_join() use from here on, "tcp" unless told
+ * @param choice Its name, or "name:faults" with the "faults" setting of one made for tests
+ * @return Whether such a transport that works with addresses is built in
+ */
+int coop_use_transport(const char *choice);
+
+/**
  * Starts waiting for a guest
  * @param address "port", or "address:port" to listen on one local address only
  * @return 1 on success
@@ -43,11 +52,46 @@ typedef enum {
 int coop_host(const char *address);
 
 /**
- * Connects to a host
+ * Starts connecting to a host. The status is COOP_WAITING until the host has sent its city, and
+ * COOP_OFF with an end reason if that does not come about.
  * @param address "host:port"
- * @return 1 on success
+ * @return 1 once an attempt has started
  */
 int coop_join(const char *address);
+
+/**
+ * @return Whether this is a player who joined, lost the connection or never got it, and can try again
+ */
+int coop_can_rejoin(void);
+
+/**
+ * Tries once more to reach the host last joined
+ * @return 1 once an attempt has started
+ */
+int coop_rejoin(void);
+
+/**
+ * @param status Filled with how the connection to the other player stands, or how the last one ended.
+ * Its end is NET_END_NONE if the game rather than the network ended it, as coop_end_reason() says.
+ * @return Whether there is or was one since co-op was started or closed
+ */
+int coop_connection(net_link_status *status);
+
+/**
+ * @return Whether the connection that ended had brought both players a city
+ */
+int coop_lost_city(void);
+
+/**
+ * @param status Filled with how waiting for a guest stands
+ * @return Whether this is a host
+ */
+int coop_hosting(net_listener_status *status);
+
+/**
+ * @return Whether there is a way in of that index, as counted by coop_hosting(), filled into way
+ */
+int coop_hosting_way(int index, net_way *way);
 
 /**
  * Sets how often the state is compared, in steps. Only the host's setting counts.

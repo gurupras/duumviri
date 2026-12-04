@@ -28,6 +28,7 @@
 #include "graphics/video.h"
 #include "graphics/window.h"
 #include "net/coop.h"
+#include "net/link.h"
 #include "platform/file_manager.h"
 #include "platform/prefs.h"
 #include "platform/user_path.h"
@@ -262,6 +263,7 @@ void game_display_fps(int fps)
 void game_exit(void)
 {
     coop_close();
+    net_transports_shutdown();
     video_shutdown();
     settings_save();
     config_save();

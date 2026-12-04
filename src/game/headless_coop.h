@@ -24,6 +24,7 @@ typedef struct {
     const char *campaign; // host: the campaign the city belongs to
     const char *new_campaign; // host: the campaign of the city that replaces it, if another
     int no_files; // guest: takes no files from the host
+    int reconnect; // both: the connection is expected to be lost, and the guest joins again when it is
 } headless_coop_options;
 
 /**

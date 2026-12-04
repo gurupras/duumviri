@@ -711,6 +711,11 @@ static void setup(const augustus_args *args)
         exit_with_status(2);
     }
 
+    if (args->coop_transport && !coop_use_transport(args->coop_transport)) {
+        SDL_Log("Exiting: there is no such co-op transport");
+        exit_with_status(1);
+    }
+
     if (args->headless_save && (args->coop_host || args->coop_join || args->coop_record || args->coop_replay)) {
         headless_coop_options options = {
             args->headless_save, args->coop_host, args->coop_join,
@@ -720,7 +725,7 @@ static void setup(const augustus_args *args)
             args->coop_new_city_step, args->coop_builds, args->coop_saves, args->coop_tame, args->coop_wait,
             args->coop_record, args->coop_replay,
             args->coop_split, args->coop_realistic, args->coop_hurry,
-            args->coop_campaign, args->coop_new_campaign, args->coop_no_files
+            args->coop_campaign, args->coop_new_campaign, args->coop_no_files, args->coop_reconnect
         };
         // exit without game_exit(), which would overwrite the player's settings
         exit_with_status(game_headless_coop_run(&options));

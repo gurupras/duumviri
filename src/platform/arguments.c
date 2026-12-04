@@ -90,6 +90,8 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->headless_round_trip = 0;
     output_args->coop_host = 0;
     output_args->coop_join = 0;
+    output_args->coop_transport = 0;
+    output_args->coop_reconnect = 0;
     output_args->coop_desync_step = 0;
     output_args->coop_rejoin_step = 0;
     output_args->coop_new_city_step = 0;
@@ -179,6 +181,10 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->coop_host = argv[++i];
         } else if (strcmp(argv[i], "--join") == 0 && i + 1 < argc) {
             output_args->coop_join = argv[++i];
+        } else if (strcmp(argv[i], "--transport") == 0 && i + 1 < argc) {
+            output_args->coop_transport = argv[++i];
+        } else if (strcmp(argv[i], "--reconnect") == 0) {
+            output_args->coop_reconnect = 1;
         } else if (strcmp(argv[i], "--desync") == 0 && i + 1 < argc) {
             output_args->coop_desync_step = strtol(argv[++i], 0, 10);
         } else if (strcmp(argv[i], "--rejoin") == 0 && i + 1 < argc) {

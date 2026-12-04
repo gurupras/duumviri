@@ -32,10 +32,10 @@
 #include "net/coop_files.h"
 #include "net/coop_name.h"
 #include "net/coop_wire.h"
+#include "net/link.h"
 #include "net/recording_file.h"
 #include "net/split_replay.h"
 #include "platform/file_manager.h"
-#include "platform/net.h"
 #include "sound/speech.h"
 #include "translation/translation.h"
 #include "window/city.h"
@@ -122,6 +122,7 @@ typedef enum {
 
 typedef enum {
     STATE_OFF,
+    STATE_CONNECTING, // guest: the link to the host is not open yet
     STATE_LISTENING, // host: no guest
     STATE_GREETING, // host: guest connected; guest: waiting for the snapshot
     STATE_LOADING, // host: snapshot sent, waiting for the guest to have loaded it
@@ -137,11 +138,25 @@ typedef struct {
 // outlives the connection, unlike what follows
 static int city_borrowed;
 
+// the transport that addresses are for, and its "faults" setting, both of which tests change
+static struct {
+    char id[16];
+    char faults[NET_TARGET_MAX];
+} chosen = { "tcp", "" };
+
 static struct {
     session_state state;
     int is_host;
-    platform_net_socket listener;
-    platform_net_socket peer;
+    net_listener *listener; // host
+    net_link *peer; // the other game, or 0
+    // guest: where and how to join again
+    const net_transport *transport;
+    char target[NET_TARGET_MAX];
+    net_link *lost; // the link that was lost, if its transport can connect again from it
+    // how the last link ended
+    net_link_status ended;
+    int has_ended;
+    int lost_city; // both had had a city over it
     byte_queue in;
     byte_queue out;
     time_millis last_received;
@@ -209,7 +224,7 @@ static struct {
         int ticks; // run in that city
         time_millis tick_time; // when the last of them ran, or the city was arrived at
     } split;
-} data = { .listener = PLATFORM_NET_INVALID, .peer = PLATFORM_NET_INVALID, .hash_interval = DEFAULT_HASH_INTERVAL };
+} data = { .hash_interval = DEFAULT_HASH_INTERVAL };
 
 static int queue_append(byte_queue *queue, const void *bytes, size_t size)
 {
@@ -361,9 +376,46 @@ static void forget_files(void)
     data.files.refusal[0] = 0;
 }
 
-static void drop_peer(const char *reason)
+static const char *end_text(net_end end)
 {
-    if (data.peer == PLATFORM_NET_INVALID) {
+    switch (end) {
+        case NET_END_HERE:
+            return "co-op closed";
+        case NET_END_PEER:
+            return "closed by the other side";
+        case NET_END_SILENT:
+            return "the connection was lost";
+        case NET_END_BAD_INPUT:
+            return "that is not an address";
+        case NET_END_NOT_FOUND:
+            return "no computer has that name";
+        case NET_END_REFUSED:
+            return "nobody is hosting at that address";
+        case NET_END_UNREACHABLE:
+            return "no answer from that address";
+        case NET_END_SERVER_UNSET:
+            return "no play server is set";
+        case NET_END_SERVER_SILENT:
+            return "the play server does not answer";
+        case NET_END_SERVER_REFUSED:
+            return "the play server refused";
+        case NET_END_NO_HOST:
+            return "nobody is hosting with that code";
+        case NET_END_WRONG_CODE:
+            return "the code does not match";
+        case NET_END_CODE_USED_UP:
+            return "that code had too many wrong tries";
+        case NET_END_VERSION:
+            return "the versions differ";
+        default:
+            return "this computer could not open the connection";
+    }
+}
+
+// Ends the connection. The end is how a transport would put it, or NET_END_NONE if the game ends it.
+static void drop_peer_ended(const char *reason, net_end end)
+{
+    if (!data.peer) {
         return;
     }
     // however the connection then ends, files that could not be had are why
@@ -373,8 +425,18 @@ static void drop_peer(const char *reason)
     }
     log_info("Co-op: connection ended:", reason, (int) data.step);
     snprintf(data.end_reason, sizeof(data.end_reason), "%s", reason);
-    platform_net_close(data.peer);
-    data.peer = PLATFORM_NET_INVALID;
+    net_link_get_status(data.peer, &data.ended);
+    data.ended.state = NET_CLOSED;
+    data.ended.end = lacks_files ? NET_END_NONE : end;
+    data.has_ended = 1;
+    data.lost_city = data.shared;
+    if (data.ended.end != NET_END_NONE && !data.is_host && !data.closing && data.state != STATE_CONNECTING &&
+        data.peer->transport->reconnect) {
+        data.lost = data.peer;
+    } else {
+        net_link_close(data.peer);
+    }
+    data.peer = 0;
     // otherwise only someone who was sharing the city needs to hear that it ended
     if (!data.closing && lacks_files) {
         tell_player(data.is_host ? TR_COOP_GUEST_LACKS_FILES : TR_COOP_FILES_NEEDED);
@@ -399,12 +461,26 @@ static void drop_peer(const char *reason)
     play_alone();
 }
 
+static void drop_peer(const char *reason)
+{
+    drop_peer_ended(reason, NET_END_NONE);
+}
+
+// For a loss that sending or receiving came upon, called what it was if the transport knows no better
+static void drop_lost_peer(const char *otherwise)
+{
+    net_link_status status;
+    net_link_get_status(data.peer, &status);
+    net_end end = status.end == NET_END_NONE ? NET_END_PEER : status.end;
+    drop_peer_ended(end == NET_END_PEER ? otherwise : end_text(end), end);
+}
+
 static void flush_output(void)
 {
-    while (data.peer != PLATFORM_NET_INVALID && data.out.size) {
-        int sent = platform_net_send(data.peer, data.out.data, data.out.size);
+    while (data.peer && data.out.size) {
+        int sent = net_link_send(data.peer, data.out.data, data.out.size);
         if (sent < 0) {
-            drop_peer("unable to send");
+            drop_lost_peer("unable to send");
         } else if (sent == 0) {
             return;
         } else {
@@ -416,7 +492,7 @@ static void flush_output(void)
 
 static void send_message(message_type type, const void *payload, size_t size)
 {
-    if (data.peer == PLATFORM_NET_INVALID) {
+    if (!data.peer) {
         return;
     }
     uint8_t header[HEADER_SIZE];
@@ -925,7 +1001,7 @@ static void receive_step(buffer *buf, size_t size)
         coop_read_command(buf, &commands[i]);
     }
     run_step(run_tick, commands, count);
-    if (data.peer == PLATFORM_NET_INVALID) {
+    if (!data.peer) {
         return; // a replay reports to nobody
     }
 
@@ -1254,7 +1330,7 @@ static void handle_input(int max_steps)
     int closed = 0;
     // read no more than one largest message ahead of what has been handled
     while (data.in.size < max_payload + HEADER_SIZE) {
-        int received = platform_net_receive(data.peer, chunk, sizeof(chunk));
+        int received = net_link_receive(data.peer, chunk, sizeof(chunk));
         if (received <= 0) {
             closed = received < 0;
             break;
@@ -1267,7 +1343,7 @@ static void handle_input(int max_steps)
     }
     int steps = 0;
     size_t handled = 0;
-    while (data.peer != PLATFORM_NET_INVALID && data.in.size - handled >= HEADER_SIZE && steps < max_steps) {
+    while (data.peer && data.in.size - handled >= HEADER_SIZE && steps < max_steps) {
         buffer header;
         buffer_init(&header, data.in.data + handled, HEADER_SIZE);
         size_t size = buffer_read_u32(&header);
@@ -1285,14 +1361,14 @@ static void handle_input(int max_steps)
             steps++;
         }
     }
-    if (data.peer == PLATFORM_NET_INVALID) {
+    if (!data.peer) {
         return;
     }
     if (handled) {
         queue_remove(&data.in, handled);
     }
     if (closed && !steps) {
-        drop_peer("closed by the other side");
+        drop_lost_peer("closed by the other side");
     }
 }
 
@@ -1313,7 +1389,7 @@ static int share_step(int run_tick, const game_command *commands, int count)
         return record(RECORDING_STEP, payload, size);
     }
     send_message(MESSAGE_STEP, payload, size);
-    return data.peer != PLATFORM_NET_INVALID;
+    return data.peer != 0;
 }
 
 // Runs a step that has been shared, and notes what the city is after it
@@ -1371,24 +1447,24 @@ static int is_timed_out(void)
 
 static void accept_guest(void)
 {
-    platform_net_socket s = platform_net_accept(data.listener);
-    if (s == PLATFORM_NET_INVALID) {
+    net_link *link = data.listener ? net_listener_accept(data.listener) : 0;
+    if (!link) {
         return;
     }
-    if (data.peer != PLATFORM_NET_INVALID) {
+    if (data.peer) {
         // A guest that left and is coming back: its last messages may have been read in this frame
         // with the end of its connection still behind them, which another read finds.
         handle_input(MAX_STEPS_PER_FRAME);
     }
-    if (data.peer != PLATFORM_NET_INVALID) {
+    if (data.peer) {
         // a guest whose connection died looks the same as a quiet one until it times out
         if (time_get_millis() - data.last_received <= REPLACE_QUIET_MILLIS) {
-            platform_net_close(s);
+            net_link_close(link);
             return;
         }
         drop_peer("replaced by a new connection");
     }
-    data.peer = s;
+    data.peer = link;
     data.state = STATE_GREETING;
     data.last_received = data.last_sent = time_get_millis();
 }
@@ -1456,7 +1532,7 @@ static int play_on_while_sending(void)
 static void send_files(void)
 {
     static uint8_t payload[4 + COOP_FILES_CHUNK_SIZE];
-    while (data.peer != PLATFORM_NET_INVALID && data.out.size < MAX_FILE_BYTES_WAITING) {
+    while (data.peer && data.out.size < MAX_FILE_BYTES_WAITING) {
         int index;
         size_t size;
         coop_files_send_result result = coop_files_send_next(&index, payload + 4, &size);
@@ -1543,7 +1619,7 @@ static void send_recorded_city(void)
     memcpy(data.rules, payload + SNAPSHOT_HEADER_SIZE - GAME_RULES_SIZE, GAME_RULES_SIZE);
     data.has_rules = 1;
     send_message(MESSAGE_SNAPSHOT, payload, city->city.size);
-    if (data.peer == PLATFORM_NET_INVALID) {
+    if (!data.peer) {
         return;
     }
     data.last_received = time_get_millis();
@@ -1661,7 +1737,7 @@ static void leave_recorded_city(void)
     data.split.totals.hash = coop_state_hash();
     write_hash(&buf, data.split.totals.hash);
     send_message(MESSAGE_REPLAY_OVER, payload, sizeof(payload));
-    if (data.peer == PLATFORM_NET_INVALID) {
+    if (!data.peer) {
         return;
     }
     // the city is the players' own from here
@@ -1683,12 +1759,61 @@ static void run_split_host(int ticks)
     }
 }
 
+// A guest that is to play a recording again says which
+static void send_replay_fingerprint(void)
+{
+    uint8_t payload[8];
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    write_hash(&buf, split_replay_fingerprint());
+    send_message(MESSAGE_REPLAY, payload, sizeof(payload));
+}
+
+static void send_hello(void)
+{
+    uint8_t payload[HELLO_SIZE] = { 0 };
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    buffer_write_u32(&buf, PROTOCOL_MAGIC);
+    buffer_write_u32(&buf, PROTOCOL_VERSION);
+    snprintf((char *) payload + 8, BUILD_ID_LENGTH, "%s", system_build_id());
+    buffer_set(&buf, 8 + BUILD_ID_LENGTH);
+    write_hash(&buf, assets_fingerprint());
+    uint8_t name[COOP_NAME_LENGTH];
+    coop_name_get_own(name);
+    coop_name_write((char *) payload + HELLO_SIZE - COOP_NAME_WIRE_SIZE, name);
+    send_message(MESSAGE_HELLO, payload, sizeof(payload));
+    if (is_splitting()) {
+        send_replay_fingerprint();
+    }
+    flush_output();
+}
+
+// Sees whether the link to the host has opened, and greets the host once it has
+static void follow_connecting(void)
+{
+    net_link_status status;
+    net_link_get_status(data.peer, &status);
+    if (status.state == NET_CLOSED) {
+        drop_peer_ended(end_text(status.end), status.end);
+    } else if (status.state == NET_OPEN) {
+        data.state = STATE_GREETING;
+        data.last_received = data.last_sent = time_get_millis();
+        send_hello();
+    }
+}
+
 static int run_session(int ticks)
 {
+    if (data.state == STATE_CONNECTING) {
+        // the transport gives the attempt up, so there is no silence to time out
+        follow_connecting();
+        return 1;
+    }
     if (data.state == STATE_OFF) {
         return 0;
     }
-    if (data.peer != PLATFORM_NET_INVALID) {
+    if (data.peer) {
         handle_input(MAX_STEPS_PER_FRAME);
     }
     // after the input, so that what a guest sent before leaving is handled first
@@ -1759,14 +1884,14 @@ static int run_session(int ticks)
     if (!data.is_host && data.state == STATE_PLAYING && is_splitting()) {
         give_due_commands();
     }
-    if (data.peer != PLATFORM_NET_INVALID && !data.out.size && time_get_millis() - data.last_sent > PING_MILLIS) {
+    if (data.peer && !data.out.size && time_get_millis() - data.last_sent > PING_MILLIS) {
         send_message(MESSAGE_PING, 0, 0);
     }
-    if (data.peer != PLATFORM_NET_INVALID) {
+    if (data.peer) {
         flush_output();
     }
-    if (data.peer != PLATFORM_NET_INVALID && is_timed_out()) {
-        drop_peer("no answer");
+    if (data.peer && is_timed_out()) {
+        drop_peer_ended("no answer", NET_END_SILENT);
     }
     // without a guest, or before one has connected properly, the host plays as usual, though
     // ticks counted for a frame in which time was stopped are dropped
@@ -1805,7 +1930,7 @@ void coop_city_replaced(void)
     } else if (data.state == STATE_PLAYING) {
         // tells the guest why the city stands still
         send_message(MESSAGE_HOLD, 0, 0);
-        if (data.peer == PLATFORM_NET_INVALID) {
+        if (!data.peer) {
             return;
         }
     }
@@ -1822,7 +1947,7 @@ void coop_city_replaced(void)
 
 int coop_is_connected(void)
 {
-    return data.peer != PLATFORM_NET_INVALID;
+    return data.peer && data.state != STATE_CONNECTING;
 }
 
 const uint8_t *coop_other_name(void)
@@ -1832,7 +1957,7 @@ const uint8_t *coop_other_name(void)
 
 void coop_share_cursor(int grid_offset)
 {
-    if (data.peer == PLATFORM_NET_INVALID || data.state != STATE_PLAYING || data.recording || is_splitting()) {
+    if (!data.peer || data.state != STATE_PLAYING || data.recording || is_splitting()) {
         return;
     }
     time_millis now = time_get_millis();
@@ -1866,6 +1991,39 @@ const char *coop_end_reason(void)
     return data.end_reason[0] ? data.end_reason : 0;
 }
 
+int coop_connection(net_link_status *status)
+{
+    if (data.peer) {
+        net_link_get_status(data.peer, status);
+        return 1;
+    }
+    if (data.has_ended) {
+        *status = data.ended;
+        return 1;
+    }
+    memset(status, 0, sizeof(*status));
+    return 0;
+}
+
+int coop_lost_city(void)
+{
+    return !data.peer && data.has_ended && data.lost_city;
+}
+
+int coop_hosting(net_listener_status *status)
+{
+    if (!data.listener) {
+        return 0;
+    }
+    data.listener->transport->listener_status(data.listener, status);
+    return 1;
+}
+
+int coop_hosting_way(int index, net_way *way)
+{
+    return data.listener ? data.listener->transport->listener_way(data.listener, index, way) : 0;
+}
+
 int coop_is_preparing_city(void)
 {
     return data.is_host && data.state == STATE_LOADING && !data.snapshot_hash;
@@ -1889,12 +2047,13 @@ int coop_is_guest(void)
 
 int coop_run(int ticks)
 {
-    int had_peer = data.peer != PLATFORM_NET_INVALID;
+    net_transports_poll();
+    int had_peer = data.peer != 0;
     int was_recording = data.recording;
     int handled = run_session(ticks);
     // These ticks were counted for a shared city. Alone, the city waits for a drag to end, and a
     // tick now would be undone on the map when the drag is. Some may have run before a recording ended.
-    if ((had_peer && data.peer == PLATFORM_NET_INVALID) || (was_recording && !data.recording)) {
+    if ((had_peer && !data.peer) || (was_recording && !data.recording)) {
         handled = 1;
     }
     if (data.recording && data.state == STATE_PLAYING) {
@@ -1910,35 +2069,46 @@ int coop_run(int ticks)
     return handled;
 }
 
-static int split_address(const char *address, char *host, size_t host_size, const char **port)
+// The settings of the address transport when the address to host on is all there is to them
+static const char *no_option(void *context, const char *key)
 {
-    const char *colon = strrchr(address, ':');
-    if (!colon) {
-        host[0] = 0;
-        *port = address;
-    } else {
-        size_t length = colon - address;
-        if (length >= host_size) {
-            return 0;
-        }
-        memcpy(host, address, length);
-        host[length] = 0;
-        *port = colon + 1;
+    return strcmp(key, "faults") == 0 ? chosen.faults : "";
+}
+
+static const char *hosting_option(void *context, const char *key)
+{
+    return strcmp(key, "port") == 0 ? context : no_option(context, key);
+}
+
+int coop_use_transport(const char *choice)
+{
+    size_t length = strcspn(choice, ":");
+    const char *faults = choice[length] ? choice + length + 1 : "";
+    if (length >= sizeof(chosen.id) || strlen(faults) >= sizeof(chosen.faults)) {
+        return 0;
     }
-    return **port != 0;
+    char id[sizeof(chosen.id)] = { 0 };
+    memcpy(id, choice, length);
+    const net_transport *transport = net_transport_by_id(id);
+    if (!transport || !(transport->capabilities & NET_CAP_ADDRESS)) {
+        return 0;
+    }
+    memcpy(chosen.id, id, sizeof(chosen.id));
+    snprintf(chosen.faults, sizeof(chosen.faults), "%s", faults);
+    return 1;
 }
 
 int coop_host(const char *address)
 {
     coop_close();
-    char host[256];
-    const char *port;
-    if (!split_address(address, host, sizeof(host), &port)) {
-        return 0;
-    }
-    data.listener = platform_net_listen(host[0] ? host : 0, port);
-    if (data.listener == PLATFORM_NET_INVALID) {
-        log_error("Co-op: unable to listen on", address, 0);
+    const net_transport *transport = net_transport_by_id(chosen.id);
+    net_options options = { hosting_option, (void *) address };
+    net_end error = NET_END_LOCAL;
+    data.listener = transport ? transport->listen(&options, &error) : 0;
+    if (!data.listener) {
+        if (error != NET_END_BAD_INPUT) {
+            log_error("Co-op: unable to listen on", address, 0);
+        }
         return 0;
     }
     data.is_host = 1;
@@ -1955,39 +2125,72 @@ int coop_host(const char *address)
     return 1;
 }
 
+static void forget_ending(void)
+{
+    data.end_reason[0] = 0;
+    memset(&data.ended, 0, sizeof(data.ended));
+    data.has_ended = 0;
+    data.lost_city = 0;
+}
+
+// Starts connecting to data.target, from the lost link if there is one, which it closes
+static int start_joining(net_link *lost)
+{
+    net_options options = { no_option, 0 };
+    net_end error = NET_END_LOCAL;
+    net_link *link = 0;
+    if (lost) {
+        link = lost->transport->reconnect(lost, &options, &error);
+        net_link_close(lost);
+    } else if (data.transport) {
+        link = data.transport->connect(data.target, &options, &error);
+    }
+    data.is_host = 0;
+    data.step = 0;
+    data.differ = 0;
+    if (!link) {
+        log_error(error == NET_END_BAD_INPUT ? "Co-op: expected host:port, not" : "Co-op: unable to connect to",
+            data.target, 0);
+        snprintf(data.end_reason, sizeof(data.end_reason), "%s", end_text(error));
+        data.ended.state = NET_CLOSED;
+        data.ended.end = error;
+        data.has_ended = 1;
+        return 0;
+    }
+    data.peer = link;
+    data.state = STATE_CONNECTING;
+    data.last_received = data.last_sent = time_get_millis();
+    follow_connecting();
+    return 1;
+}
+
 int coop_join(const char *address)
 {
     coop_close();
-    char host[256];
-    const char *port;
-    if (!split_address(address, host, sizeof(host), &port) || !host[0]) {
-        log_error("Co-op: expected host:port, not", address, 0);
+    data.transport = net_transport_by_id(chosen.id);
+    // one that is too long is refused rather than cut short
+    if (strlen(address) >= sizeof(data.target)) {
+        log_error("Co-op: the address is too long", 0, 0);
         return 0;
     }
-    data.peer = platform_net_connect(host, port);
-    if (data.peer == PLATFORM_NET_INVALID) {
-        log_error("Co-op: unable to connect to", address, 0);
+    snprintf(data.target, sizeof(data.target), "%s", address);
+    return start_joining(0);
+}
+
+int coop_can_rejoin(void)
+{
+    return data.state == STATE_OFF && !data.is_host && data.has_ended && data.target[0];
+}
+
+int coop_rejoin(void)
+{
+    if (!coop_can_rejoin()) {
         return 0;
     }
-    data.is_host = 0;
-    data.state = STATE_GREETING;
-    data.step = 0;
-    data.differ = 0;
-    data.last_received = data.last_sent = time_get_millis();
-    uint8_t payload[HELLO_SIZE] = { 0 };
-    buffer buf;
-    buffer_init(&buf, payload, sizeof(payload));
-    buffer_write_u32(&buf, PROTOCOL_MAGIC);
-    buffer_write_u32(&buf, PROTOCOL_VERSION);
-    snprintf((char *) payload + 8, BUILD_ID_LENGTH, "%s", system_build_id());
-    buffer_set(&buf, 8 + BUILD_ID_LENGTH);
-    write_hash(&buf, assets_fingerprint());
-    uint8_t name[COOP_NAME_LENGTH];
-    coop_name_get_own(name);
-    coop_name_write((char *) payload + HELLO_SIZE - COOP_NAME_WIRE_SIZE, name);
-    send_message(MESSAGE_HELLO, payload, sizeof(payload));
-    flush_output();
-    return data.peer != PLATFORM_NET_INVALID;
+    net_link *lost = data.lost;
+    data.lost = 0;
+    coop_close();
+    return start_joining(lost);
 }
 
 void coop_set_hash_interval(int steps)
@@ -2022,10 +2225,12 @@ void coop_close(void)
     }
     memset(&data.split, 0, sizeof(data.split));
     building_construction_redraw_preview();
-    platform_net_close(data.listener);
-    data.listener = PLATFORM_NET_INVALID;
+    net_listener_close(data.listener);
+    data.listener = 0;
     data.state = STATE_OFF;
-    data.end_reason[0] = 0; // ended on purpose
+    forget_ending(); // ended on purpose
+    net_link_close(data.lost);
+    data.lost = 0;
     if (data.holding) {
         game_state_unpause(); // nobody left to wait for
         data.holding = 0;
@@ -2271,12 +2476,9 @@ int coop_split_replay_start(const char *path, int realistic, int hurry)
     data.split.hurry = hurry > 1 ? hurry : 1;
     data.split.city = -1;
     memset(&data.replayed, 0, sizeof(data.replayed));
-    if (!data.is_host) {
-        uint8_t payload[8];
-        buffer buf;
-        buffer_init(&buf, payload, sizeof(payload));
-        write_hash(&buf, split_replay_fingerprint());
-        send_message(MESSAGE_REPLAY, payload, sizeof(payload));
+    // before the link is open, it goes after the greeting
+    if (!data.is_host && data.state != STATE_CONNECTING) {
+        send_replay_fingerprint();
         flush_output();
     }
     return is_splitting();
