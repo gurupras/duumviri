@@ -8,6 +8,7 @@ the same build anyway.
 | Transport | File | Joins by | Checks the other player |
 |---|---|---|---|
 | `tcp` | `transport/tcp.c`, over `platform/net.c` | `host:port` | no |
+| `online` | `transport/online/`, over ICE (`ext/libjuice`) and KCP (`ext/kcp`) | a 6-character code | yes |
 | `fake`, for tests | `transport/fake.c`, over `tcp` | `host:port` | no |
 
 `fake` is only built with `-DTRANSPORT_FAKE=ON`. It puts delays, small uneven pieces, stalls, slow
@@ -54,6 +55,28 @@ exits. Either may be 0.
   after 10 s.
 - Sending after `close` is left to the operating system, which may drop it if input was left
   unread.
+
+## Play with a code (`online`)
+
+The host and the guest each talk to a play server, `duumviri-server`, which anyone can run. It
+pairs them by the first two characters of the code, passes sealed messages
+between them while they look for a way to each other, and relays their packets if there is none.
+Hosting needs the server's password; joining does not.
+
+The other four characters are a secret the server never learns: both ends run CPace over it, and
+everything after that is encrypted. Five wrong tries use a code up. A guest who loses the
+connection joins again with a token kept in memory, without typing the code.
+
+The built-in server name is the CMake option `COOP_PLAY_SERVER`, empty unless a build sets it.
+Players can change it in the game.
+
+## Settings
+
+Transport settings the player has changed are kept in `augustus-net.ini` in the configuration
+folder, readable by its owner only where the system allows. The server password is stored there
+unencrypted. On the command line: `--play-server HOST[:PORT]`, `--server-password-file FILE`,
+`--relay-only`, `--net-settings FILE`; `--host` with `--play-server` also hosts by code,
+`--code-out FILE` writes the code there, and `--join-code CODE` joins with one.
 
 ## Adding a transport
 

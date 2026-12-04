@@ -25,7 +25,7 @@ The second player can join at any time.
 | Map rotation | Shared: either player rotates and both views turn. It is a command. Independent views may come later. |
 | Undo | Each player undoes their own last build, for as long as a lone player could. |
 | Rules | Difficulty, gods and all `CONFIG_GP_*` settings come from the host. |
-| Network | LAN or VPN, or any address the players choose. Joining by address has no checks; hosting that way is the host's choice. |
+| Network | Over the internet with a code, through a play server anyone can run; checked and encrypted. Or by address (LAN, VPN or any the players choose), which has no checks; hosting that way is the host's choice. |
 
 Everyone reloading the snapshot matters: loading recomputes some state and loses other state, so a
 host that carries on while a guest loads fresh would diverge.
@@ -157,10 +157,11 @@ state hash leaves them out. Bridges keep their shape where other buildings keep 
 that stays in the hash. A repair keeps the guest's scroll positions, empire map selection,
 bookmarks and graph. Joining, rejoining and a new mission start the guest with the host's.
 
-**Connection** (`src/net/coop.*`, first version, over a transport as described in
+**Connection** (`src/net/coop.*`, over the transports described in
 [network-transports.md](network-transports.md)) "Play together" in the main
-menu (`src/window/coop.*`) hosts on port 7733 on every network address of the computer, or joins an
-address typed in; the port may be left out, and the address is remembered. Hosting does not wait for
+menu (`src/window/coop.*`) hosts on port 7733 on every network address of the computer and, with a
+play server set, also gives a code for the other player to type. A guest joins with the code, or by
+an address typed in; the port may be left out, and the address is remembered. Hosting does not wait for
 anyone: the host chooses a city and plays, and the other player joins now or later. Until then the
 host's screen lists up to four IPv4 addresses
 of this computer (interfaces that are up; no loopback or self-assigned ones): first the one used to reach

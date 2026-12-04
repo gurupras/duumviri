@@ -1,8 +1,8 @@
 # Duumviri
 
-Two-player co-op for Caesar III: two players govern the same city at the same time. Duumviri is a
-fork of [Augustus](https://github.com/Keriew/augustus), which is itself a fork of
-[Julius](https://github.com/bvschaik/julius). It is not affiliated with either project or with the
+Duumviri adds two-player co-op to Caesar III: you and another player govern the same city at the
+same time. It is a fork of [Augustus](https://github.com/Keriew/augustus), which is a fork of
+[Julius](https://github.com/bvschaik/julius), and is not affiliated with either project or with the
 owners of Caesar III.
 
 - Website: <https://gurupras.github.io/duumviri-site>
@@ -15,13 +15,18 @@ release of Duumviri.
 
 ## Playing together
 
-Choose **Play together** in the main menu. One player hosts; the other types the host's address.
-The host listens on TCP port 7733.
+Choose **Play together** in the main menu. One player hosts; the other joins.
 
-There is no password or encryption yet: anyone who can reach that port can join. Play over a home
-network or a VPN such as Tailscale, and do not forward the port on your router.
+To play over the internet, the host gets a 6-character code and the other player types it in. This
+needs a play server (`duumviri-server`) run by someone you trust. Both players enter its name under
+**Network settings**, and the host also needs its password. The two games check the code with each
+other and encrypt everything they send.
 
-How it works: [doc/coop-design.md](doc/coop-design.md).
+You can also join by address. The host listens on TCP port 7733 and the other player types the
+host's address. There is no password or encryption, so anyone who can reach that port can join.
+Use it on a home network or a VPN such as Tailscale, and do not forward the port on your router.
+
+The design is described in [doc/coop-design.md](doc/coop-design.md).
 
 ---
 
