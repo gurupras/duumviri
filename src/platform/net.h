@@ -15,6 +15,18 @@ typedef intptr_t platform_net_socket;
 #define PLATFORM_NET_INVALID ((platform_net_socket) -1)
 #define PLATFORM_NET_ADDRESS_SIZE 16 // an IPv4 address as text
 
+#define PLATFORM_NET_CLOSED (-1) // the other side closed or reset the connection
+#define PLATFORM_NET_LOST (-2) // the way to the other side is gone
+
+typedef enum {
+    PLATFORM_NET_CONNECTED,
+    PLATFORM_NET_PENDING, // still connecting
+    PLATFORM_NET_NO_NAME, // the host name or port could not be looked up
+    PLATFORM_NET_REFUSED, // the machine was reached, but nothing listens there
+    PLATFORM_NET_UNREACHABLE,
+    PLATFORM_NET_FAILED // something on this computer
+} platform_net_result;
+
 /**
  * Listens for connections
  * @param host Local address to listen on, or 0 for all of them
@@ -28,18 +40,24 @@ platform_net_socket platform_net_listen(const char *host, const char *port);
 platform_net_socket platform_net_accept(platform_net_socket listener);
 
 /**
- * Connects to a host, waiting a few seconds at most
- * @return The connected socket, or PLATFORM_NET_INVALID
+ * Starts connecting to a host. Nothing waits but looking up its name.
+ * @param result Filled with PLATFORM_NET_PENDING or PLATFORM_NET_CONNECTED, or else why it failed
+ * @return The socket, or PLATFORM_NET_INVALID if it failed
  */
-platform_net_socket platform_net_connect(const char *host, const char *port);
+platform_net_socket platform_net_connect(const char *host, const char *port, platform_net_result *result);
 
 /**
- * @return The number of bytes sent, 0 if none can be sent now, or -1 if the connection is lost
+ * @return How connecting a socket from platform_net_connect() stands
+ */
+platform_net_result platform_net_connect_check(platform_net_socket socket);
+
+/**
+ * @return The number of bytes sent, 0 if none can be sent now, PLATFORM_NET_CLOSED or PLATFORM_NET_LOST
  */
 int platform_net_send(platform_net_socket socket, const void *data, size_t size);
 
 /**
- * @return The number of bytes received, 0 if there are none now, or -1 if the connection is closed
+ * @return The number of bytes received, 0 if there are none now, PLATFORM_NET_CLOSED or PLATFORM_NET_LOST
  */
 int platform_net_receive(platform_net_socket socket, void *data, size_t size);
 

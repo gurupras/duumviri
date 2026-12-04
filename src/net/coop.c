@@ -49,7 +49,6 @@
 
 #define PROTOCOL_MAGIC 0x43475541u // "AUGC"
 #define PROTOCOL_VERSION 13
-#define ADDRESS_TRANSPORT "tcp" // what --host, --join and joining by address use
 // before the saved game: random seed, hash interval, whether it repairs, pause, speed, the host's rules
 #define SNAPSHOT_HEADER_SIZE (24 + GAME_RULES_SIZE)
 #define BUILD_ID_LENGTH 64
@@ -123,6 +122,7 @@ typedef enum {
 
 typedef enum {
     STATE_OFF,
+    STATE_CONNECTING, // guest: the link to the host is not open yet
     STATE_LISTENING, // host: no guest
     STATE_GREETING, // host: guest connected; guest: waiting for the snapshot
     STATE_LOADING, // host: snapshot sent, waiting for the guest to have loaded it
@@ -138,11 +138,25 @@ typedef struct {
 // outlives the connection, unlike what follows
 static int city_borrowed;
 
+// the transport that addresses are for, and its "faults" setting, both of which tests change
+static struct {
+    char id[16];
+    char faults[NET_TARGET_MAX];
+} chosen = { "tcp", "" };
+
 static struct {
     session_state state;
     int is_host;
     net_listener *listener; // host
     net_link *peer; // the other game, or 0
+    // guest: where and how to join again
+    const net_transport *transport;
+    char target[NET_TARGET_MAX];
+    net_link *lost; // the link that was lost, if its transport can connect again from it
+    // how the last link ended
+    net_link_status ended;
+    int has_ended;
+    int lost_city; // both had had a city over it
     byte_queue in;
     byte_queue out;
     time_millis last_received;
@@ -362,7 +376,44 @@ static void forget_files(void)
     data.files.refusal[0] = 0;
 }
 
-static void drop_peer(const char *reason)
+static const char *end_text(net_end end)
+{
+    switch (end) {
+        case NET_END_HERE:
+            return "co-op closed";
+        case NET_END_PEER:
+            return "closed by the other side";
+        case NET_END_SILENT:
+            return "the connection was lost";
+        case NET_END_BAD_INPUT:
+            return "that is not an address";
+        case NET_END_NOT_FOUND:
+            return "no computer has that name";
+        case NET_END_REFUSED:
+            return "nobody is hosting at that address";
+        case NET_END_UNREACHABLE:
+            return "no answer from that address";
+        case NET_END_SERVER_UNSET:
+            return "no play server is set";
+        case NET_END_SERVER_SILENT:
+            return "the play server does not answer";
+        case NET_END_SERVER_REFUSED:
+            return "the play server refused";
+        case NET_END_NO_HOST:
+            return "nobody is hosting with that code";
+        case NET_END_WRONG_CODE:
+            return "the code does not match";
+        case NET_END_CODE_USED_UP:
+            return "that code had too many wrong tries";
+        case NET_END_VERSION:
+            return "the versions differ";
+        default:
+            return "this computer could not open the connection";
+    }
+}
+
+// Ends the connection. The end is how a transport would put it, or NET_END_NONE if the game ends it.
+static void drop_peer_ended(const char *reason, net_end end)
 {
     if (!data.peer) {
         return;
@@ -374,7 +425,17 @@ static void drop_peer(const char *reason)
     }
     log_info("Co-op: connection ended:", reason, (int) data.step);
     snprintf(data.end_reason, sizeof(data.end_reason), "%s", reason);
-    net_link_close(data.peer);
+    net_link_get_status(data.peer, &data.ended);
+    data.ended.state = NET_CLOSED;
+    data.ended.end = lacks_files ? NET_END_NONE : end;
+    data.has_ended = 1;
+    data.lost_city = data.shared;
+    if (data.ended.end != NET_END_NONE && !data.is_host && !data.closing && data.state != STATE_CONNECTING &&
+        data.peer->transport->reconnect) {
+        data.lost = data.peer;
+    } else {
+        net_link_close(data.peer);
+    }
     data.peer = 0;
     // otherwise only someone who was sharing the city needs to hear that it ended
     if (!data.closing && lacks_files) {
@@ -400,12 +461,26 @@ static void drop_peer(const char *reason)
     play_alone();
 }
 
+static void drop_peer(const char *reason)
+{
+    drop_peer_ended(reason, NET_END_NONE);
+}
+
+// For a loss that sending or receiving came upon, called what it was if the transport knows no better
+static void drop_lost_peer(const char *otherwise)
+{
+    net_link_status status;
+    net_link_get_status(data.peer, &status);
+    net_end end = status.end == NET_END_NONE ? NET_END_PEER : status.end;
+    drop_peer_ended(end == NET_END_PEER ? otherwise : end_text(end), end);
+}
+
 static void flush_output(void)
 {
     while (data.peer && data.out.size) {
         int sent = net_link_send(data.peer, data.out.data, data.out.size);
         if (sent < 0) {
-            drop_peer("unable to send");
+            drop_lost_peer("unable to send");
         } else if (sent == 0) {
             return;
         } else {
@@ -1293,7 +1368,7 @@ static void handle_input(int max_steps)
         queue_remove(&data.in, handled);
     }
     if (closed && !steps) {
-        drop_peer("closed by the other side");
+        drop_lost_peer("closed by the other side");
     }
 }
 
@@ -1684,8 +1759,57 @@ static void run_split_host(int ticks)
     }
 }
 
+// A guest that is to play a recording again says which
+static void send_replay_fingerprint(void)
+{
+    uint8_t payload[8];
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    write_hash(&buf, split_replay_fingerprint());
+    send_message(MESSAGE_REPLAY, payload, sizeof(payload));
+}
+
+static void send_hello(void)
+{
+    uint8_t payload[HELLO_SIZE] = { 0 };
+    buffer buf;
+    buffer_init(&buf, payload, sizeof(payload));
+    buffer_write_u32(&buf, PROTOCOL_MAGIC);
+    buffer_write_u32(&buf, PROTOCOL_VERSION);
+    snprintf((char *) payload + 8, BUILD_ID_LENGTH, "%s", system_build_id());
+    buffer_set(&buf, 8 + BUILD_ID_LENGTH);
+    write_hash(&buf, assets_fingerprint());
+    uint8_t name[COOP_NAME_LENGTH];
+    coop_name_get_own(name);
+    coop_name_write((char *) payload + HELLO_SIZE - COOP_NAME_WIRE_SIZE, name);
+    send_message(MESSAGE_HELLO, payload, sizeof(payload));
+    if (is_splitting()) {
+        send_replay_fingerprint();
+    }
+    flush_output();
+}
+
+// Sees whether the link to the host has opened, and greets the host once it has
+static void follow_connecting(void)
+{
+    net_link_status status;
+    net_link_get_status(data.peer, &status);
+    if (status.state == NET_CLOSED) {
+        drop_peer_ended(end_text(status.end), status.end);
+    } else if (status.state == NET_OPEN) {
+        data.state = STATE_GREETING;
+        data.last_received = data.last_sent = time_get_millis();
+        send_hello();
+    }
+}
+
 static int run_session(int ticks)
 {
+    if (data.state == STATE_CONNECTING) {
+        // the transport gives the attempt up, so there is no silence to time out
+        follow_connecting();
+        return 1;
+    }
     if (data.state == STATE_OFF) {
         return 0;
     }
@@ -1767,7 +1891,7 @@ static int run_session(int ticks)
         flush_output();
     }
     if (data.peer && is_timed_out()) {
-        drop_peer("no answer");
+        drop_peer_ended("no answer", NET_END_SILENT);
     }
     // without a guest, or before one has connected properly, the host plays as usual, though
     // ticks counted for a frame in which time was stopped are dropped
@@ -1823,7 +1947,7 @@ void coop_city_replaced(void)
 
 int coop_is_connected(void)
 {
-    return data.peer != 0;
+    return data.peer && data.state != STATE_CONNECTING;
 }
 
 const uint8_t *coop_other_name(void)
@@ -1865,6 +1989,39 @@ int coop_other_cursor(void)
 const char *coop_end_reason(void)
 {
     return data.end_reason[0] ? data.end_reason : 0;
+}
+
+int coop_connection(net_link_status *status)
+{
+    if (data.peer) {
+        net_link_get_status(data.peer, status);
+        return 1;
+    }
+    if (data.has_ended) {
+        *status = data.ended;
+        return 1;
+    }
+    memset(status, 0, sizeof(*status));
+    return 0;
+}
+
+int coop_lost_city(void)
+{
+    return !data.peer && data.has_ended && data.lost_city;
+}
+
+int coop_hosting(net_listener_status *status)
+{
+    if (!data.listener) {
+        return 0;
+    }
+    data.listener->transport->listener_status(data.listener, status);
+    return 1;
+}
+
+int coop_hosting_way(int index, net_way *way)
+{
+    return data.listener ? data.listener->transport->listener_way(data.listener, index, way) : 0;
 }
 
 int coop_is_preparing_city(void)
@@ -1913,20 +2070,38 @@ int coop_run(int ticks)
 }
 
 // The settings of the address transport when the address to host on is all there is to them
-static const char *hosting_option(void *context, const char *key)
-{
-    return strcmp(key, "port") == 0 ? context : "";
-}
-
 static const char *no_option(void *context, const char *key)
 {
-    return "";
+    return strcmp(key, "faults") == 0 ? chosen.faults : "";
+}
+
+static const char *hosting_option(void *context, const char *key)
+{
+    return strcmp(key, "port") == 0 ? context : no_option(context, key);
+}
+
+int coop_use_transport(const char *choice)
+{
+    size_t length = strcspn(choice, ":");
+    const char *faults = choice[length] ? choice + length + 1 : "";
+    if (length >= sizeof(chosen.id) || strlen(faults) >= sizeof(chosen.faults)) {
+        return 0;
+    }
+    char id[sizeof(chosen.id)] = { 0 };
+    memcpy(id, choice, length);
+    const net_transport *transport = net_transport_by_id(id);
+    if (!transport || !(transport->capabilities & NET_CAP_ADDRESS)) {
+        return 0;
+    }
+    memcpy(chosen.id, id, sizeof(chosen.id));
+    snprintf(chosen.faults, sizeof(chosen.faults), "%s", faults);
+    return 1;
 }
 
 int coop_host(const char *address)
 {
     coop_close();
-    const net_transport *transport = net_transport_by_id(ADDRESS_TRANSPORT);
+    const net_transport *transport = net_transport_by_id(chosen.id);
     net_options options = { hosting_option, (void *) address };
     net_end error = NET_END_LOCAL;
     data.listener = transport ? transport->listen(&options, &error) : 0;
@@ -1950,37 +2125,72 @@ int coop_host(const char *address)
     return 1;
 }
 
+static void forget_ending(void)
+{
+    data.end_reason[0] = 0;
+    memset(&data.ended, 0, sizeof(data.ended));
+    data.has_ended = 0;
+    data.lost_city = 0;
+}
+
+// Starts connecting to data.target, from the lost link if there is one, which it closes
+static int start_joining(net_link *lost)
+{
+    net_options options = { no_option, 0 };
+    net_end error = NET_END_LOCAL;
+    net_link *link = 0;
+    if (lost) {
+        link = lost->transport->reconnect(lost, &options, &error);
+        net_link_close(lost);
+    } else if (data.transport) {
+        link = data.transport->connect(data.target, &options, &error);
+    }
+    data.is_host = 0;
+    data.step = 0;
+    data.differ = 0;
+    if (!link) {
+        log_error(error == NET_END_BAD_INPUT ? "Co-op: expected host:port, not" : "Co-op: unable to connect to",
+            data.target, 0);
+        snprintf(data.end_reason, sizeof(data.end_reason), "%s", end_text(error));
+        data.ended.state = NET_CLOSED;
+        data.ended.end = error;
+        data.has_ended = 1;
+        return 0;
+    }
+    data.peer = link;
+    data.state = STATE_CONNECTING;
+    data.last_received = data.last_sent = time_get_millis();
+    follow_connecting();
+    return 1;
+}
+
 int coop_join(const char *address)
 {
     coop_close();
-    const net_transport *transport = net_transport_by_id(ADDRESS_TRANSPORT);
-    net_options options = { no_option, 0 };
-    net_end error = NET_END_LOCAL;
-    data.peer = transport ? transport->connect(address, &options, &error) : 0;
-    if (!data.peer) {
-        log_error(error == NET_END_BAD_INPUT ? "Co-op: expected host:port, not" : "Co-op: unable to connect to",
-            address, 0);
+    data.transport = net_transport_by_id(chosen.id);
+    // one that is too long is refused rather than cut short
+    if (strlen(address) >= sizeof(data.target)) {
+        log_error("Co-op: the address is too long", 0, 0);
         return 0;
     }
-    data.is_host = 0;
-    data.state = STATE_GREETING;
-    data.step = 0;
-    data.differ = 0;
-    data.last_received = data.last_sent = time_get_millis();
-    uint8_t payload[HELLO_SIZE] = { 0 };
-    buffer buf;
-    buffer_init(&buf, payload, sizeof(payload));
-    buffer_write_u32(&buf, PROTOCOL_MAGIC);
-    buffer_write_u32(&buf, PROTOCOL_VERSION);
-    snprintf((char *) payload + 8, BUILD_ID_LENGTH, "%s", system_build_id());
-    buffer_set(&buf, 8 + BUILD_ID_LENGTH);
-    write_hash(&buf, assets_fingerprint());
-    uint8_t name[COOP_NAME_LENGTH];
-    coop_name_get_own(name);
-    coop_name_write((char *) payload + HELLO_SIZE - COOP_NAME_WIRE_SIZE, name);
-    send_message(MESSAGE_HELLO, payload, sizeof(payload));
-    flush_output();
-    return data.peer != 0;
+    snprintf(data.target, sizeof(data.target), "%s", address);
+    return start_joining(0);
+}
+
+int coop_can_rejoin(void)
+{
+    return data.state == STATE_OFF && !data.is_host && data.has_ended && data.target[0];
+}
+
+int coop_rejoin(void)
+{
+    if (!coop_can_rejoin()) {
+        return 0;
+    }
+    net_link *lost = data.lost;
+    data.lost = 0;
+    coop_close();
+    return start_joining(lost);
 }
 
 void coop_set_hash_interval(int steps)
@@ -2018,7 +2228,9 @@ void coop_close(void)
     net_listener_close(data.listener);
     data.listener = 0;
     data.state = STATE_OFF;
-    data.end_reason[0] = 0; // ended on purpose
+    forget_ending(); // ended on purpose
+    net_link_close(data.lost);
+    data.lost = 0;
     if (data.holding) {
         game_state_unpause(); // nobody left to wait for
         data.holding = 0;
@@ -2264,12 +2476,9 @@ int coop_split_replay_start(const char *path, int realistic, int hurry)
     data.split.hurry = hurry > 1 ? hurry : 1;
     data.split.city = -1;
     memset(&data.replayed, 0, sizeof(data.replayed));
-    if (!data.is_host) {
-        uint8_t payload[8];
-        buffer buf;
-        buffer_init(&buf, payload, sizeof(payload));
-        write_hash(&buf, split_replay_fingerprint());
-        send_message(MESSAGE_REPLAY, payload, sizeof(payload));
+    // before the link is open, it goes after the greeting
+    if (!data.is_host && data.state != STATE_CONNECTING) {
+        send_replay_fingerprint();
         flush_output();
     }
     return is_splitting();

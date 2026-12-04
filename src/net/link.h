@@ -147,7 +147,8 @@ struct net_transport {
 
     // guest
     net_link *(*connect)(const char *target, const net_options *options, net_end *error);
-    // connects again after a loss, from a link that was open; 0 if only connect can
+    // connects again after a loss, from a link that was open and is then closed by the caller;
+    // 0 if only connect can
     net_link *(*reconnect)(net_link *lost, const net_options *options, net_end *error);
 
     // either

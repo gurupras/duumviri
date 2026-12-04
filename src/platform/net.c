@@ -36,7 +36,6 @@ typedef int native_socket;
 #define MSG_NOSIGNAL 0
 #endif
 
-#define CONNECT_TIMEOUT_SECONDS 5
 #define MAX_LOCAL_ADDRESSES 16
 #define MAX_INTERFACES 64
 
@@ -153,38 +152,89 @@ platform_net_socket platform_net_accept(platform_net_socket listener)
     return (platform_net_socket) s;
 }
 
-static int wait_until_connected(native_socket s)
+static int last_error(void)
 {
+#ifdef _WIN32
+    return WSAGetLastError();
+#else
+    return errno;
+#endif
+}
+
+static int is_path_loss(int error)
+{
+#ifdef _WIN32
+    return error == WSAETIMEDOUT || error == WSAENETUNREACH || error == WSAEHOSTUNREACH ||
+        error == WSAENETDOWN || error == WSAENETRESET || error == WSAEHOSTDOWN;
+#else
+    return error == ETIMEDOUT || error == ENETUNREACH || error == EHOSTUNREACH ||
+        error == ENETDOWN || error == ENETRESET || error == EHOSTDOWN;
+#endif
+}
+
+static platform_net_result why_not_connected(int error)
+{
+#ifdef _WIN32
+    if (error == WSAECONNREFUSED) {
+        return PLATFORM_NET_REFUSED;
+    }
+#else
+    if (error == ECONNREFUSED) {
+        return PLATFORM_NET_REFUSED;
+    }
+#endif
+    return is_path_loss(error) ? PLATFORM_NET_UNREACHABLE : PLATFORM_NET_FAILED;
+}
+
+platform_net_socket platform_net_connect(const char *host, const char *port, platform_net_result *result)
+{
+    struct addrinfo *address = resolve(host, port, 0);
+    if (!address) {
+        *result = PLATFORM_NET_NO_NAME;
+        return PLATFORM_NET_INVALID;
+    }
+    *result = PLATFORM_NET_FAILED;
+    native_socket s = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
+    if (s != INVALID_SOCKET && prepare_connection(s)) {
+        if (connect(s, address->ai_addr, (int) address->ai_addrlen) == 0) {
+            *result = PLATFORM_NET_CONNECTED;
+        } else {
+            int pending = connect_is_pending();
+            *result = pending ? PLATFORM_NET_PENDING : why_not_connected(last_error());
+        }
+    }
+    freeaddrinfo(address);
+    if (*result == PLATFORM_NET_CONNECTED || *result == PLATFORM_NET_PENDING) {
+        return (platform_net_socket) s;
+    }
+    if (s != INVALID_SOCKET) {
+        close_native(s);
+    }
+    return PLATFORM_NET_INVALID;
+}
+
+platform_net_result platform_net_connect_check(platform_net_socket socket)
+{
+    native_socket s = (native_socket) socket;
     fd_set writable, failed;
     FD_ZERO(&writable);
     FD_ZERO(&failed);
     FD_SET(s, &writable);
     FD_SET(s, &failed);
-    struct timeval timeout = { CONNECT_TIMEOUT_SECONDS, 0 };
-    if (select((int) s + 1, 0, &writable, &failed, &timeout) <= 0 || FD_ISSET(s, &failed)) {
-        return 0;
+    struct timeval no_wait = { 0, 0 };
+    int ready = select((int) s + 1, 0, &writable, &failed, &no_wait);
+    if (ready == 0 || (ready < 0 && would_block())) {
+        return PLATFORM_NET_PENDING;
     }
     int error = 0;
     socklen_t length = sizeof(error);
-    return getsockopt(s, SOL_SOCKET, SO_ERROR, (char *) &error, &length) == 0 && !error;
-}
-
-platform_net_socket platform_net_connect(const char *host, const char *port)
-{
-    struct addrinfo *address = resolve(host, port, 0);
-    if (!address) {
-        return PLATFORM_NET_INVALID;
+    if (ready < 0 || getsockopt(s, SOL_SOCKET, SO_ERROR, (char *) &error, &length) != 0) {
+        return PLATFORM_NET_FAILED;
     }
-    native_socket s = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
-    if (s != INVALID_SOCKET) {
-        if (!prepare_connection(s) || (connect(s, address->ai_addr, (int) address->ai_addrlen) != 0 &&
-            (!connect_is_pending() || !wait_until_connected(s)))) {
-            close_native(s);
-            s = INVALID_SOCKET;
-        }
+    if (error) {
+        return why_not_connected(error);
     }
-    freeaddrinfo(address);
-    return s == INVALID_SOCKET ? PLATFORM_NET_INVALID : (platform_net_socket) s;
+    return FD_ISSET(s, &writable) ? PLATFORM_NET_CONNECTED : PLATFORM_NET_UNREACHABLE;
 }
 
 int platform_net_send(platform_net_socket socket, const void *data, size_t size)
@@ -194,7 +244,10 @@ int platform_net_send(platform_net_socket socket, const void *data, size_t size)
     if (sent >= 0) {
         return sent;
     }
-    return would_block() ? 0 : -1;
+    if (would_block()) {
+        return 0;
+    }
+    return is_path_loss(last_error()) ? PLATFORM_NET_LOST : PLATFORM_NET_CLOSED;
 }
 
 int platform_net_receive(platform_net_socket socket, void *data, size_t size)
@@ -204,7 +257,13 @@ int platform_net_receive(platform_net_socket socket, void *data, size_t size)
     if (received > 0) {
         return received;
     }
-    return received < 0 && would_block() ? 0 : -1;
+    if (received == 0) {
+        return PLATFORM_NET_CLOSED;
+    }
+    if (would_block()) {
+        return 0;
+    }
+    return is_path_loss(last_error()) ? PLATFORM_NET_LOST : PLATFORM_NET_CLOSED;
 }
 
 void platform_net_close(platform_net_socket socket)
@@ -349,9 +408,15 @@ platform_net_socket platform_net_accept(platform_net_socket listener)
     return PLATFORM_NET_INVALID;
 }
 
-platform_net_socket platform_net_connect(const char *host, const char *port)
+platform_net_socket platform_net_connect(const char *host, const char *port, platform_net_result *result)
 {
+    *result = PLATFORM_NET_FAILED;
     return PLATFORM_NET_INVALID;
+}
+
+platform_net_result platform_net_connect_check(platform_net_socket socket)
+{
+    return PLATFORM_NET_FAILED;
 }
 
 int platform_net_send(platform_net_socket socket, const void *data, size_t size)

@@ -8,6 +8,10 @@ the same build anyway.
 | Transport | File | Joins by | Checks the other player |
 |---|---|---|---|
 | `tcp` | `transport/tcp.c`, over `platform/net.c` | `host:port` | no |
+| `fake`, for tests | `transport/fake.c`, over `tcp` | `host:port` | no |
+
+`fake` is only built with `-DTRANSPORT_FAKE=ON`. It puts delays, small uneven pieces, stalls, slow
+connecting and sudden loss on top of `tcp`, as its `faults` setting says (see the file).
 
 ## Objects
 
@@ -46,9 +50,8 @@ exits. Either may be 0.
 
 ### Where `tcp` falls short of this for now
 
-- `connect` waits until the connection is made, up to 5 s, so its links are open from the start.
-  It reports any failure to connect as `NET_END_UNREACHABLE`.
-- A lost connection is reported as `NET_END_PEER` whatever lost it.
+- Looking up a host name waits, as the contract allows for now. An attempt to connect is given up
+  after 10 s.
 - Sending after `close` is left to the operating system, which may drop it if input was left
   unread.
 
@@ -62,4 +65,13 @@ exits. Either may be 0.
 4. Add it to `src/net/transport/registry.c`, and to `CMakeLists.txt` behind a `TRANSPORT_<NAME>`
    option that is off on platforms it cannot be built for. Dependencies go in `ext/`, with their
    licence and upstream version.
-5. Check it against the contract above, then play a test game between two processes over it.
+5. Run the conformance test, then play a test game between two processes over it.
+
+## Tests
+
+- `-DNET_CONFORMANCE_TEST=ON` also builds `net_conformance` from `tests/net/conformance.c`. It
+  checks every built-in transport that joins by address against the contract, over the loopback
+  interface: `net_conformance [PORT [FAULTS]]`.
+- A build with `fake` plays a headless game over it with `--transport fake:FAULTS` on both sides.
+  With `--reconnect` on both too, a guest whose link is cut joins again, for example
+  `--transport fake:seed=5,delay=20,chunk=3000,cut=120000,cuts=2 --reconnect`.

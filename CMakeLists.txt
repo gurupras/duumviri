@@ -16,6 +16,9 @@ option(DRAW_ROAD_NETWORK_IDS "Draw road network IDs for debugging." OFF)
 option(DRAW_TILE_COORDS "Draw tile coordinates." OFF)
 option(AV1_VIDEO_SUPPORT "Enable AV1 video support." OFF)
 option(TRANSPORT_TCP "Co-op by network address, over TCP." ON)
+cmake_dependent_option(TRANSPORT_FAKE "A co-op transport with made-up network faults, for tests." OFF
+    "TRANSPORT_TCP" OFF)
+option(NET_CONFORMANCE_TEST "Build the test of the co-op transports." OFF)
 
 if(${TARGET_PLATFORM} STREQUAL "vita" AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
     if(DEFINED ENV{VITASDK})
@@ -515,6 +518,10 @@ if(TRANSPORT_TCP)
     list(APPEND NET_FILES ${PROJECT_SOURCE_DIR}/src/net/transport/tcp.c)
     add_definitions(-DNET_TRANSPORT_TCP)
 endif()
+if(TRANSPORT_FAKE)
+    list(APPEND NET_FILES ${PROJECT_SOURCE_DIR}/src/net/transport/fake.c)
+    add_definitions(-DNET_TRANSPORT_FAKE)
+endif()
 set(INPUT_FILES
     ${PROJECT_SOURCE_DIR}/src/input/cursor.c
     ${PROJECT_SOURCE_DIR}/src/input/hotkey.c
@@ -951,6 +958,16 @@ elseif(${TARGET_PLATFORM} STREQUAL "ios")
     add_executable(${SHORT_NAME} MACOSX_BUNDLE ${SOURCE_FILES})
 else()
     add_executable(${SHORT_NAME} WIN32 ${SOURCE_FILES})
+endif()
+
+if(NET_CONFORMANCE_TEST)
+    set(CONFORMANCE_FILES ${NET_FILES})
+    list(FILTER CONFORMANCE_FILES INCLUDE REGEX "/net/transport/")
+    add_executable(net_conformance ${PROJECT_SOURCE_DIR}/tests/net/conformance.c ${CONFORMANCE_FILES}
+        ${PROJECT_SOURCE_DIR}/src/platform/net.c ${PROJECT_SOURCE_DIR}/src/core/time.c)
+    if(WIN32)
+        target_link_libraries(net_conformance ws2_32)
+    endif()
 endif()
 
 if(${TARGET_PLATFORM} STREQUAL "emscripten")

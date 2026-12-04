@@ -14,12 +14,20 @@
 #define HOST_SIZE 256
 #define MAX_WAYS 4
 #define WAYS_REFRESH_MILLIS 5000 // a computer's addresses can change while it hosts
+#define CONNECT_TIMEOUT_MILLIS 10000
+// the most one look at an attempt counts for, so that a game that stalls, or a clock that jumps as
+// it starts, does not by itself give the attempt up
+#define MAX_COUNTED_MILLIS 500
 
 typedef struct {
     net_link link;
     platform_net_socket socket;
-    net_end end; // NET_END_NONE while open
-    int drained; // receive has said that the link ended
+    net_end end; // NET_END_NONE while connecting or open
+    int drained; // receive has no more to give
+    int connecting;
+    time_millis waited; // for the connection
+    time_millis looked; // when that was last added to
+    char target[NET_TARGET_MAX];
 } tcp_link;
 
 typedef struct {
@@ -54,7 +62,7 @@ static int split_address(const char *address, char *host, size_t host_size, cons
     return **port != 0;
 }
 
-static net_link *create_link(platform_net_socket socket)
+static tcp_link *create_link(platform_net_socket socket)
 {
     tcp_link *link = calloc(1, sizeof(tcp_link));
     if (!link) {
@@ -63,7 +71,7 @@ static net_link *create_link(platform_net_socket socket)
     }
     link->link.transport = &net_transport_tcp;
     link->socket = socket;
-    return &link->link;
+    return link;
 }
 
 static void find_ways(tcp_listener *listener)
@@ -142,7 +150,11 @@ static net_link *tcp_accept(net_listener *base)
 {
     tcp_listener *listener = (tcp_listener *) base;
     platform_net_socket socket = platform_net_accept(listener->socket);
-    return socket == PLATFORM_NET_INVALID ? 0 : create_link(socket);
+    if (socket == PLATFORM_NET_INVALID) {
+        return 0;
+    }
+    tcp_link *link = create_link(socket);
+    return link ? &link->link : 0;
 }
 
 static void tcp_listener_close(net_listener *base)
@@ -152,45 +164,111 @@ static void tcp_listener_close(net_listener *base)
     free(listener);
 }
 
-// Unlike what the contract asks, this waits until the connection is made, a few seconds at most
+static net_end why_not(platform_net_result result)
+{
+    switch (result) {
+        case PLATFORM_NET_NO_NAME:
+            return NET_END_NOT_FOUND;
+        case PLATFORM_NET_REFUSED:
+            return NET_END_REFUSED;
+        case PLATFORM_NET_UNREACHABLE:
+            return NET_END_UNREACHABLE;
+        default:
+            return NET_END_LOCAL;
+    }
+}
+
+static int is_port(const char *text)
+{
+    size_t length = strlen(text);
+    return length > 0 && length <= 5 && strspn(text, "0123456789") == length &&
+        atoi(text) > 0 && atoi(text) <= 65535;
+}
+
 static net_link *tcp_connect(const char *target, const net_options *options, net_end *error)
 {
     char host[HOST_SIZE];
     const char *port;
-    if (!split_address(target, host, sizeof(host), &port) || !host[0]) {
+    if (strlen(target) >= NET_TARGET_MAX || !split_address(target, host, sizeof(host), &port) || !host[0]) {
         *error = NET_END_BAD_INPUT;
         return 0;
     }
-    platform_net_socket socket = platform_net_connect(host, port);
+    platform_net_result result;
+    platform_net_socket socket = platform_net_connect(host, port, &result);
     if (socket == PLATFORM_NET_INVALID) {
-        *error = NET_END_UNREACHABLE;
+        *error = result == PLATFORM_NET_NO_NAME && !is_port(port) ? NET_END_BAD_INPUT : why_not(result);
         return 0;
     }
-    net_link *link = create_link(socket);
-    *error = link ? NET_END_NONE : NET_END_LOCAL;
-    return link;
+    tcp_link *link = create_link(socket);
+    if (!link) {
+        *error = NET_END_LOCAL;
+        return 0;
+    }
+    link->connecting = result == PLATFORM_NET_PENDING;
+    link->looked = time_get_millis();
+    snprintf(link->target, sizeof(link->target), "%s", target);
+    *error = NET_END_NONE;
+    return &link->link;
+}
+
+static void end_link(tcp_link *link, net_end end)
+{
+    if (link->end == NET_END_NONE) {
+        link->end = end;
+    }
+}
+
+// Sees how connecting stands, if that is what the link is doing
+static void follow_connecting(tcp_link *link)
+{
+    if (!link->connecting) {
+        return;
+    }
+    time_millis now = time_get_millis();
+    time_millis passed = now - link->looked;
+    link->waited += passed < MAX_COUNTED_MILLIS ? passed : MAX_COUNTED_MILLIS;
+    link->looked = now;
+    platform_net_result result = platform_net_connect_check(link->socket);
+    if (result == PLATFORM_NET_PENDING && link->waited < CONNECT_TIMEOUT_MILLIS) {
+        return;
+    }
+    link->connecting = 0;
+    if (result != PLATFORM_NET_CONNECTED) {
+        end_link(link, result == PLATFORM_NET_PENDING ? NET_END_UNREACHABLE : why_not(result));
+        link->drained = 1;
+    }
 }
 
 static void tcp_status(net_link *base, net_link_status *status)
 {
-    const tcp_link *link = (const tcp_link *) base;
+    tcp_link *link = (tcp_link *) base;
+    follow_connecting(link);
     memset(status, 0, sizeof(*status));
-    status->state = link->end == NET_END_NONE ? NET_OPEN : NET_CLOSED;
-    status->stage = NET_STAGE_DONE;
+    status->state = link->end != NET_END_NONE ? NET_CLOSED : link->connecting ? NET_CONNECTING : NET_OPEN;
+    status->stage = link->connecting ? NET_STAGE_HOST : NET_STAGE_DONE;
+    status->stage_millis = link->connecting ? link->waited : 0;
     status->route = NET_ROUTE_UNKNOWN;
     status->end = link->end;
     status->round_trip_millis = -1;
+    if (link->target[0]) {
+        snprintf(status->detail, sizeof(status->detail), "TCP to %.140s", link->target);
+    }
 }
 
 static int tcp_send(net_link *base, const void *data, size_t size)
 {
     tcp_link *link = (tcp_link *) base;
+    follow_connecting(link);
     if (link->end != NET_END_NONE) {
         return -1;
     }
+    if (link->connecting) {
+        return 0;
+    }
     int sent = platform_net_send(link->socket, data, size);
     if (sent < 0) {
-        link->end = NET_END_PEER;
+        end_link(link, sent == PLATFORM_NET_LOST ? NET_END_SILENT : NET_END_PEER);
+        return -1;
     }
     return sent;
 }
@@ -198,14 +276,19 @@ static int tcp_send(net_link *base, const void *data, size_t size)
 static int tcp_receive(net_link *base, void *data, size_t size)
 {
     tcp_link *link = (tcp_link *) base;
+    follow_connecting(link);
     if (link->drained) {
         return -1;
+    }
+    if (link->connecting) {
+        return 0;
     }
     // even after sending has failed, as bytes may still be waiting
     int received = platform_net_receive(link->socket, data, size);
     if (received < 0) {
         link->drained = 1;
-        link->end = NET_END_PEER;
+        end_link(link, received == PLATFORM_NET_LOST ? NET_END_SILENT : NET_END_PEER);
+        return -1;
     }
     return received;
 }

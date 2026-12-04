@@ -26,6 +26,8 @@ typedef struct {
     int headless_previews;
     const char *coop_host;
     const char *coop_join;
+    const char *coop_transport;
+    int coop_reconnect;
     int coop_desync_step;
     int coop_rejoin_step;
     int coop_new_city_step;

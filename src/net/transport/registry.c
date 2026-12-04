@@ -5,11 +5,17 @@
 #ifdef NET_TRANSPORT_TCP
 extern const net_transport net_transport_tcp;
 #endif
+#ifdef NET_TRANSPORT_FAKE
+extern const net_transport net_transport_fake;
+#endif
 
 // ends with 0, so that it is never empty
 static const net_transport *const transports[] = {
 #ifdef NET_TRANSPORT_TCP
     &net_transport_tcp,
+#endif
+#ifdef NET_TRANSPORT_FAKE
+    &net_transport_fake,
 #endif
     0
 };
