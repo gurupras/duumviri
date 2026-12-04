@@ -64,8 +64,12 @@ between them while they look for a way to each other, and relays their packets i
 Hosting needs the server's password; joining does not.
 
 The other four characters are a secret the server never learns: both ends run CPace over it, and
-everything after that is encrypted. Five wrong tries use a code up. A guest who loses the
-connection joins again with a token kept in memory, without typing the code.
+everything after that is encrypted. After a wrong code the host looks at no other for 5 s, and
+five wrong tries use a code up. A guest who loses the connection joins again with a token kept in
+memory, without typing the code. The server limits what one address can do too: see its README.
+
+With "Always relay" the game sends only to relays of the play server, whatever the other side says
+a relay is, so its own address does not reach the other player.
 
 The built-in server name is the CMake option `COOP_PLAY_SERVER`, empty unless a build sets it.
 Players can change it in the game.

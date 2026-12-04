@@ -46,7 +46,9 @@
 #define HEADER_SIZE (1 + SESSION_SIZE)
 #define TOKEN_ID_SIZE 8
 
-#define MAX_PENDING 4 // guests whose code is being checked at once
+#define MAX_PENDING 8 // guests who are proving the code, or failed to just now
+#define CODE_CHECK_MILLIS 5000 // after a wrong code, until another one is looked at
+#define EXCHANGE_MILLIS 1000 // between two exchanges begun for one guest
 #define WRONG_TRIES_PER_CODE 5
 #define CODES_PER_HOSTING 3
 #define KEPT_TOKENS 4
@@ -102,6 +104,7 @@ struct online_listener {
     int wrong_tries;
     int codes;
     int ways_changed;
+    uint64_t next_check; // of a code
     uint8_t tokens[KEPT_TOKENS][PAKE_REJOIN_SIZE]; // of guests who may join again
     int num_tokens;
     int next_token;
@@ -130,6 +133,7 @@ struct online_link {
     uint8_t share[PAKE_SHARE_SIZE];
     uint8_t tag[PAKE_TAG_SIZE];
     uint32_t member; // host: the guest's number on the server
+    uint64_t began; // host: when this exchange did
     int relay_only; // asked for here
     paths *paths;
     ikcpcb *stream;
@@ -424,9 +428,22 @@ static int num_pending(const online_listener *listener)
 {
     int count = 0;
     for (online_link *link = links; link; link = link->next) {
-        count += !link->is_guest && !link->dead && link->host == listener && link->phase == PHASE_CONFIRM;
+        count += !link->is_guest && !link->dead && link->host == listener &&
+            (link->phase == PHASE_CONFIRM || link->phase == PHASE_REJECTED);
     }
     return count;
+}
+
+// The exchange a guest has going or has just failed, as there is at most one for each
+static online_link *find_pending_link(const online_listener *listener, uint32_t member)
+{
+    for (online_link *link = links; link; link = link->next) {
+        if (!link->is_guest && !link->dead && link->host == listener && link->member == member &&
+            (link->phase == PHASE_CONFIRM || link->phase == PHASE_REJECTED)) {
+            return link;
+        }
+    }
+    return 0;
 }
 
 static int is_used_up(const online_listener *listener)
@@ -487,8 +504,9 @@ static void host_hello(online_listener *listener, uint32_t member, const uint8_t
     }
     online_link *link = find_host_link(listener, session);
     if (link) {
-        link->member = member;
+        // nothing proves who says hello, so it moves only a link that has proven nothing either
         if (link->phase == PHASE_CONFIRM) {
+            link->member = member;
             send_message(link, MSG_SHARE, link->share, PAKE_SHARE_SIZE);
         }
         return;
@@ -510,6 +528,14 @@ static void host_hello(online_listener *listener, uint32_t member, const uint8_t
         send_reject(listener->service, member, session, REJECT_USED_UP);
         return;
     }
+    // each exchange costs work, so a guest cannot keep beginning new ones; an ignored one asks again
+    online_link *earlier = find_pending_link(listener, member);
+    if (earlier) {
+        if (now - earlier->began < EXCHANGE_MILLIS) {
+            return;
+        }
+        earlier->dead = 1;
+    }
     if (num_pending(listener) >= MAX_PENDING || !(link = new_link(0))) {
         send_reject(listener->service, member, session, REJECT_BUSY);
         return;
@@ -520,11 +546,13 @@ static void host_hello(online_listener *listener, uint32_t member, const uint8_t
     link->again = again;
     link->relay_only = listener->relay_only;
     link->phase = PHASE_CONFIRM;
+    link->began = now;
     memcpy(link->session, session, SESSION_SIZE);
     pake_keys keys;
     if (!pake_start(&link->exchange, PAKE_HOST, secret, secret_size, session, VERSION, link->share) ||
         !pake_finish(&link->exchange, body + 2, &keys)) {
-        link->dead = 1;
+        pake_clear(&link->exchange);
+        link->phase = PHASE_REJECTED; // kept, so that it counts
         return;
     }
     seal_init(&link->channel, &keys);
@@ -547,8 +575,13 @@ static void host_confirm(online_link *link, uint32_t member, const uint8_t *body
     uint8_t settings;
     size_t opened = 0;
     if (link->phase == PHASE_CONFIRM) {
+        // too soon after a wrong code: not looked at, and the guest asks again
+        if (!link->again && now < link->host->next_check) {
+            return;
+        }
         if (!pake_check_tag(&link->exchange, body)) {
             if (!link->again) {
+                link->host->next_check = now + CODE_CHECK_MILLIS;
                 count_wrong_try(link->host);
             }
             link->member = member;

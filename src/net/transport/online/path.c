@@ -32,6 +32,8 @@ enum { DG_PROBE = 1, DG_PROBE_ACK, DG_PAYLOAD };
 #define INTERRUPTED_MILLIS 1500
 #define ATTEMPT_MILLIS 15000
 #define ATTEMPT_PAUSE_MILLIS 2000
+#define NEW_SESSION_MILLIS 1000 // at least, between sessions begun because the guest says so
+#define RELAY_INSIDE_SERVER "192.0.2.1" // the address of every relay that has no port of its own
 #define UPGRADE_FIRST_MILLIS 15000 // from a relayed way, a direct one is tried again
 #define UPGRADE_MOST_MILLIS 60000
 #define DESCRIBE_MILLIS 200
@@ -423,6 +425,15 @@ static void describe_when_due(paths *p, session *s)
     }
 }
 
+// Whether a candidate is a relay of the play server. The connection library also sends straight to
+// the address of a remote relay, so anything else that claims to be one would learn ours.
+static int is_server_relay(const paths *p, const char *line)
+{
+    char address[64];
+    return strstr(line, "typ relay") && sscanf(line, "a=candidate:%*s %*s %*s %*s %63s", address) == 1 &&
+        (!strcmp(address, RELAY_INSIDE_SERVER) || !strcmp(address, p->ip));
+}
+
 static void take_description(session *s, const char *text)
 {
     char line[JUICE_MAX_CANDIDATE_SDP_STRING_LEN];
@@ -450,7 +461,7 @@ static void take_description(session *s, const char *text)
             for (int i = 0; i < s->num_seen; i++) {
                 known |= !strcmp(s->seen[i], line);
             }
-            if (!known && s->num_seen < MAX_REMOTE_CANDIDATES && (!s->relay_only || strstr(line, "typ relay"))) {
+            if (!known && s->num_seen < MAX_REMOTE_CANDIDATES && (!s->relay_only || is_server_relay(s->owner, line))) {
                 snprintf(s->seen[s->num_seen++], sizeof(s->seen[0]), "%s", line);
                 juice_add_remote_candidate(s->agent, line);
             }
@@ -473,8 +484,8 @@ void paths_take(paths *p, uint8_t generation, int relay_only, const char *sdp)
         return;
     }
     const session *newest = p->next ? p->next : p->current;
-    if (newest && (int8_t) (generation - newest->generation) <= 0) {
-        return;
+    if (newest && ((int8_t) (generation - newest->generation) <= 0 || p->now - newest->created < NEW_SESSION_MILLIS)) {
+        return; // the description comes again
     }
     destroy_session(&p->next);
     p->next = new_session(p, generation, FOR_FIRST, relay_only || p->relay_only);

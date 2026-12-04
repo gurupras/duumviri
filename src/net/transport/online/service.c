@@ -18,6 +18,7 @@
 #define RESEND_MILLIS 500
 #define NO_HOST_RETRY_MILLIS 2000
 #define NO_HOST_TRIES 3
+#define TOO_MANY_TRIES 5 // a guest told to wait, before giving up: longer than the server makes one
 #define GIVE_UP_MILLIS 10000 // for the first time into a room
 #define REGISTER_TRIES 6 // then the cookie may be stale: start again
 #define KEEP_MILLIS 10000
@@ -54,6 +55,7 @@ struct play_service {
     int answered; // the server has answered at all
     int register_tries;
     int no_host_replies;
+    int told_to_wait;
     uint64_t started; // 0 until the first poll
     uint64_t next_send;
     uint64_t last_keep;
@@ -233,8 +235,12 @@ static void registered(play_service *s, uint64_t now)
     s->events.registered(s->events.context);
 }
 
-static void refused(play_service *s, int code)
+static void refused(play_service *s, int code, uint64_t now)
 {
+    if (code == ERROR_TOO_MANY && !s->is_host && s->state == REGISTERING && ++s->told_to_wait < TOO_MANY_TRIES) {
+        s->next_send = now + NO_HOST_RETRY_MILLIS;
+        return;
+    }
     if (!s->was_registered) {
         s->failure = code == ERROR_VERSION ? NET_END_VERSION : NET_END_SERVER_REFUSED;
     }
@@ -250,7 +256,7 @@ static void handle(play_service *s, const uint8_t *packet, size_t size, uint64_t
     size -= HEADER_SIZE;
     if (type == MSG_ERROR) {
         if (size >= 1) {
-            refused(s, body[0]);
+            refused(s, body[0], now);
         }
         return;
     }
@@ -274,6 +280,7 @@ static void handle(play_service *s, const uint8_t *packet, size_t size, uint64_t
             memcpy(s->token, body + 2, 8);
             s->member = get32(body + 10);
             s->no_host_replies = 0;
+            s->told_to_wait = 0;
             registered(s, now);
         }
     } else if (type == MSG_NO_HOST) {
