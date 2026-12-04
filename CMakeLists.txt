@@ -18,7 +18,9 @@ option(AV1_VIDEO_SUPPORT "Enable AV1 video support." OFF)
 option(TRANSPORT_TCP "Co-op by network address, over TCP." ON)
 cmake_dependent_option(TRANSPORT_FAKE "A co-op transport with made-up network faults, for tests." OFF
     "TRANSPORT_TCP" OFF)
+option(TRANSPORT_ONLINE "Co-op over the internet." OFF)
 option(NET_CONFORMANCE_TEST "Build the test of the co-op transports." OFF)
+option(NET_CRYPTO_TEST "Build the test of the cryptography of co-op over the internet." OFF)
 
 if(${TARGET_PLATFORM} STREQUAL "vita" AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
     if(DEFINED ENV{VITASDK})
@@ -522,6 +524,18 @@ if(TRANSPORT_FAKE)
     list(APPEND NET_FILES ${PROJECT_SOURCE_DIR}/src/net/transport/fake.c)
     add_definitions(-DNET_TRANSPORT_FAKE)
 endif()
+set(ONLINE_CRYPTO_FILES
+    ${PROJECT_SOURCE_DIR}/src/net/transport/online/pake.c
+    ${PROJECT_SOURCE_DIR}/src/net/transport/online/random.c
+    ${PROJECT_SOURCE_DIR}/src/net/transport/online/seal.c
+    ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher.c
+    ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher-ed25519.c
+)
+if(TRANSPORT_ONLINE)
+    list(APPEND NET_FILES ${ONLINE_CRYPTO_FILES})
+    include_directories(SYSTEM ${PROJECT_SOURCE_DIR}/ext/monocypher)
+    add_definitions(-DNET_TRANSPORT_ONLINE)
+endif()
 set(INPUT_FILES
     ${PROJECT_SOURCE_DIR}/src/input/cursor.c
     ${PROJECT_SOURCE_DIR}/src/input/hotkey.c
@@ -960,13 +974,32 @@ else()
     add_executable(${SHORT_NAME} WIN32 ${SOURCE_FILES})
 endif()
 
+if(TRANSPORT_ONLINE AND WIN32)
+    target_link_libraries(${SHORT_NAME} bcrypt)
+endif()
+
+if(NET_CRYPTO_TEST)
+    add_executable(net_crypto ${PROJECT_SOURCE_DIR}/tests/net/crypto_test.c ${ONLINE_CRYPTO_FILES})
+    target_include_directories(net_crypto PRIVATE ${PROJECT_SOURCE_DIR}/ext/monocypher)
+    if(WIN32)
+        target_link_libraries(net_crypto bcrypt)
+    endif()
+endif()
+
 if(NET_CONFORMANCE_TEST)
     set(CONFORMANCE_FILES ${NET_FILES})
     list(FILTER CONFORMANCE_FILES INCLUDE REGEX "/net/transport/")
+    if(TRANSPORT_ONLINE)
+        list(APPEND CONFORMANCE_FILES ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher.c
+            ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher-ed25519.c)
+    endif()
     add_executable(net_conformance ${PROJECT_SOURCE_DIR}/tests/net/conformance.c ${CONFORMANCE_FILES}
         ${PROJECT_SOURCE_DIR}/src/platform/net.c ${PROJECT_SOURCE_DIR}/src/core/time.c)
     if(WIN32)
         target_link_libraries(net_conformance ws2_32)
+        if(TRANSPORT_ONLINE)
+            target_link_libraries(net_conformance bcrypt)
+        endif()
     endif()
 endif()
 
