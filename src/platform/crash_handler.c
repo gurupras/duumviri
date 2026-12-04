@@ -224,6 +224,11 @@ static void print_stacktrace(LPEXCEPTION_POINTERS e)
         IMAGEHLP_LINE64 line;
         line.SizeOfStruct = sizeof(IMAGEHLP_LINE64);
 
+        // where the frame is within its program or DLL: what a symbols file kept aside is looked up with,
+        // as the address itself changes from run to run
+        DWORD64 mod_base = SymGetModuleBase64(GetCurrentProcess(), stackframe.AddrPC.Offset);
+        unsigned long long offset = mod_base ? stackframe.AddrPC.Offset - mod_base : 0;
+
         // This is the code path taken if debugging syms are found
         if (SymFromAddr(GetCurrentProcess(), stackframe.AddrPC.Offset, &displacement64, symbol)) {
             int has_line = SymGetLineFromAddr64(GetCurrentProcess(), stackframe.AddrPC.Offset, &displacement, &line);
@@ -235,8 +240,9 @@ static void print_stacktrace(LPEXCEPTION_POINTERS e)
             } else {
                 relative_file_name = line.FileName;
             }
-            log_info_sprintf("(%d) %s L:%lu(%s+%#0lx) [0x%p]\n", frame, relative_file_name,
-                has_line ? line.LineNumber : 0, symbol->Name, displacement, (void *) stackframe.AddrPC.Offset);
+            log_info_sprintf("(%d) %s L:%lu(%s+%#0lx) [0x%p] offset 0x%llx\n", frame, relative_file_name,
+                has_line ? line.LineNumber : 0, symbol->Name, displacement, (void *) stackframe.AddrPC.Offset,
+                offset);
 
             // No need to go further up the stack
             if (strcmp(symbol->Name, "SDL_main") == 0) {
@@ -244,13 +250,13 @@ static void print_stacktrace(LPEXCEPTION_POINTERS e)
             }
         // This is the code path taken if no debugging syms are found.
         } else {
-            DWORD64 mod_base = SymGetModuleBase64(GetCurrentProcess(), stackframe.AddrPC.Offset);
             if (mod_base) {
                 GetModuleFileName((HINSTANCE) mod_base, modname, MAX_PATH);
             } else {
                 snprintf(modname, MAX_PATH, "Unknown");
             }
-            log_info_sprintf("(%d) %s [0x%p]\n", frame, modname, (void *) stackframe.AddrPC.Offset);
+            log_info_sprintf("(%d) %s [0x%p] offset 0x%llx\n", frame, modname, (void *) stackframe.AddrPC.Offset,
+                offset);
         }
     }
 }

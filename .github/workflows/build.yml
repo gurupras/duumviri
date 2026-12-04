@@ -103,13 +103,26 @@ jobs:
           if (!$needs) { throw "Unable to list what the program needs" }
           $needs
           if ($needs | Select-String "SDL|libgcc|libstdc|winpthread") { throw "The program needs a DLL that does not come with Windows" }
-          Copy-Item build/augustus.exe deploy/duumviri.exe -ErrorAction Stop
+          # the download goes without debug information; this build's is kept aside to read its crash logs with
+          mkdir symbols | Out-Null
+          objcopy.exe --only-keep-debug build/augustus.exe symbols/duumviri.exe.debug
+          if (!$?) { throw "Unable to save the debug information" }
+          objcopy.exe --strip-debug --add-gnu-debuglink=symbols/duumviri.exe.debug build/augustus.exe deploy/duumviri.exe
+          if (!$?) { throw "Unable to strip the program" }
+          "$((Get-FileHash deploy/duumviri.exe).Hash.ToLower())  duumviri.exe" | Set-Content symbols/SHA256SUMS
           Copy-Item LICENSE.txt deploy -ErrorAction Stop
       - uses: actions/upload-artifact@v7
         with:
           name: duumviri-windows-x64
           path: deploy/*
           if-no-files-found: error
+      # not named duumviri-*, so the release does not publish it
+      - uses: actions/upload-artifact@v7
+        with:
+          name: symbols-windows-x64
+          path: symbols/*
+          if-no-files-found: error
+          retention-days: 90
       - uses: actions/upload-artifact@v7
         with:
           name: build-id-windows-x64

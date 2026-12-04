@@ -22,7 +22,8 @@ Each download is a single file:
 
 The maps that come with Duumviri are added to your own maps and saved games when the main menu
 first opens. A file of yours with the same name is left as it is. The [manual](res/manual) is in
-this repository, and the licence is [LICENSE.txt](LICENSE.txt).
+this repository, and the licence is [LICENSE.txt](LICENSE.txt). If the Windows program crashes, see
+[reading its crash log](doc/windows-crash-logs.md).
 
 ## Playing together
 
