@@ -16,7 +16,8 @@ jobs:
             os: ubuntu-22.04
             BUILD_TARGET: appimage
           - name: macos-universal
-            os: macos-latest
+            # Intel runner: free Apple-silicon runners often cannot be had. The app is built for both.
+            os: macos-15-intel
             cache-key: macos
             BUILD_TARGET: mac
             SDL_VERSION: 2.32.10
