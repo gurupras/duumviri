@@ -20,6 +20,8 @@ cmake_dependent_option(TRANSPORT_FAKE "A co-op transport with made-up network fa
     "TRANSPORT_TCP" OFF)
 cmake_dependent_option(TRANSPORT_ONLINE "Co-op over the internet, through a play server." ON
     "TARGET_PLATFORM STREQUAL default" OFF)
+option(DUUMVIRI_PORTABLE
+    "A single Windows program (MinGW): SDL linked in, the assets and maps packed inside it." OFF)
 set(COOP_PLAY_SERVER "" CACHE STRING "The play server co-op over the internet starts out set to, as name[:port].")
 option(NET_CONFORMANCE_TEST "Build the test of the co-op transports." OFF)
 option(NET_ONLINE_FAULTS "Let tests make the network of co-op over the internet bad. Not for release." OFF)
@@ -255,6 +257,7 @@ set(ZIP_FILES
 
 set(PLATFORM_FILES
     ${PROJECT_SOURCE_DIR}/src/platform/arguments.c
+    ${PROJECT_SOURCE_DIR}/src/platform/bundled_maps.c
     ${PROJECT_SOURCE_DIR}/src/platform/crash_handler.c
     ${PROJECT_SOURCE_DIR}/src/platform/file_manager.c
     ${PROJECT_SOURCE_DIR}/src/platform/icon.c
@@ -899,12 +902,14 @@ if(APPLE)
     set(${VAR} ${_LIST} PARENT_SCOPE)
     endfunction()
     resource(ASSET_SOURCES ${ASSETS_DIR} Resources/assets *)
+    resource(MAP_SOURCES ${PROJECT_SOURCE_DIR}/res/maps Resources/duumviri-maps *)
 endif()
 
 if(APPLE AND NOT ${TARGET_PLATFORM} STREQUAL "ios")
     set(MACOSX_FILES
         ${PROJECT_SOURCE_DIR}/res/augustus.icns
         ${ASSET_SOURCES}
+        ${MAP_SOURCES}
     )
 endif()
 
@@ -998,6 +1003,16 @@ elseif(${TARGET_PLATFORM} STREQUAL "ios")
     list(APPEND SDL${SDL_VERSION}_MIXER_LIBRARY
         SDL${SDL_VERSION}_mixer
     )
+elseif(DUUMVIRI_PORTABLE)
+    if(NOT MINGW OR NOT SDL_VERSION STREQUAL "2")
+        message(FATAL_ERROR "DUUMVIRI_PORTABLE is built for Windows with MinGW and SDL 2")
+    endif()
+    # the static libraries are only offered by the configurations that come with SDL
+    GET_SDL_EXT_DIR(SDL_EXT_DIR "")
+    GET_SDL_EXT_DIR(SDL_MIXER_EXT_DIR "mixer")
+    find_package(SDL2 CONFIG REQUIRED HINTS ${SDL_EXT_DIR}/x86_64-w64-mingw32)
+    find_package(SDL2_mixer CONFIG REQUIRED HINTS ${SDL_MIXER_EXT_DIR}/x86_64-w64-mingw32)
+    set(SDL2_MIXER_INCLUDE_DIR "")
 else()
     find_package(SDL${SDL_VERSION} REQUIRED)
     find_package(SDL${SDL_VERSION}_mixer REQUIRED)
@@ -1012,6 +1027,21 @@ add_custom_command(
     DEPENDS ${BUILD_ID_SOURCES} ${PROJECT_SOURCE_DIR}/cmake/build_id.cmake
     VERBATIM)
 list(APPEND SOURCE_FILES ${CMAKE_BINARY_DIR}/build_id.c)
+
+# the files the single Windows program carries inside it
+if(DUUMVIRI_PORTABLE)
+    set(BUNDLE_DIR ${CMAKE_BINARY_DIR}/bundle)
+    file(GLOB_RECURSE BUNDLE_INPUTS CONFIGURE_DEPENDS ${ASSETS_DIR}/* ${PROJECT_SOURCE_DIR}/res/maps/*)
+    add_custom_command(
+        OUTPUT ${BUNDLE_DIR}/bundle.rc ${BUNDLE_DIR}/bundle.zip ${BUNDLE_DIR}/bundle.id
+        COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DASSETS_DIR=${ASSETS_DIR}
+            -DOUTPUT_DIR=${BUNDLE_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/pack_bundle.cmake
+        DEPENDS ${BUNDLE_INPUTS} ${PROJECT_SOURCE_DIR}/LICENSE.txt ${PROJECT_SOURCE_DIR}/cmake/pack_bundle.cmake
+        VERBATIM)
+    set_source_files_properties(${BUNDLE_DIR}/bundle.rc PROPERTIES
+        OBJECT_DEPENDS "${BUNDLE_DIR}/bundle.zip;${BUNDLE_DIR}/bundle.id")
+    list(APPEND SOURCE_FILES ${PROJECT_SOURCE_DIR}/src/platform/bundle.c ${BUNDLE_DIR}/bundle.rc)
+endif()
 
 if(${TARGET_PLATFORM} STREQUAL "android")
     add_library(${SHORT_NAME} SHARED ${SOURCE_FILES})
@@ -1297,7 +1327,12 @@ else()
         )
     endif()
 
-    if(SDL_VERSION STREQUAL "2")
+    if(DUUMVIRI_PORTABLE)
+        target_compile_definitions(${SHORT_NAME} PRIVATE DUUMVIRI_BUNDLE)
+        target_link_libraries(${SHORT_NAME} SDL2::SDL2main SDL2_mixer::SDL2_mixer-static SDL2::SDL2-static shell32)
+        # nothing of the compiler's own is to be needed beside the program either
+        set_property(TARGET ${SHORT_NAME} APPEND_STRING PROPERTY LINK_FLAGS " -static")
+    elseif(SDL_VERSION STREQUAL "2")
         target_link_libraries(${SHORT_NAME} ${SDL2MAIN_LIBRARY} ${SDL2_LIBRARY} ${SDL2_MIXER_LIBRARY})
     else()
         target_link_libraries(${SHORT_NAME} SDL3::SDL3 SDL3_mixer::SDL3_mixer)
@@ -1321,6 +1356,7 @@ else()
         install(FILES "res/augustus_256.png" DESTINATION "share/icons/hicolor/256x256/apps" RENAME "com.github.keriew.augustus.png")
         install(FILES "res/augustus_512.png" DESTINATION "share/icons/hicolor/512x512/apps" RENAME "com.github.keriew.augustus.png")
         install(DIRECTORY "${ASSETS_DIR}/" DESTINATION "share/augustus-game/assets")
+        install(DIRECTORY "res/maps/" DESTINATION "share/augustus-game/duumviri-maps")
     endif()
 
 endif()

@@ -13,6 +13,17 @@ owners of Caesar III.
 This is an early version. You need your own copy of Caesar III, and both players need the same
 release of Duumviri.
 
+Each download is a single file:
+
+- Windows: `duumviri.exe`. Save it in any folder and run it. It unpacks the files it carries into
+  `%LOCALAPPDATA%\Duumviri`.
+- Linux: `Duumviri.AppImage`. Make it executable first (`chmod +x Duumviri.AppImage`).
+- macOS: `Duumviri.dmg`.
+
+The maps that come with Duumviri are added to your own maps and saved games when the main menu
+first opens. A file of yours with the same name is left as it is. The [manual](res/manual) is in
+this repository, and the licence is [LICENSE.txt](LICENSE.txt).
+
 ## Playing together
 
 Choose **Play together** in the main menu. One player hosts; the other joins.

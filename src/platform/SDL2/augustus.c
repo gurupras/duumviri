@@ -20,6 +20,9 @@
 #include "platform/file_manager.h"
 #include "platform/android/android.h"
 #include "platform/arguments.h"
+#ifdef DUUMVIRI_BUNDLE
+#include "platform/bundle.h"
+#endif
 #include "platform/cursor.h"
 #include "platform/emscripten/emscripten.h"
 #include "platform/file_manager_cache.h"
@@ -629,6 +632,18 @@ static void setup(const augustus_args *args)
         SDL_Log("Exiting: SDL init failed");
         exit_with_status(-1);
     }
+
+#ifdef DUUMVIRI_BUNDLE
+    if (!platform_bundle_prepare()) {
+        SDL_Log("Exiting: unable to unpack the game's files");
+        if (!args->headless_save) {
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Duumviri",
+                "Duumviri could not unpack its files into your local application data folder "
+                "(%LOCALAPPDATA%\\Duumviri).\n\nCheck that the disk is not full, then try again.", NULL);
+        }
+        exit_with_status(1);
+    }
+#endif
 
 #ifdef __vita__
     const char *base_dir = VITA_PATH_PREFIX;
