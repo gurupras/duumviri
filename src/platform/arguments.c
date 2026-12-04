@@ -91,6 +91,12 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->coop_host = 0;
     output_args->coop_join = 0;
     output_args->coop_transport = 0;
+    output_args->coop_join_code = 0;
+    output_args->coop_code_file = 0;
+    output_args->coop_play_server = 0;
+    output_args->coop_password_file = 0;
+    output_args->coop_net_settings = 0;
+    output_args->coop_relay_only = 0;
     output_args->coop_reconnect = 0;
     output_args->coop_desync_step = 0;
     output_args->coop_rejoin_step = 0;
@@ -181,6 +187,18 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             output_args->coop_host = argv[++i];
         } else if (strcmp(argv[i], "--join") == 0 && i + 1 < argc) {
             output_args->coop_join = argv[++i];
+        } else if (strcmp(argv[i], "--join-code") == 0 && i + 1 < argc) {
+            output_args->coop_join_code = argv[++i];
+        } else if (strcmp(argv[i], "--code-out") == 0 && i + 1 < argc) {
+            output_args->coop_code_file = argv[++i];
+        } else if (strcmp(argv[i], "--play-server") == 0 && i + 1 < argc) {
+            output_args->coop_play_server = argv[++i];
+        } else if (strcmp(argv[i], "--server-password-file") == 0 && i + 1 < argc) {
+            output_args->coop_password_file = argv[++i];
+        } else if (strcmp(argv[i], "--net-settings") == 0 && i + 1 < argc) {
+            output_args->coop_net_settings = argv[++i];
+        } else if (strcmp(argv[i], "--relay-only") == 0) {
+            output_args->coop_relay_only = 1;
         } else if (strcmp(argv[i], "--transport") == 0 && i + 1 < argc) {
             output_args->coop_transport = argv[++i];
         } else if (strcmp(argv[i], "--reconnect") == 0) {
@@ -291,6 +309,12 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         print_log("          [--wait] on the host checks that time can wait for the guest");
         print_log("          [--campaign NAME] on the host puts the city in this campaign, [--new-campaign NAME]");
         print_log("          the replaced one in another; [--no-files] on the guest takes no files from the host");
+        print_log("--join-code CODE");
+        print_log("          Like --join, over the internet with the code the host got");
+        print_log("--play-server HOST[:PORT] [--server-password-file FILE] [--code-out FILE]");
+        print_log("          The server for play with a code, instead of the saved one. With --host, also waits\n          for a guest with a code, which --code-out writes to a file");
+        print_log("--relay-only, --net-settings FILE");
+        print_log("          Goes through the play server even where a direct way exists; keeps the network\n          settings in another file");
         print_log("--record FILE, --replay FILE");
         print_log("          With --headless, records a test game played alone, or replays a recording and");
         print_log("          compares the cities. --desync STEP and --new-city STEP work with --record too");

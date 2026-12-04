@@ -514,6 +514,7 @@ set(NET_FILES
     ${PROJECT_SOURCE_DIR}/src/net/coop_files.c
     ${PROJECT_SOURCE_DIR}/src/net/coop_name.c
     ${PROJECT_SOURCE_DIR}/src/net/coop_wire.c
+    ${PROJECT_SOURCE_DIR}/src/net/net_settings.c
     ${PROJECT_SOURCE_DIR}/src/net/recording_file.c
     ${PROJECT_SOURCE_DIR}/src/net/split_replay.c
     ${PROJECT_SOURCE_DIR}/src/net/transport/registry.c

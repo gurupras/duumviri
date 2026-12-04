@@ -27,6 +27,12 @@ typedef struct {
     const char *coop_host;
     const char *coop_join;
     const char *coop_transport;
+    const char *coop_join_code;
+    const char *coop_code_file;
+    const char *coop_play_server;
+    const char *coop_password_file;
+    const char *coop_net_settings;
+    int coop_relay_only;
     int coop_reconnect;
     int coop_desync_step;
     int coop_rejoin_step;

@@ -16,6 +16,7 @@
 #include "input/mouse.h"
 #include "input/touch.h"
 #include "net/coop.h"
+#include "net/net_settings.h"
 #include "platform/file_manager.h"
 #include "platform/android/android.h"
 #include "platform/arguments.h"
@@ -716,7 +717,14 @@ static void setup(const augustus_args *args)
         exit_with_status(1);
     }
 
-    if (args->headless_save && (args->coop_host || args->coop_join || args->coop_record || args->coop_replay)) {
+    if (!net_settings_apply_arguments(args->coop_net_settings, args->coop_play_server, args->coop_password_file,
+        args->coop_relay_only)) {
+        SDL_Log("Exiting: unable to read the play server's password");
+        exit_with_status(1);
+    }
+
+    if (args->headless_save && (args->coop_host || args->coop_join || args->coop_join_code || args->coop_record ||
+        args->coop_replay)) {
         headless_coop_options options = {
             args->headless_save, args->coop_host, args->coop_join,
             args->headless_ticks, args->headless_snapshot_at, args->headless_hash_interval,
@@ -725,7 +733,8 @@ static void setup(const augustus_args *args)
             args->coop_new_city_step, args->coop_builds, args->coop_saves, args->coop_tame, args->coop_wait,
             args->coop_record, args->coop_replay,
             args->coop_split, args->coop_realistic, args->coop_hurry,
-            args->coop_campaign, args->coop_new_campaign, args->coop_no_files, args->coop_reconnect
+            args->coop_campaign, args->coop_new_campaign, args->coop_no_files, args->coop_reconnect,
+            args->coop_join_code, args->coop_play_server != 0, args->coop_code_file
         };
         // exit without game_exit(), which would overwrite the player's settings
         exit_with_status(game_headless_coop_run(&options));
@@ -746,11 +755,13 @@ static void setup(const augustus_args *args)
         exit_with_status(game_headless_run(&options));
     }
 
-    if ((args->coop_host && !coop_host(args->coop_host)) || (args->coop_join && !coop_join(args->coop_join))) {
+    if ((args->coop_host && !coop_host(args->coop_host)) || (args->coop_join && !coop_join(args->coop_join)) ||
+        (args->coop_join_code && !coop_join_code(args->coop_join_code)) ||
+        (args->coop_host && args->coop_play_server && !coop_host_online())) {
         SDL_Log("Exiting: unable to start the co-op game");
         exit_with_status(1);
     }
-    if (args->coop_split && (args->coop_host || args->coop_join) &&
+    if (args->coop_split && (args->coop_host || args->coop_join || args->coop_join_code) &&
         !coop_split_replay_start(args->coop_split, args->coop_realistic, args->coop_hurry)) {
         SDL_Log("Exiting: unable to play the recording again");
         exit_with_status(1);
