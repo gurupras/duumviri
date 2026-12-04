@@ -25,7 +25,7 @@ The second player can join at any time.
 | Map rotation | Shared: either player rotates and both views turn. It is a command. Independent views may come later. |
 | Undo | Each player undoes their own last build, for as long as a lone player could. |
 | Rules | Difficulty, gods and all `CONFIG_GP_*` settings come from the host. |
-| Network | LAN or VPN. No public exposure without authentication. |
+| Network | LAN or VPN, or any address the players choose. Joining by address has no checks; hosting that way is the host's choice. |
 
 Everyone reloading the snapshot matters: loading recomputes some state and loses other state, so a
 host that carries on while a guest loads fresh would diverge.
@@ -157,7 +157,8 @@ state hash leaves them out. Bridges keep their shape where other buildings keep 
 that stays in the hash. A repair keeps the guest's scroll positions, empire map selection,
 bookmarks and graph. Joining, rejoining and a new mission start the guest with the host's.
 
-**Connection** (`src/net/coop.*`, `src/platform/net.*`, first version) "Play together" in the main
+**Connection** (`src/net/coop.*`, first version, over a transport as described in
+[network-transports.md](network-transports.md)) "Play together" in the main
 menu (`src/window/coop.*`) hosts on port 7733 on every network address of the computer, or joins an
 address typed in; the port may be left out, and the address is remembered. Hosting does not wait for
 anyone: the host chooses a city and plays, and the other player joins now or later. Until then the
@@ -171,6 +172,10 @@ message on first reaching the map points there. The same is
 available from the command line: `--host [ADDRESS:]PORT` waits for a guest while the host plays,
 `--join HOST:PORT` joins. A message in the city says when the other player joins or leaves, when
 the host is lost, and when the cities were repaired.
+
+Playing by address has no password and no encryption: on a port reachable from the internet, anyone
+who finds it can join as the guest (and so get the city and play in it) or take the place of a guest
+that has been quiet for 4 s, and anyone on the way can read or change what passes.
 
 Each player has a name for the other to see (`src/net/coop_name.*`), set on that screen before
 hosting or joining and kept in the settings. Without one, the player name from the options counts.

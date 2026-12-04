@@ -2468,7 +2468,9 @@ static translation_string all_strings[] = {
     {TR_COOP_RECEIVING_PROGRESS, "Files received:"},
     {TR_COOP_FILES_NEEDED, "You lack files the city uses. See File, Play together"},
     {TR_COOP_GUEST_LACKS_FILES, "The other player lacks files. See File, Play together"},
-    {TR_WARNING_RACE_BET_ALREADY_PLACED, "A bet has already been placed on this race."}
+    {TR_WARNING_RACE_BET_ALREADY_PLACED, "A bet has already been placed on this race."},
+    {TR_COOP_TRANSPORT_ADDRESS, "Network address"},
+    {TR_COOP_FIELD_PORT, "Port"}
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

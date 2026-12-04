@@ -15,6 +15,7 @@ option(DRAW_HIGHWAY_TERRAIN "Draw highway debug information." OFF)
 option(DRAW_ROAD_NETWORK_IDS "Draw road network IDs for debugging." OFF)
 option(DRAW_TILE_COORDS "Draw tile coordinates." OFF)
 option(AV1_VIDEO_SUPPORT "Enable AV1 video support." OFF)
+option(TRANSPORT_TCP "Co-op by network address, over TCP." ON)
 
 if(${TARGET_PLATFORM} STREQUAL "vita" AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
     if(DEFINED ENV{VITASDK})
@@ -507,7 +508,13 @@ set(NET_FILES
     ${PROJECT_SOURCE_DIR}/src/net/coop_wire.c
     ${PROJECT_SOURCE_DIR}/src/net/recording_file.c
     ${PROJECT_SOURCE_DIR}/src/net/split_replay.c
+    ${PROJECT_SOURCE_DIR}/src/net/transport/registry.c
 )
+# the ways co-op can reach the other game, see doc/network-transports.md
+if(TRANSPORT_TCP)
+    list(APPEND NET_FILES ${PROJECT_SOURCE_DIR}/src/net/transport/tcp.c)
+    add_definitions(-DNET_TRANSPORT_TCP)
+endif()
 set(INPUT_FILES
     ${PROJECT_SOURCE_DIR}/src/input/cursor.c
     ${PROJECT_SOURCE_DIR}/src/input/hotkey.c
