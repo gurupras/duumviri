@@ -8,7 +8,7 @@ the same build anyway.
 | Transport | File | Joins by | Checks the other player |
 |---|---|---|---|
 | `tcp` | `transport/tcp.c`, over `platform/net.c` | `host:port` | no |
-| `online` | `transport/online/`, over ICE (`ext/libjuice`) and KCP (`ext/kcp`) | a 6-character code | yes |
+| `online` | `transport/online/`, over ICE (`ext/libjuice`) and KCP (`ext/kcp`) | a 7-character code | yes |
 | `fake`, for tests | `transport/fake.c`, over `tcp` | `host:port` | no |
 
 `fake` is only built with `-DTRANSPORT_FAKE=ON`. It puts delays, small uneven pieces, stalls, slow
@@ -59,14 +59,16 @@ exits. Either may be 0.
 ## Play with a code (`online`)
 
 The host and the guest each talk to a play server, `duumviri-server`, which anyone can run. It
-pairs them by the first two characters of the code, passes sealed messages
+pairs them by the first three characters of the code, passes sealed messages
 between them while they look for a way to each other, and relays their packets if there is none.
 Hosting needs the server's password; joining does not.
 
 The other four characters are a secret the server never learns: both ends run CPace over it, and
-everything after that is encrypted. After a wrong code the host looks at no other for 5 s, and
-five wrong tries use a code up. A guest who loses the connection joins again with a token kept in
-memory, without typing the code. The server limits what one address can do too: see its README.
+everything after that is encrypted. A guest gets one try at the code each time it enters the room.
+After a wrong one the host looks at no other for 5 s, and five wrong tries use a code up. A guest
+who loses the connection joins again with a token kept in memory, without typing the code. The
+server limits what one address can do too, such as how often it may enter a room without being let
+in: see its README.
 
 With "Always relay" the game sends only to relays of the play server, whatever the other side says
 a relay is, so its own address does not reach the other player.

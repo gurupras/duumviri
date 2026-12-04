@@ -67,6 +67,7 @@ typedef enum {
     NET_END_NO_HOST, // nobody is hosting under this code
     NET_END_WRONG_CODE,
     NET_END_CODE_USED_UP, // too many wrong tries; the host has a new one
+    NET_END_BLOCKED, // the server lets this address into the room no more
     NET_END_VERSION, // the other game or the server speaks another version
     NET_END_LOCAL // out of memory, socket error, port in use
 } net_end;

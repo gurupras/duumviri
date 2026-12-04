@@ -105,6 +105,9 @@ struct online_listener {
     int codes;
     int ways_changed;
     uint64_t next_check; // of a code
+    // guests who tried a wrong code: each gets one try, and must enter the room anew for another
+    uint32_t spent[WRONG_TRIES_PER_CODE * CODES_PER_HOSTING];
+    int num_spent;
     uint8_t tokens[KEPT_TOKENS][PAKE_REJOIN_SIZE]; // of guests who may join again
     int num_tokens;
     int next_token;
@@ -469,6 +472,23 @@ static void count_wrong_try(online_listener *listener)
     }
 }
 
+static int is_spent(const online_listener *listener, uint32_t member)
+{
+    for (int i = 0; i < listener->num_spent; i++) {
+        if (listener->spent[i] == member) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void spend(online_listener *listener, uint32_t member)
+{
+    if (listener->num_spent < WRONG_TRIES_PER_CODE * CODES_PER_HOSTING && !is_spent(listener, member)) {
+        listener->spent[listener->num_spent++] = member;
+    }
+}
+
 static void keep_token(online_listener *listener, const uint8_t *token)
 {
     memcpy(listener->tokens[listener->next_token], token, PAKE_REJOIN_SIZE);
@@ -527,6 +547,9 @@ static void host_hello(online_listener *listener, uint32_t member, const uint8_t
     } else if (is_used_up(listener)) {
         send_reject(listener->service, member, session, REJECT_USED_UP);
         return;
+    } else if (is_spent(listener, member)) {
+        send_reject(listener->service, member, session, REJECT_WRONG_CODE);
+        return;
     }
     // each exchange costs work, so a guest cannot keep beginning new ones; an ignored one asks again
     online_link *earlier = find_pending_link(listener, member);
@@ -576,12 +599,13 @@ static void host_confirm(online_link *link, uint32_t member, const uint8_t *body
     size_t opened = 0;
     if (link->phase == PHASE_CONFIRM) {
         // too soon after a wrong code: not looked at, and the guest asks again
-        if (!link->again && now < link->host->next_check) {
+        if (!link->again && (now < link->host->next_check || is_spent(link->host, member))) {
             return;
         }
         if (!pake_check_tag(&link->exchange, body)) {
             if (!link->again) {
                 link->host->next_check = now + CODE_CHECK_MILLIS;
+                spend(link->host, member);
                 count_wrong_try(link->host);
             }
             link->member = member;
@@ -682,6 +706,7 @@ static void host_registered(void *context)
         listener->room = room;
         listener->ways_changed++;
     }
+    listener->num_spent = 0; // a server that lost the room numbers its guests anew
     for (online_link *link = links; link; link = link->next) {
         if (!link->is_guest && link->host == listener) {
             link->admitted = 0;

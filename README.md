@@ -17,7 +17,7 @@ release of Duumviri.
 
 Choose **Play together** in the main menu. One player hosts; the other joins.
 
-To play over the internet, the host gets a 6-character code and the other player types it in. This
+To play over the internet, the host gets a 7-character code and the other player types it in. This
 needs a play server (`duumviri-server`) run by someone you trust. Both players enter its name under
 **Network settings**, and the host also needs its password. The two games check the code with each
 other and encrypt everything they send.

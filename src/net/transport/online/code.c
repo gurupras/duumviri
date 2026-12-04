@@ -6,7 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#define CODE_LENGTH 6
+#define ROOM_LENGTH 3
+#define CODE_LENGTH (ROOM_LENGTH + CODE_SECRET_SIZE - 1)
 
 static const char ALPHABET[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // no I, L, O or U
 
@@ -25,8 +26,8 @@ int code_new_secret(char secret[CODE_SECRET_SIZE])
 
 void code_format(int room, const char *secret, char text[CODE_TEXT_SIZE])
 {
-    snprintf(text, CODE_TEXT_SIZE, "%c%c%c-%.3s", ALPHABET[room / 32 % 32], ALPHABET[room % 32],
-        secret[0], secret + 1);
+    snprintf(text, CODE_TEXT_SIZE, "%c%c%c-%.4s", ALPHABET[room / 1024 % 32], ALPHABET[room / 32 % 32],
+        ALPHABET[room % 32], secret);
 }
 
 static int value_of(char c)
@@ -60,9 +61,9 @@ int code_parse(const char *text, int *room, char secret[CODE_SECRET_SIZE])
     if (count != CODE_LENGTH) {
         return 0;
     }
-    *room = values[0] * 32 + values[1];
+    *room = values[0] * 1024 + values[1] * 32 + values[2];
     for (int i = 0; i < CODE_SECRET_SIZE - 1; i++) {
-        secret[i] = ALPHABET[values[2 + i]];
+        secret[i] = ALPHABET[values[ROOM_LENGTH + i]];
     }
     secret[CODE_SECRET_SIZE - 1] = 0;
     return 1;

@@ -412,6 +412,8 @@ static const char *end_text(net_end end)
             return "the code does not match";
         case NET_END_CODE_USED_UP:
             return "that code had too many wrong tries";
+        case NET_END_BLOCKED:
+            return "too many tries on that game from here";
         case NET_END_VERSION:
             return "the versions differ";
         default:
@@ -450,7 +452,8 @@ static void drop_peer_ended(const char *reason, net_end end)
     } else {
         net_link_close(data.peer);
         // the host no longer knows the guest the lost link was
-        if (end == NET_END_WRONG_CODE || end == NET_END_CODE_USED_UP || end == NET_END_VERSION) {
+        if (end == NET_END_WRONG_CODE || end == NET_END_CODE_USED_UP || end == NET_END_BLOCKED ||
+            end == NET_END_VERSION) {
             forget_lost_link();
         }
     }

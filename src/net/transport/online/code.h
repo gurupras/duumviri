@@ -4,12 +4,12 @@
 /**
  * @file
  * The code a host reads to the guest: two characters naming a room on the play server, which the
- * server gives out, then four that only the two games know. Shown as "K7Q-4MX".
+ * server gives out, then four that only the two games know. Three name the room, shown as "K7Q-94MX".
  */
 
 #define CODE_SECRET_SIZE 5 // four characters and the terminating 0
-#define CODE_TEXT_SIZE 8 // "K7Q-4MX"
-#define CODE_ROOMS 1024
+#define CODE_TEXT_SIZE 9 // "K7Q-94MX"
+#define CODE_ROOMS 32768
 
 /**
  * Makes a new secret

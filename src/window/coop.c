@@ -27,7 +27,8 @@
 
 #define ADDRESS_CHARS "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:_"
 #define CODE_TYPED_CHARS "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- "
-#define CODE_LENGTH 6
+#define CODE_LENGTH 7
+#define CODE_ROOM_LENGTH 3 // what is shown before the dash
 #define CODE_TYPED_SIZE 12 // with room for the dash and spaces some will type
 #define MAX_SHOWN_BUTTONS 12
 #define FIELD_ROW_HEIGHT 44
@@ -238,7 +239,7 @@ static void add_buttons(const generic_button *buttons, int count)
 static int needs_another_code(net_end end)
 {
     return coop_joins_by_code() && (end == NET_END_BAD_INPUT || end == NET_END_WRONG_CODE ||
-        end == NET_END_CODE_USED_UP || end == NET_END_NO_HOST);
+        end == NET_END_CODE_USED_UP || end == NET_END_BLOCKED || end == NET_END_NO_HOST);
 }
 
 static void add_ended_buttons(void)
@@ -432,7 +433,7 @@ static void format_code(const char *typed, char shown[16])
     }
     int length = 0;
     for (int i = 0; i < CODE_LENGTH; i++) {
-        if (i == CODE_LENGTH / 2) {
+        if (i == CODE_ROOM_LENGTH) {
             length += snprintf(shown + length, 16 - length, " - ");
         }
         shown[length++] = i < count ? characters[i] : '_';
@@ -464,6 +465,7 @@ static translation_key end_message(net_end end)
         case NET_END_NO_HOST: return TR_COOP_END_NO_HOST;
         case NET_END_WRONG_CODE: return TR_COOP_END_WRONG_CODE;
         case NET_END_CODE_USED_UP: return TR_COOP_END_CODE_USED_UP;
+        case NET_END_BLOCKED: return TR_COOP_END_BLOCKED;
         case NET_END_VERSION: return TR_COOP_END_VERSION;
         case NET_END_LOCAL: return TR_COOP_END_LOCAL;
         default: return 0;

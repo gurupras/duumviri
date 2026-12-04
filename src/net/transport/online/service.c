@@ -11,7 +11,7 @@
 #include <string.h>
 
 #define MAGIC 0xc5
-#define VERSION 1
+#define VERSION 2
 #define HEADER_SIZE 4
 #define NO_ROOM 0xffff
 
@@ -31,7 +31,7 @@ enum {
     MSG_ADMIT, MSG_ADMITTED, MSG_KEEP, MSG_KEPT, MSG_LEAVE, MSG_ERROR
 };
 
-enum { ERROR_PASSWORD = 1, ERROR_FULL, ERROR_TOO_MANY, ERROR_VERSION };
+enum { ERROR_PASSWORD = 1, ERROR_FULL, ERROR_TOO_MANY, ERROR_VERSION, ERROR_BLOCKED };
 
 typedef enum { SAYING_HELLO, REGISTERING, REGISTERED } service_state;
 
@@ -242,7 +242,8 @@ static void refused(play_service *s, int code, uint64_t now)
         return;
     }
     if (!s->was_registered) {
-        s->failure = code == ERROR_VERSION ? NET_END_VERSION : NET_END_SERVER_REFUSED;
+        s->failure = code == ERROR_VERSION ? NET_END_VERSION :
+            code == ERROR_BLOCKED ? NET_END_BLOCKED : NET_END_SERVER_REFUSED;
     }
 }
 
