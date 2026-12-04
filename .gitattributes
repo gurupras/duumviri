@@ -1,2 +1,7 @@
 # Prevent some header files from being detected as C++ or Objective-C
 *.h linguist-language=C
+# Both players must get the same system_build_id() whatever system built their copy, and it is
+# made from the bytes of the sources: keep their line endings the same everywhere.
+*.c text eol=lf
+*.h text eol=lf
+*.sh text eol=lf

@@ -1,29 +1,33 @@
-# Augustus ![](res/julius_48.png)
+# Duumviri
 
-[![Github Actions](https://github.com/Keriew/augustus/workflows/Build%20Augustus/badge.svg)](https://github.com/Keriew/Augustus/actions)
+Two-player co-op for Caesar III: two players govern the same city at the same time. Duumviri is a
+fork of [Augustus](https://github.com/Keriew/augustus), which is itself a fork of
+[Julius](https://github.com/bvschaik/julius). It is not affiliated with either project or with the
+owners of Caesar III.
 
- **💬 Join the Augustus Community - players, mapmakers, and developers**  
-[![Discord](https://img.shields.io/badge/Discord-TheZakhcolytes-5865F2?logo=discord&logoColor=white)](https://discord.gg/GamerZakh)  
-kindly hosted by GamerZakh.
+- Website: <https://duumviri.gurupras.me>
+- Downloads (Linux, macOS, Windows): [releases](https://github.com/gurupras/duumviri/releases)
+- Play server, for play over the internet (in development):
+  [duumviri-server](https://github.com/gurupras/duumviri-server)
 
- **📜 Share Maps, Campaigns and Scenarios**  
-[![AugustusScernarios](https://augustus.josecadete.net/badge/c3-heaven.svg)](https://caesar3.heavengames.com/downloads/lister.php?&category=augustus_scen&start=0&s=dls&o=d)  
-Download Julius and Augustus scenarios, create your own and share with others! 
+This is an early version. You need your own copy of Caesar III, and both players need the same
+release of Duumviri.
 
-| Platform | Latest release | Unstable build |
-|----------|----------------|----------------|
-| Windows - 64 bit| Next release! |[![Download](https://augustus.josecadete.net/badge/development/windows-64bit.svg)](https://augustus.josecadete.net/download/latest/development/windows-64bit)   [(Download development assets)](https://augustus.josecadete.net/download/latest/development/assets)
-| Windows - 32 bit  | [![Download](https://augustus.josecadete.net/badge/release/windows.svg)](https://augustus.josecadete.net/download/latest/release/windows)|[![Download](https://augustus.josecadete.net/badge/development/windows.svg)](https://augustus.josecadete.net/download/latest/development/windows)
-| Linux AppImage | [![Download](https://augustus.josecadete.net/badge/release/linux-appimage.svg)](https://augustus.josecadete.net/download/latest/release/linux-appimage) | [![Download](https://augustus.josecadete.net/badge/development/linux-appimage.svg)](https://augustus.josecadete.net/download/latest/development/linux-appimage)
-| Linux Flatpak | Next release! | [![Download](https://augustus.josecadete.net/badge/development/linux-flatpak.svg)](https://augustus.josecadete.net/download/latest/development/linux-flatpak)
-| Mac | [![Download](https://augustus.josecadete.net/badge/release/mac.svg)](https://augustus.josecadete.net/download/latest/release/mac) | [![Download](https://augustus.josecadete.net/badge/development/mac.svg)](https://augustus.josecadete.net/download/latest/development/mac) |
-| PS Vita | [![Download](https://augustus.josecadete.net/badge/release/vita.svg)](https://augustus.josecadete.net/download/latest/release/vita)| [![Download](https://augustus.josecadete.net/badge/development/vita.svg)](https://augustus.josecadete.net/download/latest/development/vita) |
-| Switch |  [![Download](https://augustus.josecadete.net/badge/release/switch.svg)](https://augustus.josecadete.net/download/latest/release/switch) | [![Download](https://augustus.josecadete.net/badge/development/switch.svg)](https://augustus.josecadete.net/download/latest/development/switch) |
-| Android APK |  [![Download](https://augustus.josecadete.net/badge/release/android.svg)](https://augustus.josecadete.net/download/latest/release/android) | [![Download](https://augustus.josecadete.net/badge/development/android.svg)](https://augustus.josecadete.net/download/latest/development/android) |
+## Playing together
 
+Choose **Play together** in the main menu. One player hosts; the other types the host's address.
+The host listens on TCP port 7733.
 
-Alternatively, you can [**try Augustus in your browser**](https://augustus.josecadete.net/play/). Note that you'll still need to provide a valid Caesar 3 installation folder.
+There is no password or encryption yet: anyone who can reach that port can join. Play over a home
+network or a VPN such as Tailscale, and do not forward the port on your router.
 
+How it works: [doc/coop-design.md](doc/coop-design.md).
+
+---
+
+# Augustus
+
+The rest of this page is from the Augustus README.
 
 Augustus is a fork of the Julius project that intends to incorporate gameplay changes.
 =======
@@ -48,7 +52,7 @@ Augustus, like Julius, requires the original assets (graphics, sounds, etc) from
 
 ## Running the game
 
-First, download the game for your platform from the list above.
+First, download the game for your platform from the releases page.
 
 Alternatively, you can build Augustus yourself. Check [Building Julius](doc/BUILDING.md)
 for details.

@@ -1,0 +1,155 @@
+name: Build Duumviri
+on:
+  push:
+    branches: [multiplayer, 'duumviri/**']
+    tags: ['duumviri-v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            BUILD_TARGET: appimage
+          - name: macos-universal
+            os: macos-latest
+            cache-key: macos
+            BUILD_TARGET: mac
+            SDL_VERSION: 2.32.10
+            SDL_MIXER_VERSION: 2.8.1
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    env:
+      BUILD_TARGET: ${{ matrix.BUILD_TARGET }}
+      SDL_VERSION: ${{ matrix.SDL_VERSION }}
+      SDL_MIXER_VERSION: ${{ matrix.SDL_MIXER_VERSION }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/cache@v6
+        if: ${{ matrix.cache-key }}
+        with:
+          path: deps
+          key: ${{ matrix.cache-key }}-${{ env.SDL_VERSION }}-${{ env.SDL_MIXER_VERSION }}
+      - uses: ilammy/setup-nasm@v1
+      - name: Install dependencies
+        run: ./.ci_scripts/install_dependencies.sh
+      - name: Build
+        run: |
+          ./.ci_scripts/pack_assets.sh
+          ./.ci_scripts/run_cmake.sh
+          ./.ci_scripts/run_build.sh
+      - name: Package
+        run: |
+          mkdir -p package deploy
+          if [ "$BUILD_TARGET" = appimage ]; then
+            cp build/augustus.AppImage package/Duumviri.AppImage
+          else
+            cp build/augustus.dmg package/Duumviri.dmg
+          fi
+          cp -r res/maps res/manual package/
+          cp LICENSE.txt package/
+          cp res/version.txt package/VERSION.txt
+          (cd package && zip -qr "../deploy/duumviri-${{ matrix.name }}.zip" .)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: duumviri-${{ matrix.name }}
+          path: deploy/*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-id-${{ matrix.name }}
+          path: build/build_id.c
+          if-no-files-found: error
+
+  windows:
+    name: windows-x64
+    runs-on: windows-latest
+    env:
+      COMPILER: mingw-64
+      SDL_VERSION: 2.32.10
+      SDL_MIXER_VERSION: 2.8.2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/cache@v6
+        with:
+          path: deps
+          key: windows-mingw-${{ env.SDL_VERSION }}-${{ env.SDL_MIXER_VERSION }}
+      - uses: ilammy/setup-nasm@v1
+      - name: Install SDL
+        run: ./.ci_scripts/install_sdl.ps1
+      - name: Build
+        run: ./.ci_scripts/run_build.ps1
+      - name: Pack assets
+        run: |
+          cmake -S res/asset_packer -B res/asset_packer/build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc.exe -DCMAKE_MAKE_PROGRAM=mingw32-make.exe
+          cmake --build res/asset_packer/build -j 4
+          if (!$?) { throw "Unable to build the asset packer" }
+          cd res/asset_packer/build
+          ./asset_packer.exe ../../
+          if (!$?) { throw "Unable to pack the assets" }
+      - name: Package
+        run: |
+          mkdir package, deploy | Out-Null
+          $sdl = "ext/SDL2/SDL2-$env:SDL_VERSION/x86_64-w64-mingw32/bin/SDL2.dll"
+          $mixer = "ext/SDL2/SDL2_mixer-$env:SDL_MIXER_VERSION/x86_64-w64-mingw32/bin/SDL2_mixer.dll"
+          Copy-Item build/augustus.exe package/duumviri.exe -ErrorAction Stop
+          Copy-Item $sdl, $mixer package -ErrorAction Stop
+          Copy-Item res/packed_assets package/assets -Recurse -ErrorAction Stop
+          Copy-Item res/maps, res/manual package -Recurse -ErrorAction Stop
+          Copy-Item LICENSE.txt package -ErrorAction Stop
+          Copy-Item res/version.txt package/VERSION.txt -ErrorAction Stop
+          7z a deploy/duumviri-windows-x64.zip ./package/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: duumviri-windows-x64
+          path: deploy/*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-id-windows-x64
+          path: build/build_id.c
+          if-no-files-found: error
+
+  same-game:
+    name: All platforms can play together
+    needs: [unix, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: build-id-*
+          path: ids
+      - name: Compare build IDs
+        run: |
+          grep -h -o '"[0-9a-f]\{32\}"' ids/*/build_id.c | tee all
+          [ "$(wc -l < all)" = 3 ] && [ "$(sort -u all | wc -l)" = 1 ]
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/duumviri-v')
+    needs: [unix, windows, same-game]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: duumviri-*
+          path: files
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd files
+          sha256sum *.zip > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" *.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --title "Duumviri ${GITHUB_REF_NAME#duumviri-v}" \
+            --notes "Early build of two-player co-op. Both players need this same release and their own copy of Caesar III. Install notes: https://duumviri.gurupras.me/install"
