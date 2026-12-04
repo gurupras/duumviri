@@ -154,4 +154,4 @@ jobs:
           sha256sum *.zip > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" *.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --title "Duumviri ${GITHUB_REF_NAME#duumviri-v}" \
-            --notes "Early build of two-player co-op. Both players need this same release and their own copy of Caesar III. Install notes: https://duumviri.gurupras.me/install"
+            --notes "Early build of two-player co-op. Both players need this same release and their own copy of Caesar III. Install notes: https://gurupras.github.io/duumviri-site/install"

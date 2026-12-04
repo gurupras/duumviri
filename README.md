@@ -5,7 +5,7 @@ fork of [Augustus](https://github.com/Keriew/augustus), which is itself a fork o
 [Julius](https://github.com/bvschaik/julius). It is not affiliated with either project or with the
 owners of Caesar III.
 
-- Website: <https://duumviri.gurupras.me>
+- Website: <https://gurupras.github.io/duumviri-site>
 - Downloads (Linux, macOS, Windows): [releases](https://github.com/gurupras/duumviri/releases)
 - Play server, for play over the internet (in development):
   [duumviri-server](https://github.com/gurupras/duumviri-server)
