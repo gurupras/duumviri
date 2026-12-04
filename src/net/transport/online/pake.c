@@ -28,7 +28,7 @@ enum {
     STAGE_CONFIRMED // the other side's tag has passed
 };
 
-static const uint8_t zeros[HASH_BLOCK];
+static const uint8_t zeros[HASH_BLOCK] = { 0 };
 
 static cpace_string string_of(const void *data, size_t size)
 {
