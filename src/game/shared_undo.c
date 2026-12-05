@@ -7,8 +7,10 @@
 #include "building/properties.h"
 #include "building/storage.h"
 #include "city/population.h"
+#include "city/view.h"
 #include "core/config.h"
 #include "figure/figure.h"
+#include "game/orientation.h"
 #include "game/undo_step.h"
 #include "graphics/window.h"
 #include "map/grid.h"
@@ -41,6 +43,7 @@ typedef struct {
 static struct {
     int available;
     undo_step step;
+    int orientation; // the side this machine looked from, which what is kept of the map is drawn for
     int ages[POPULATION_AGES]; // of the people who left demolished houses
     building_change buildings[UNDO_MAX_BUILDINGS];
     building_type changed_types[UNDO_MAX_TYPE_CHANGES]; // what the step's type changes made of each
@@ -186,6 +189,7 @@ void game_shared_undo_record(int player)
         return;
     }
     records[player].step = *step;
+    records[player].orientation = city_view_orientation();
     city_population_get_undo(records[player].ages);
     for (int i = 0; i < UNDO_MAX_BUILDINGS; i++) {
         const building *copy = &step->buildings[i];
@@ -311,6 +315,11 @@ static void take_back(int player)
 {
     static undo_step step;
     step = records[player].step;
+    // pictures, bridges among them, go back as they were drawn: for the side looked from then
+    int orientation = city_view_orientation();
+    if (city_view_is_own()) {
+        game_orientation_face(records[player].orientation);
+    }
     // A lone player's undo leaves the ground exactly as it was. Where others have changed something
     // nearby since, it has to be redrawn to fit.
     int changed_nearby = records[player].num_changed_tiles &&
@@ -330,6 +339,9 @@ static void take_back(int player)
         redraw_ground(player);
     }
     map_property_clear_constructing_and_deleted();
+    if (city_view_is_own()) {
+        game_orientation_face(orientation);
+    }
 }
 
 int game_shared_undo_perform(int player)

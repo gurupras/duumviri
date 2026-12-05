@@ -297,7 +297,7 @@ static int is_wall_tile(int grid_offset)
 static int count_adjacent_wall_tiles(int grid_offset)
 {
     int adjacent = 0;
-    switch (city_view_orientation()) {
+    switch (city_view_sim_orientation()) {
         case DIR_0_TOP:
             adjacent += is_wall_tile(grid_offset + map_grid_delta(0, 1));
             adjacent += is_wall_tile(grid_offset + map_grid_delta(1, 1));

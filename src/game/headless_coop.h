@@ -28,6 +28,9 @@ typedef struct {
     const char *join_code; // set for a guest who joins with a code instead of an address
     int online; // host: also waits for a guest with a code
     const char *code_file; // host: where to write that code, once there is one
+    int guest_view; // the guest looks from this side, if not the same as the host
+    // split replay: -1, or the side this player looks from, 0, 2, 4 or 6, with each turning their own view forced on
+    int view;
 } headless_coop_options;
 
 /**

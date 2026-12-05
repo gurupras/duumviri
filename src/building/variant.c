@@ -60,7 +60,7 @@ static building_variant *get_variant_data(building_type type)
 
     building_variant *variant = 0;
     for (size_t i = 0; i < BUILDINGS_WITH_VARIANTS; i++) {
-        if ((city_view_orientation() / 2 != variants[i].orientation && variants[i].orientation != CITY_DIRECTION_ANY)) {
+        if ((city_view_placement_orientation() / 2 != variants[i].orientation && variants[i].orientation != CITY_DIRECTION_ANY)) {
             continue;
         }
 

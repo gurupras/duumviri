@@ -60,6 +60,12 @@ int game_file_io_delete_saved_game(const char *filename);
 #define SAVEGAME_MAX_HASHED_PIECES 160
 
 /**
+ * For tests that compare a lone player's city with a co-op one: the hash leaves the view-dependent
+ * parts out of both while the own-view rule is on, not only while the city is shared
+ */
+void game_file_io_hash_always_masks_view(int on);
+
+/**
  * Hashes the current game state, one hash per saved game piece
  * @param piece_hashes Array of SAVEGAME_MAX_HASHED_PIECES entries to fill
  * @param piece_lines Same size, filled with the line in file_io.c that creates each piece

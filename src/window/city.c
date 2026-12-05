@@ -20,6 +20,7 @@
 #include "figure/formation_legion.h"
 #include "figure/roamer_preview.h"
 #include "game/command.h"
+#include "game/orientation.h"
 #include "game/file.h"
 #include "game/settings.h"
 #include "game/state.h"
@@ -778,19 +779,17 @@ static void handle_hotkeys(const hotkeys *h)
     }
     if (h->rotate_map_left) {
         if (!building_construction_in_progress()) {
-            game_command_issue(GAME_COMMAND_SET_MAP_ORIENTATION,
-                (city_view_orientation() + DIR_2_RIGHT) % DIR_8_NONE, 0);
+            game_orientation_request((city_view_orientation() + DIR_2_RIGHT) % DIR_8_NONE);
         }
     }
     if (h->rotate_map_right) {
         if (!building_construction_in_progress()) {
-            game_command_issue(GAME_COMMAND_SET_MAP_ORIENTATION,
-                (city_view_orientation() + DIR_6_LEFT) % DIR_8_NONE, 0);
+            game_orientation_request((city_view_orientation() + DIR_6_LEFT) % DIR_8_NONE);
         }
     }
     if (h->rotate_map_north) {
         if (!building_construction_in_progress()) {
-            game_command_issue(GAME_COMMAND_SET_MAP_ORIENTATION, DIR_0_TOP, 0);
+            game_orientation_request(DIR_0_TOP);
         }
     }
     if (h->go_to_bookmark) {

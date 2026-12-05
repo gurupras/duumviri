@@ -3,9 +3,12 @@
 #include "city/view.h"
 #include "figure/formation.h"
 #include "figure/image.h"
+#include "figuretype/animal.h"
 #include "figuretype/editor.h"
 #include "graphics/image.h"
 #include "graphics/text.h"
+#include "map/grid.h"
+#include "map/terrain.h"
 
 static color_t get_highlight_mask(int highlight_mask)
 {
@@ -34,7 +37,7 @@ static void draw_figure_with_cart(const figure *f, int x, int y, color_t color_m
 
 static void draw_hippodrome_horse(const figure *f, int x, int y, color_t color_mask, float scale)
 {
-    int val = f->wait_ticks_missile;
+    int val = figure_hippodrome_horse_view_lane_index(f);
     switch (city_view_orientation()) {
         case DIR_0_TOP:
             x += 10;
@@ -215,6 +218,28 @@ static void tile_progress_to_pixel_offset(int direction, int progress, int *pixe
     *pixel_y = tile_progress_to_pixel_offset_y(direction, progress);
 }
 
+// With a view of one's own, tower sentries and ballistas stay on the tiles that are at the top of
+// their wall or tower seen from the first side. Draws them on the tile that is at the top from here.
+static void adjust_wall_figure_offset(const figure *f, int *x_offset, int *y_offset)
+{
+    if (city_view_orientation() == city_view_sim_orientation()) {
+        return;
+    }
+    int dx = 0, dy = 0, x = 0, y = 0;
+    switch (city_view_orientation()) {
+        case DIR_2_RIGHT: dx = 1; x = 30; y = -15; break;
+        case DIR_4_BOTTOM: dx = 1; dy = 1; y = -30; break;
+        case DIR_6_LEFT: dy = 1; x = -30; y = -15; break;
+        default: return;
+    }
+    if (f->type == FIGURE_TOWER_SENTRY && (!map_terrain_is(f->grid_offset, TERRAIN_WALL_OR_GATEHOUSE) ||
+        !map_terrain_is(f->grid_offset + map_grid_delta(dx, dy), TERRAIN_WALL_OR_GATEHOUSE))) {
+        return;
+    }
+    *x_offset += x;
+    *y_offset += y;
+}
+
 static void adjust_pixel_offset(const figure *f, int *pixel_x, int *pixel_y)
 {
     // determining x/y offset on tile
@@ -244,6 +269,10 @@ static void adjust_pixel_offset(const figure *f, int *pixel_x, int *pixel_y)
 
     x_offset += 29;
     y_offset += 15;
+
+    if (f->type == FIGURE_TOWER_SENTRY || f->type == FIGURE_BALLISTA) {
+        adjust_wall_figure_offset(f, &x_offset, &y_offset);
+    }
 
     if (f->image_id >= 10000) {
         // TODO

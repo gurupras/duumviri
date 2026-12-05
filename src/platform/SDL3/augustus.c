@@ -801,7 +801,8 @@ static void setup(const augustus_args *args)
             args->coop_record, args->coop_replay,
             args->coop_split, args->coop_realistic, args->coop_hurry,
             args->coop_campaign, args->coop_new_campaign, args->coop_no_files, args->coop_reconnect,
-            args->coop_join_code, args->coop_play_server != 0, args->coop_code_file
+            args->coop_join_code, args->coop_play_server != 0, args->coop_code_file,
+            args->headless_guest_view, args->headless_view
         };
         // exit without game_exit(), which would overwrite the player's settings
         exit_with_status(game_headless_coop_run(&options));
@@ -816,7 +817,7 @@ static void setup(const augustus_args *args)
             args->headless_capture, args->headless_capture_interval, args->headless_commands, args->headless_sweep,
             args->headless_previews, args->headless_fixtures,
             args->headless_fuzz_events, (unsigned int) args->headless_fuzz_seed, args->headless_fuzz_window,
-            args->headless_fuzz_trace, args->headless_round_trip
+            args->headless_fuzz_trace, args->headless_round_trip, args->headless_view
         };
         // exit without game_exit(), which would overwrite the player's settings
         exit_with_status(game_headless_run(&options));

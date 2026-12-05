@@ -87,7 +87,7 @@ typedef enum {
     GAME_COMMAND_BUILD_END, // grid offset where it ended, which is where a single building goes
     GAME_COMMAND_BUILD_ROTATION, // 0 to 3
     GAME_COMMAND_BUILD_VARIANT, // which of the building's looks
-    GAME_COMMAND_BUILD_ROAD_ORIENTATION, // 1 or 2
+    GAME_COMMAND_BUILD_ROAD_ORIENTATION, // 1 or 2; in a city where each turns their own view, GAME_COMMAND_PAIR(side looked from / 2, 1 or 2)
     GAME_COMMAND_BUILD_CONFIRMED // building_construction_question the player said yes to
 } game_command_build_arg;
 

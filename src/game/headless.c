@@ -3,8 +3,10 @@
 #include "building/building.h"
 #include "city/constants.h"
 #include "city/trade_policy.h"
+#include "building/construction.h"
 #include "city/view.h"
 #include "core/config.h"
+#include "core/direction.h"
 #include "core/random.h"
 #include "core/time.h"
 #include "game/animation.h"
@@ -15,7 +17,9 @@
 #include "game/headless_fuzz.h"
 #include "game/headless_preview.h"
 #include "game/headless_round_trip.h"
+#include "game/headless_scenario.h"
 #include "game/headless_view_state.h"
+#include "game/orientation.h"
 #include "game/resource.h"
 #include "game/settings.h"
 #include "game/tick.h"
@@ -177,6 +181,16 @@ static int load(const headless_options *options, const char *file)
     if (game_file_load_saved_game(file) != FILE_LOAD_SUCCESS) {
         fprintf(stderr, "headless: unable to load %s\n", file);
         return 0;
+    }
+    if (options->view >= 0) {
+        if (options->view > DIR_6_LEFT || options->view % 2) {
+            fprintf(stderr, "headless: the view must be 0, 2, 4 or 6\n");
+            return 0;
+        }
+        building_construction_set_shared(1); // as in a co-op city, where each player turns their own view
+        while (city_view_orientation() != options->view) {
+            game_orientation_rotate_left();
+        }
     }
     return 1;
 }
@@ -372,7 +386,10 @@ static int run_once(const headless_options *options, unsigned int clock_seed,
         return 0;
     }
     time_millis now = 0;
-    if (options->fixtures && !game_headless_fixtures_apply(print_commands)) {
+    if (options->fixtures == 1 && !game_headless_fixtures_apply(print_commands)) {
+        return 0;
+    }
+    if (options->fixtures == 2 && !game_headless_scenario_apply(1)) {
         return 0;
     }
     if (options->snapshot_file) {
@@ -390,9 +407,15 @@ static int run_once(const headless_options *options, unsigned int clock_seed,
             take_sample(&samples[sample]);
             sample++;
         }
+        if (options->fixtures == 2 && tick % 1000 == 0) {
+            game_headless_scenario_census();
+        }
         if (tick < options->ticks) {
             if (options->commands) {
                 run_script(tick, print_commands);
+            }
+            if (options->fixtures == 2) {
+                game_headless_scenario_tick();
             }
             run_tick(&now, &clock_seed);
         }

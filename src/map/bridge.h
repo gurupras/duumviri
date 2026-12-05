@@ -39,4 +39,10 @@ int map_is_bridge(int grid_offset);
 
 int map_bridge_height(int grid_offset);
 
+/**
+ * A bridge's sprite turns with the map. This is the sprite it has when the map is seen from the top
+ * (and what the simulation uses when each player turns their own view)
+ */
+int map_bridge_sprite_from_top(int sprite);
+
 #endif // MAP_BRIDGE_H

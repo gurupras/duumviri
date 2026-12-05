@@ -16,6 +16,7 @@
 #include "map/data.h"
 #include "map/grid.h"
 #include "empire/empire.h"
+#include "game/orientation.h"
 #include "game/command.h"
 #include "game/file.h"
 #include "game/file_io.h"
@@ -804,6 +805,7 @@ typedef struct {
     int camera_x;
     int camera_y;
     int graph_order;
+    int orientation; // only kept where each player turns their own view
     uint8_t bookmarks[32];
     uint8_t empire_map[12];
 } own_view;
@@ -813,6 +815,7 @@ static void keep_own_view(own_view *view)
     buffer buf;
     city_view_get_camera(&view->camera_x, &view->camera_y);
     view->graph_order = city_population_graph_order();
+    view->orientation = city_view_orientation();
     buffer_init(&buf, view->bookmarks, sizeof(view->bookmarks));
     map_bookmark_save_state(&buf);
     buffer_init(&buf, view->empire_map, sizeof(view->empire_map));
@@ -822,6 +825,9 @@ static void keep_own_view(own_view *view)
 static void restore_own_view(own_view *view)
 {
     buffer buf;
+    if (city_view_is_own()) {
+        game_orientation_face(view->orientation);
+    }
     city_view_set_camera(view->camera_x, view->camera_y);
     city_population_set_graph_order(view->graph_order);
     buffer_init(&buf, view->bookmarks, sizeof(view->bookmarks));
@@ -1620,6 +1626,9 @@ static coop_replay_status replay_check(const uint8_t *payload, size_t size)
 // Compares the city with the recording. Returns whether it is still the recorded one.
 static int matches_recording(int first_check, int num_checks)
 {
+    if (game_rules_own_view_is_forced()) {
+        return 1; // the recording was hashed as played, with the view in it
+    }
     for (int i = 0; i < num_checks; i++) {
         const split_bytes *check = split_replay_check(first_check + i);
         if (replay_check(split_replay_bytes(check), check->size) != COOP_REPLAY_GOING) {

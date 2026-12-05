@@ -22,7 +22,7 @@ The second player can join at any time.
 | Campaign | Host drives campaign screens and owns progress; the guest waits or watches. |
 | Pause and speed | One shared pause and speed. Windows, dragging and scrolling never stop time. Commands still run while paused. |
 | Popups | Never stop time. Messages show to both. Mission-level decisions belong to the host. |
-| Map rotation | Shared: either player rotates and both views turn. It is a command. Independent views may come later. |
+| Map rotation | Each player turns their own view (host rule `coop_own_view`, on by default). With the rule off, as in older recordings, it is shared: a command turns both views. |
 | Undo | Each player undoes their own last build, for as long as a lone player could. |
 | Rules | Difficulty, gods and all `CONFIG_GP_*` settings come from the host. |
 | Network | Over the internet with a code, through a play server anyone can run; checked and encrypted. Or by address (LAN, VPN or any the players choose), which has no checks; hosting that way is the host's choice. |
@@ -275,6 +275,9 @@ rubble of a wall or aqueduct from marking the one record of all of them as delet
 `CONFIG_GP_FIX_AQUEDUCT_REPAIR` (on by default) lets the repair tool put a ruined aqueduct tile back
 for the price it shows. Without it nothing is rebuilt. A road or highway that ran under the tile is
 not brought back: the rubble does not record it.
+`CONFIG_GP_FIX_DEPOT_CART` (on by default) sends a loaded depot cart home when its source storage is
+destroyed or refuses the goods, and the goods are lost. Without it the cart keeps heading back there:
+it ends up on the ruins, blocks their repair and ignores a recall.
 The game speed and the campaign savings kept in `c3.inf` follow the shared city, so the player who
 joined has them set aside: they come back when the connection ends, and quitting mid-game saves
 them rather than the city's (`setting_keep_own_progress()`). The host's are its own and follow the
@@ -375,9 +378,17 @@ issues a command instead of placing directly.
   warning).
 - Placement reads gameplay options (clearing trees, gates, roads under warehouses, bridges,
   wolves, grand temples, barracks), which are the host's on both machines (see "Rules").
-- The tile numbers assume both machines view the city from the same side (shared rotation).
+- The tile numbers are absolute map tiles. A build command carries the side its issuer looked from, because where a multi-tile building lands depends on it (`doc/coop-own-view.md`).
 
 **Map rotation**
+With the host rule `coop_own_view` on (the default), each player turns their own view and nothing is
+sent. The simulation always looks from the top; only drawing, and the geometry of a build, use a side.
+A build command carries the side its issuer looked from, packed with the road orientation. The
+state checksum ignores what depends on the view: draw-tile bits, figure pictures, bridge sprites and
+the orientation itself. Tower sentries and hippodrome horses follow the top view, so from the other
+sides they can look off their tower or track. See `doc/coop-own-view.md`. What follows is the older,
+shared rotation, still used with the rule off (old recordings) and in a city not played together.
+
 Rotating rewrites map data and game logic reads the orientation, so it is a command and both
 machines rotate on the same step. The command names the direction to put at the top: if both players
 turn the same way at once, the map turns once, and so does it on a second key press made before the

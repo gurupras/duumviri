@@ -359,10 +359,27 @@ void figure_zebra_action(figure *f)
     }
 }
 
+// Whether a side races the lanes from the end where HORSE_DESTINATION_1 starts
+static int starts_with_first_lane(int orientation, int building_rotation)
+{
+    return orientation == DIR_0_TOP || orientation == (building_rotation ? DIR_2_RIGHT : DIR_6_LEFT);
+}
+
+int figure_hippodrome_horse_view_lane_index(const figure *f)
+{
+    int rotation = building_get(f->building_id)->subtype.orientation;
+    // the two tables are the same lap, half a lap apart
+    if (starts_with_first_lane(city_view_orientation(), rotation) ==
+        starts_with_first_lane(city_view_sim_orientation(), rotation)) {
+        return f->wait_ticks_missile;
+    }
+    return (f->wait_ticks_missile + 12) % 24;
+}
+
 static void set_horse_destination(figure *f, int state)
 {
     building *b = building_get(f->building_id);
-    int orientation = city_view_orientation();
+    int orientation = city_view_sim_orientation();
     int rotation =  b->subtype.orientation;
     if (state == HORSE_CREATED) {
         map_figure_delete(f);

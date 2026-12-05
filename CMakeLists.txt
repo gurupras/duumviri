@@ -497,6 +497,7 @@ set(GAME_FILES
     ${PROJECT_SOURCE_DIR}/src/game/headless_coop_builds.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_coop_saves.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_fixtures.c
+    ${PROJECT_SOURCE_DIR}/src/game/headless_scenario.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_fixtures_files.c
     ${PROJECT_SOURCE_DIR}/src/game/headless_fuzz.c
     ${PROJECT_SOURCE_DIR}/src/game/mission.c

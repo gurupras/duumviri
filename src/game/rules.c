@@ -53,6 +53,8 @@ static const config_key RULES[] = {
     CONFIG_COOP_OWN_UNDO, // it decides which building slots are free; recordings made without it have 0
     CONFIG_GP_FIX_SHARED_RUBBLE, // with 0, as in older recordings, a game plays as it was played
     CONFIG_GP_FIX_AQUEDUCT_REPAIR, // likewise
+    CONFIG_COOP_OWN_VIEW, // 0 in older recordings: the map turns for both players, as it was played
+    CONFIG_GP_FIX_DEPOT_CART, // 0 in older recordings, as it was played
 };
 
 #define NUM_RULES (sizeof(RULES) / sizeof(RULES[0]))
@@ -60,12 +62,25 @@ static const config_key RULES[] = {
 // fails to compile if the rules outgrow their room
 typedef char rules_fit_their_room[NUM_RULES <= GAME_RULES_VALUES ? 1 : -1];
 
+static int forced_own_view = -1;
+
+void game_rules_force_own_view(int on)
+{
+    forced_own_view = on;
+}
+
+int game_rules_own_view_is_forced(void)
+{
+    return forced_own_view >= 0;
+}
+
 void game_rules_write(buffer *buf)
 {
     buffer_write_i32(buf, setting_own_difficulty());
     buffer_write_i32(buf, setting_own_gods_enabled());
     for (unsigned int i = 0; i < NUM_RULES; i++) {
-        buffer_write_i32(buf, config_get_own(RULES[i]));
+        int forced = RULES[i] == CONFIG_COOP_OWN_VIEW && forced_own_view >= 0;
+        buffer_write_i32(buf, forced ? forced_own_view : config_get_own(RULES[i]));
     }
     // the rest of the block is unused
     for (unsigned int i = NUM_RULES; i < GAME_RULES_VALUES; i++) {
@@ -83,7 +98,8 @@ int game_rules_use(buffer *buf)
     }
     setting_use_shared_rules(difficulty, gods_enabled);
     for (unsigned int i = 0; i < NUM_RULES; i++) {
-        config_use_shared(RULES[i], buffer_read_i32(buf));
+        int value = buffer_read_i32(buf);
+        config_use_shared(RULES[i], RULES[i] == CONFIG_COOP_OWN_VIEW && forced_own_view >= 0 ? forced_own_view : value);
     }
     return 1;
 }

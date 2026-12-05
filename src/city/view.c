@@ -233,6 +233,28 @@ int city_view_orientation(void)
     return data.orientation;
 }
 
+int city_view_is_own(void)
+{
+    return building_construction_is_shared() && config_get(CONFIG_COOP_OWN_VIEW);
+}
+
+int city_view_sim_orientation(void)
+{
+    return city_view_is_own() ? DIR_0_TOP : data.orientation;
+}
+
+static int placement_orientation = -1;
+
+int city_view_placement_orientation(void)
+{
+    return placement_orientation >= 0 ? placement_orientation : data.orientation;
+}
+
+void city_view_set_placement_orientation(int orientation)
+{
+    placement_orientation = orientation;
+}
+
 void city_view_reset_orientation(void)
 {
     data.orientation = 0;

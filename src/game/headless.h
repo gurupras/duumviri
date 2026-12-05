@@ -17,12 +17,13 @@ typedef struct {
     int commands; // also play a fixed list of player commands
     int sweep; // instead of comparing runs, open windows and report those that change the state
     int previews; // instead of comparing runs, check that drag previews leave no trace, see headless_preview.h
-    int fixtures; // set up rare conditions and execute the commands that need them, before running
+    int fixtures; // 2: build the city with everything that depends on the view (--scenario), instead of the fixtures: set up rare conditions and execute the commands that need them, before running
     int fuzz_events; // instead of comparing runs, give windows this many random input events each
     unsigned int fuzz_seed;
     const char *fuzz_window; // optional
     int fuzz_trace;
     const char *round_trip_file; // instead of comparing runs, see headless_round_trip.h
+    int view; // if not -1, look at the city from this side (0, 2, 4 or 6) after loading, to compare views
 } headless_options;
 
 /**

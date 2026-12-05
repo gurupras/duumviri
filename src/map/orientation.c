@@ -28,6 +28,21 @@
 #include <stdlib.h>
 
 
+// Which tiles are native land is a fact the rules read. Redrawing for another side must not change it
+static void keep_native_land(uint8_t *marks, int restore)
+{
+    if (restore) {
+        map_property_clear_all_native_land();
+    }
+    for (int grid_offset = 0; grid_offset < GRID_SIZE * GRID_SIZE; grid_offset++) {
+        if (!restore) {
+            marks[grid_offset] = map_property_is_native_land(grid_offset) != 0;
+        } else if (marks[grid_offset]) {
+            map_property_mark_native_land(grid_offset);
+        }
+    }
+}
+
 static void determine_leftmost_tile(void)
 {
     int orientation = city_view_orientation();
@@ -51,9 +66,16 @@ static void determine_leftmost_tile(void)
 
 void map_orientation_change(int counter_clockwise)
 {
+    int own_view = city_view_is_own();
+    static uint8_t native_land[GRID_SIZE * GRID_SIZE];
+    if (own_view) {
+        keep_native_land(native_land, 0);
+    }
     map_tiles_remove_entry_exit_flags();
-    game_undo_disable();
-    game_shared_undo_clear();
+    if (!own_view) {
+        game_undo_disable();
+        game_shared_undo_clear();
+    }
     determine_leftmost_tile();
 
     map_tiles_update_all_elevation();
@@ -79,9 +101,13 @@ void map_orientation_change(int counter_clockwise)
 
     map_orientation_update_buildings();
     map_bridge_update_after_rotate(counter_clockwise);
-    map_routing_update_walls();
-
+    if (own_view) {
+        keep_native_land(native_land, 1);
+        return; // the rules look from the top whatever side this player does
+    }
+    // rewriting the tiles of buildings drops the native land marks, and this puts them back
     map_natives_check_land(0);
+    map_routing_update_walls();
 
     figure_tower_sentry_reroute();
     figure_hippodrome_horse_reroute();
@@ -89,7 +115,7 @@ void map_orientation_change(int counter_clockwise)
 
 int map_orientation_for_gatehouse(int x, int y)
 {
-    switch (city_view_orientation()) {
+    switch (city_view_placement_orientation()) {
         case DIR_2_RIGHT: x--; break;
         case DIR_4_BOTTOM: x--; y--; break;
         case DIR_6_LEFT: y--; break;
@@ -179,7 +205,7 @@ int map_orientation_for_gatehouse(int x, int y)
 
 int map_orientation_for_triumphal_arch(int x, int y)
 {
-    switch (city_view_orientation()) {
+    switch (city_view_placement_orientation()) {
         case DIR_2_RIGHT: x -= 2; break;
         case DIR_4_BOTTOM: x -= 2; y -= 2; break;
         case DIR_6_LEFT: y -= 2; break;
