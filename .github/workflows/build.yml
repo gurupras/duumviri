@@ -164,4 +164,4 @@ jobs:
           sha256sum $files > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" $files SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --title "Duumviri ${GITHUB_REF_NAME#duumviri-v}" \
-            --notes "Early build of two-player co-op. Both players need this same release and their own copy of Caesar III. Install notes: https://gurupras.github.io/duumviri-site/install . Manual: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME/res/manual"
+            --notes "Early build of two-player co-op. Both players need this same release and their own copy of Caesar III. Playing over the internet with a code also needs a play server, duumviri-server 0.1.1 or later: https://github.com/gurupras/duumviri-server . Install notes: https://gurupras.github.io/duumviri-site/install . Manual: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME/res/manual"

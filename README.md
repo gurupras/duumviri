@@ -7,7 +7,7 @@ owners of Caesar III.
 
 - Website: <https://gurupras.github.io/duumviri-site>
 - Downloads (Linux, macOS, Windows): [releases](https://github.com/gurupras/duumviri/releases)
-- Play server, for play over the internet (in development):
+- Play server, for play over the internet:
   [duumviri-server](https://github.com/gurupras/duumviri-server)
 
 This is an early version. You need your own copy of Caesar III, and both players need the same
@@ -30,7 +30,7 @@ this repository, and the licence is [LICENSE.txt](LICENSE.txt). If the Windows p
 Choose **Play together** in the main menu. One player hosts; the other joins.
 
 To play over the internet, the host gets a 7-character code and the other player types it in. This
-needs a play server (`duumviri-server`) run by someone you trust. Both players enter its name under
+needs a play server (`duumviri-server`, version 0.1.1 or later) run by someone you trust. Both players enter its name under
 **Network settings**, and the host also needs its password. The two games check the code with each
 other and encrypt everything they send.
 
