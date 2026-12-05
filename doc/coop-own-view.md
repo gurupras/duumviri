@@ -1,6 +1,6 @@
 # Co-op: each player turns their own view
 
-Status: built (2026-12-02). Headless runs of every save give equal hashes at all four views. The visual trade-off was accepted by the user for now.
+Status: built (2026-12-02). Headless runs of every save give equal hashes at all four views. The visual trade-off is accepted for now.
 
 ## Goal
 
