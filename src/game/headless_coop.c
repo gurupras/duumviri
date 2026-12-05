@@ -9,6 +9,7 @@
 #include "city/view.h"
 #include "core/buffer.h"
 #include "core/config.h"
+#include "core/file.h"
 #include "core/random.h"
 #include "core/string.h"
 #include "core/time.h"
@@ -45,6 +46,7 @@
 #define DRAG_LENGTH 9
 #define COMMANDS_PER_TURN 25
 #define IDLE_LIMIT_MILLIS 60000
+#define CODE_WAIT_MILLIS 20000
 #define REJOIN_DELAY_MILLIS 200
 // how the host lags while the guest leaves and comes back
 #define LAG_STEPS 60
@@ -404,10 +406,49 @@ static int load_host_city(const headless_coop_options *options, const char *camp
     return 1;
 }
 
+// Waits until the play server has given a code, and writes it where the guest's side can find it
+static int write_code(const headless_coop_options *options)
+{
+    time_millis start = system_get_ticks();
+    net_way way;
+    while (!coop_hosting_code(&way)) {
+        net_listener_status status;
+        if (!coop_hosting_online(&status) || status.state == NET_CLOSED ||
+            system_get_ticks() - start > CODE_WAIT_MILLIS) {
+            fprintf(stderr, "coop: no code from the play server\n");
+            return 0;
+        }
+        time_set_millis(system_get_ticks());
+        coop_run(0);
+        wait_a_moment();
+    }
+    if (!options->code_file) {
+        return 1;
+    }
+    FILE *fp = file_open(options->code_file, "wt");
+    if (!fp) {
+        fprintf(stderr, "coop: unable to write the code\n");
+        return 0;
+    }
+    fprintf(fp, "%s\n", way.text);
+    file_close(fp);
+    return 1;
+}
+
+static int start_hosting(const headless_coop_options *options)
+{
+    return coop_host(options->host_address) && (!options->online || coop_host_online());
+}
+
+static int start_joining(const headless_coop_options *options)
+{
+    return options->join_code ? coop_join_code(options->join_code) : coop_join(options->join_address);
+}
+
 static int run_host(const headless_coop_options *options)
 {
     // as from the menu: the host waits for the guest first, then loads a game
-    if (options->saves && !coop_host(options->host_address)) {
+    if (options->saves && !start_hosting(options)) {
         return 2;
     }
     if (!load_host_city(options, options->campaign)) {
@@ -426,7 +467,7 @@ static int run_host(const headless_coop_options *options)
         game_headless_coop_builds_prepare();
     }
     coop_set_hash_interval(options->hash_interval);
-    if (!options->saves && !coop_host(options->host_address)) {
+    if (!options->saves && !start_hosting(options)) {
         return 2;
     }
     int held = !options->wait || check_time_held();
@@ -434,6 +475,9 @@ static int run_host(const headless_coop_options *options)
     int free_after = 0; // whether time went on once the guest was gone
     int named = check_names_read() && check_own_name();
     coop_name_set_own(string_from_ascii(HOST_NAME));
+    if (options->online && !write_code(options)) {
+        return 2;
+    }
     printf("coop: waiting\n");
     fflush(stdout);
     int joined = 0;
@@ -593,7 +637,7 @@ static int run_guest(const headless_coop_options *options)
     }
     coop_name_set_own(string_from_ascii(GUEST_NAME));
     int named = 1;
-    if (!coop_join(options->join_address)) {
+    if (!start_joining(options)) {
         return 2;
     }
     int joined = 0;
@@ -654,7 +698,8 @@ static int run_guest(const headless_coop_options *options)
             coop_close();
             time_millis left = system_get_ticks();
             while (system_get_ticks() - left < REJOIN_DELAY_MILLIS) {}
-            if (!coop_join(options->join_address)) {
+            // a code stays good while the host waits
+            if (!start_joining(options)) {
                 break;
             }
             rejoined = 1;
@@ -800,7 +845,7 @@ static int run_split(const headless_coop_options *options)
 {
     int is_host = options->host_address != 0;
     change_own_rules(); // the recorded rules must win
-    if (is_host ? !coop_host(options->host_address) : !coop_join(options->join_address)) {
+    if (is_host ? !start_hosting(options) : !start_joining(options)) {
         return 2;
     }
     if (!coop_split_replay_start(options->split_file, options->realistic, options->hurry)) {
@@ -809,6 +854,9 @@ static int run_split(const headless_coop_options *options)
         return 2;
     }
     if (is_host) {
+        if (options->online && !write_code(options)) {
+            return 2;
+        }
         printf("coop: waiting\n");
         fflush(stdout);
     }

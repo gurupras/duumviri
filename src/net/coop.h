@@ -52,12 +52,45 @@ int coop_use_transport(const char *choice);
 int coop_host(const char *address);
 
 /**
- * Starts connecting to a host. The status is COOP_WAITING until the host has sent its city, and
+ * @return Whether play over the internet with a code is built in
+ */
+int coop_has_online(void);
+
+/**
+ * Waits for a guest who has a code, in addition to those coop_host() lets in if it has been called,
+ * or by itself. Called again, it starts over with another code and the settings as they are now.
+ * @return 1 if there is a listener for it; if not, coop_hosting_online() says why while hosting
+ */
+int coop_host_online(void);
+
+/**
+ * @param status Filled with how waiting for a guest with a code stands
+ * @return Whether this is a host who asked for that
+ */
+int coop_hosting_online(net_listener_status *status);
+
+/**
+ * @return Whether there is a code to join with, filled into way
+ */
+int coop_hosting_code(net_way *way);
+
+/**
+ * Starts connecting to a host is COOP_WAITING until the host has sent its city, and
  * COOP_OFF with an end reason if that does not come about.
  * @param address "host:port"
  * @return 1 once an attempt has started
  */
 int coop_join(const char *address);
+
+/**
+ * Like coop_join(), to a host who gave this player a code
+ */
+int coop_join_code(const char *code);
+
+/**
+ * @return Whether the host last joined was joined with a code
+ */
+int coop_joins_by_code(void);
 
 /**
  * @return Whether this is a player who joined, lost the connection or never got it, and can try again

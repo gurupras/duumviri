@@ -5,6 +5,9 @@
 #ifdef NET_TRANSPORT_TCP
 extern const net_transport net_transport_tcp;
 #endif
+#ifdef NET_TRANSPORT_ONLINE
+extern const net_transport net_transport_online;
+#endif
 #ifdef NET_TRANSPORT_FAKE
 extern const net_transport net_transport_fake;
 #endif
@@ -13,6 +16,9 @@ extern const net_transport net_transport_fake;
 static const net_transport *const transports[] = {
 #ifdef NET_TRANSPORT_TCP
     &net_transport_tcp,
+#endif
+#ifdef NET_TRANSPORT_ONLINE
+    &net_transport_online,
 #endif
 #ifdef NET_TRANSPORT_FAKE
     &net_transport_fake,

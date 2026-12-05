@@ -64,6 +64,36 @@ int platform_net_receive(platform_net_socket socket, void *data, size_t size);
 void platform_net_close(platform_net_socket socket);
 
 /**
+ * An IPv4 address and port to send datagrams to
+ */
+typedef struct {
+    uint32_t ip; // network byte order
+    uint16_t port; // host byte order
+} platform_net_address;
+
+/**
+ * @return A datagram socket on a port the system picks, or PLATFORM_NET_INVALID
+ */
+platform_net_socket platform_net_udp_open(void);
+
+/**
+ * Looks up a host name, which may wait
+ * @return Whether it was found
+ */
+int platform_net_udp_resolve(const char *host, uint16_t port, platform_net_address *address);
+
+/**
+ * Sends a datagram, which may get lost without anyone being told
+ */
+void platform_net_udp_send(platform_net_socket socket, const platform_net_address *to,
+    const void *data, size_t size);
+
+/**
+ * @return The size of a datagram received into data from the address filled into from, or 0 if none waits
+ */
+int platform_net_udp_receive(platform_net_socket socket, platform_net_address *from, void *data, size_t size);
+
+/**
  * Gets the IPv4 addresses other computers may reach this one at: those of the network interfaces
  * that are up, without loopback and self-assigned ones. The one used to send out of the local
  * network comes first, then those in the range VPNs such as Tailscale use, then other tunnels.

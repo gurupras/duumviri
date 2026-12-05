@@ -6,6 +6,9 @@
 #include "core/log.h"
 #include "core/random.h"
 #include "core/string.h"
+#ifdef DUUMVIRI_BUNDLE
+#include "platform/bundle.h"
+#endif
 #include "platform/prefs.h"
 #include "platform/android/android.h"
 #include "platform/emscripten/emscripten.h"
@@ -252,6 +255,13 @@ static void set_assets_directory(void)
     if (*assets_directory) {
         return;
     }
+#ifdef DUUMVIRI_BUNDLE
+    // only the files unpacked from this program: an assets folder lying about may be of another version
+    if (*platform_bundle_assets_directory()) {
+        snprintf(assets_directory, FILE_NAME_MAX, "%s", platform_bundle_assets_directory());
+        return;
+    }
+#endif
     // Find assets directory from list
     for (int i = 0; i < MAX_ASSET_DIRS && ASSET_DIRS[i]; ++i) {
         // Special case - home directory

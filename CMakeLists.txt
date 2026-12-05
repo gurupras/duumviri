@@ -18,7 +18,14 @@ option(AV1_VIDEO_SUPPORT "Enable AV1 video support." OFF)
 option(TRANSPORT_TCP "Co-op by network address, over TCP." ON)
 cmake_dependent_option(TRANSPORT_FAKE "A co-op transport with made-up network faults, for tests." OFF
     "TRANSPORT_TCP" OFF)
+cmake_dependent_option(TRANSPORT_ONLINE "Co-op over the internet, through a play server." ON
+    "TARGET_PLATFORM STREQUAL default" OFF)
+option(DUUMVIRI_PORTABLE
+    "A single Windows program (MinGW): SDL linked in, the assets and maps packed inside it." OFF)
+set(COOP_PLAY_SERVER "" CACHE STRING "The play server co-op over the internet starts out set to, as name[:port].")
 option(NET_CONFORMANCE_TEST "Build the test of the co-op transports." OFF)
+option(NET_ONLINE_FAULTS "Let tests make the network of co-op over the internet bad. Not for release." OFF)
+option(NET_CRYPTO_TEST "Build the test of the cryptography of co-op over the internet." OFF)
 
 if(${TARGET_PLATFORM} STREQUAL "vita" AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
     if(DEFINED ENV{VITASDK})
@@ -250,6 +257,7 @@ set(ZIP_FILES
 
 set(PLATFORM_FILES
     ${PROJECT_SOURCE_DIR}/src/platform/arguments.c
+    ${PROJECT_SOURCE_DIR}/src/platform/bundled_maps.c
     ${PROJECT_SOURCE_DIR}/src/platform/crash_handler.c
     ${PROJECT_SOURCE_DIR}/src/platform/file_manager.c
     ${PROJECT_SOURCE_DIR}/src/platform/icon.c
@@ -509,6 +517,7 @@ set(NET_FILES
     ${PROJECT_SOURCE_DIR}/src/net/coop_files.c
     ${PROJECT_SOURCE_DIR}/src/net/coop_name.c
     ${PROJECT_SOURCE_DIR}/src/net/coop_wire.c
+    ${PROJECT_SOURCE_DIR}/src/net/net_settings.c
     ${PROJECT_SOURCE_DIR}/src/net/recording_file.c
     ${PROJECT_SOURCE_DIR}/src/net/split_replay.c
     ${PROJECT_SOURCE_DIR}/src/net/transport/registry.c
@@ -521,6 +530,61 @@ endif()
 if(TRANSPORT_FAKE)
     list(APPEND NET_FILES ${PROJECT_SOURCE_DIR}/src/net/transport/fake.c)
     add_definitions(-DNET_TRANSPORT_FAKE)
+endif()
+set(ONLINE_LIBRARY_FILES
+    ${PROJECT_SOURCE_DIR}/ext/kcp/ikcp.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/addr.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/agent.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/base64.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/conn.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/conn_mux.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/conn_poll.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/conn_thread.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/const_time.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/crc32.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/hash.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/hmac.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/ice.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/juice.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/log.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/random.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/server.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/stun.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/tcp.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/timestamp.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/turn.c
+    ${PROJECT_SOURCE_DIR}/ext/libjuice/src/udp.c
+    ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher.c
+    ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher-ed25519.c
+)
+set(ONLINE_CRYPTO_FILES
+    ${PROJECT_SOURCE_DIR}/src/net/transport/online/pake.c
+    ${PROJECT_SOURCE_DIR}/src/net/transport/online/random.c
+    ${PROJECT_SOURCE_DIR}/src/net/transport/online/seal.c
+)
+if(TRANSPORT_ONLINE)
+    list(APPEND NET_FILES ${ONLINE_CRYPTO_FILES}
+        ${PROJECT_SOURCE_DIR}/src/net/transport/online/code.c
+        ${PROJECT_SOURCE_DIR}/src/net/transport/online/online.c
+        ${PROJECT_SOURCE_DIR}/src/net/transport/online/path.c
+        ${PROJECT_SOURCE_DIR}/src/net/transport/online/service.c
+        ${ONLINE_LIBRARY_FILES})
+    include_directories(SYSTEM ${PROJECT_SOURCE_DIR}/ext/kcp ${PROJECT_SOURCE_DIR}/ext/libjuice/include
+        ${PROJECT_SOURCE_DIR}/ext/libjuice/include/juice ${PROJECT_SOURCE_DIR}/ext/monocypher)
+    add_definitions(-DNET_TRANSPORT_ONLINE -DJUICE_STATIC -DUSE_NETTLE=0)
+    if(NET_ONLINE_FAULTS)
+        list(APPEND NET_FILES ${PROJECT_SOURCE_DIR}/tests/net/netfault.c)
+        list(APPEND ONLINE_LIBRARY_FILES ${PROJECT_SOURCE_DIR}/tests/net/netfault.c)
+        add_definitions(-DNET_ONLINE_FAULTS)
+    endif()
+    set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/net/transport/online/online.c APPEND PROPERTY
+        COMPILE_DEFINITIONS "COOP_PLAY_SERVER=\"${COOP_PLAY_SERVER}\"")
+    find_package(Threads REQUIRED)
+    if(WIN32)
+        set(ONLINE_SYSTEM_LIBRARIES ws2_32 bcrypt iphlpapi)
+    else()
+        set(ONLINE_SYSTEM_LIBRARIES ${CMAKE_THREAD_LIBS_INIT})
+    endif()
 endif()
 set(INPUT_FILES
     ${PROJECT_SOURCE_DIR}/src/input/cursor.c
@@ -838,12 +902,14 @@ if(APPLE)
     set(${VAR} ${_LIST} PARENT_SCOPE)
     endfunction()
     resource(ASSET_SOURCES ${ASSETS_DIR} Resources/assets *)
+    resource(MAP_SOURCES ${PROJECT_SOURCE_DIR}/res/maps Resources/duumviri-maps *)
 endif()
 
 if(APPLE AND NOT ${TARGET_PLATFORM} STREQUAL "ios")
     set(MACOSX_FILES
         ${PROJECT_SOURCE_DIR}/res/augustus.icns
         ${ASSET_SOURCES}
+        ${MAP_SOURCES}
     )
 endif()
 
@@ -937,6 +1003,16 @@ elseif(${TARGET_PLATFORM} STREQUAL "ios")
     list(APPEND SDL${SDL_VERSION}_MIXER_LIBRARY
         SDL${SDL_VERSION}_mixer
     )
+elseif(DUUMVIRI_PORTABLE)
+    if(NOT MINGW OR NOT SDL_VERSION STREQUAL "2")
+        message(FATAL_ERROR "DUUMVIRI_PORTABLE is built for Windows with MinGW and SDL 2")
+    endif()
+    # the static libraries are only offered by the configurations that come with SDL
+    GET_SDL_EXT_DIR(SDL_EXT_DIR "")
+    GET_SDL_EXT_DIR(SDL_MIXER_EXT_DIR "mixer")
+    find_package(SDL2 CONFIG REQUIRED HINTS ${SDL_EXT_DIR}/x86_64-w64-mingw32)
+    find_package(SDL2_mixer CONFIG REQUIRED HINTS ${SDL_MIXER_EXT_DIR}/x86_64-w64-mingw32)
+    set(SDL2_MIXER_INCLUDE_DIR "")
 else()
     find_package(SDL${SDL_VERSION} REQUIRED)
     find_package(SDL${SDL_VERSION}_mixer REQUIRED)
@@ -952,6 +1028,21 @@ add_custom_command(
     VERBATIM)
 list(APPEND SOURCE_FILES ${CMAKE_BINARY_DIR}/build_id.c)
 
+# the files the single Windows program carries inside it
+if(DUUMVIRI_PORTABLE)
+    set(BUNDLE_DIR ${CMAKE_BINARY_DIR}/bundle)
+    file(GLOB_RECURSE BUNDLE_INPUTS CONFIGURE_DEPENDS ${ASSETS_DIR}/* ${PROJECT_SOURCE_DIR}/res/maps/*)
+    add_custom_command(
+        OUTPUT ${BUNDLE_DIR}/bundle.rc ${BUNDLE_DIR}/bundle.zip ${BUNDLE_DIR}/bundle.id
+        COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DASSETS_DIR=${ASSETS_DIR}
+            -DOUTPUT_DIR=${BUNDLE_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/pack_bundle.cmake
+        DEPENDS ${BUNDLE_INPUTS} ${PROJECT_SOURCE_DIR}/LICENSE.txt ${PROJECT_SOURCE_DIR}/cmake/pack_bundle.cmake
+        VERBATIM)
+    set_source_files_properties(${BUNDLE_DIR}/bundle.rc PROPERTIES
+        OBJECT_DEPENDS "${BUNDLE_DIR}/bundle.zip;${BUNDLE_DIR}/bundle.id")
+    list(APPEND SOURCE_FILES ${PROJECT_SOURCE_DIR}/src/platform/bundle.c ${BUNDLE_DIR}/bundle.rc)
+endif()
+
 if(${TARGET_PLATFORM} STREQUAL "android")
     add_library(${SHORT_NAME} SHARED ${SOURCE_FILES})
 elseif(${TARGET_PLATFORM} STREQUAL "ios")
@@ -960,13 +1051,28 @@ else()
     add_executable(${SHORT_NAME} WIN32 ${SOURCE_FILES})
 endif()
 
+if(NET_CRYPTO_TEST)
+    add_executable(net_crypto ${PROJECT_SOURCE_DIR}/tests/net/crypto_test.c ${ONLINE_CRYPTO_FILES}
+        ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher.c ${PROJECT_SOURCE_DIR}/ext/monocypher/monocypher-ed25519.c)
+    target_include_directories(net_crypto PRIVATE ${PROJECT_SOURCE_DIR}/ext/monocypher)
+    if(WIN32)
+        target_link_libraries(net_crypto bcrypt)
+    endif()
+endif()
+
 if(NET_CONFORMANCE_TEST)
     set(CONFORMANCE_FILES ${NET_FILES})
     list(FILTER CONFORMANCE_FILES INCLUDE REGEX "/net/transport/")
+    if(TRANSPORT_ONLINE)
+        list(APPEND CONFORMANCE_FILES ${ONLINE_LIBRARY_FILES})
+    endif()
     add_executable(net_conformance ${PROJECT_SOURCE_DIR}/tests/net/conformance.c ${CONFORMANCE_FILES}
         ${PROJECT_SOURCE_DIR}/src/platform/net.c ${PROJECT_SOURCE_DIR}/src/core/time.c)
     if(WIN32)
         target_link_libraries(net_conformance ws2_32)
+    endif()
+    if(TRANSPORT_ONLINE)
+        target_link_libraries(net_conformance ${ONLINE_SYSTEM_LIBRARIES})
     endif()
 endif()
 
@@ -988,6 +1094,21 @@ if(MSVC)
     set_source_files_properties(${SOURCE_FILES} PROPERTIES COMPILE_FLAGS "/W4")
     set_source_files_properties(${PROJECT_SOURCE_DIR}/res/augustus.rc PROPERTIES COMPILE_FLAGS "")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} /utf-8 /wd4100 /wd4244 /we4013")
+endif()
+
+# the vendored libraries of co-op over the internet are not held to our warnings, and libjuice wants C11
+if(TRANSPORT_ONLINE)
+    if(MSVC)
+        set_source_files_properties(${ONLINE_LIBRARY_FILES} PROPERTIES COMPILE_FLAGS "/W3")
+    else()
+        set_source_files_properties(${ONLINE_LIBRARY_FILES} PROPERTIES COMPILE_FLAGS "-std=gnu11 -w")
+    endif()
+    if(NET_ONLINE_FAULTS)
+        file(GLOB JUICE_FILES ${PROJECT_SOURCE_DIR}/ext/libjuice/src/*.c)
+        set_property(SOURCE ${JUICE_FILES} APPEND PROPERTY COMPILE_DEFINITIONS
+            sendto=netfault_sendto recvfrom=netfault_recvfrom)
+    endif()
+    target_link_libraries(${SHORT_NAME} ${ONLINE_SYSTEM_LIBRARIES})
 endif()
 
 # Show debug info on crash on 32 bit builds compiled with MinGW
@@ -1206,7 +1327,12 @@ else()
         )
     endif()
 
-    if(SDL_VERSION STREQUAL "2")
+    if(DUUMVIRI_PORTABLE)
+        target_compile_definitions(${SHORT_NAME} PRIVATE DUUMVIRI_BUNDLE)
+        target_link_libraries(${SHORT_NAME} SDL2::SDL2main SDL2_mixer::SDL2_mixer-static SDL2::SDL2-static shell32)
+        # nothing of the compiler's own is to be needed beside the program either
+        set_property(TARGET ${SHORT_NAME} APPEND_STRING PROPERTY LINK_FLAGS " -static")
+    elseif(SDL_VERSION STREQUAL "2")
         target_link_libraries(${SHORT_NAME} ${SDL2MAIN_LIBRARY} ${SDL2_LIBRARY} ${SDL2_MIXER_LIBRARY})
     else()
         target_link_libraries(${SHORT_NAME} SDL3::SDL3 SDL3_mixer::SDL3_mixer)
@@ -1230,6 +1356,7 @@ else()
         install(FILES "res/augustus_256.png" DESTINATION "share/icons/hicolor/256x256/apps" RENAME "com.github.keriew.augustus.png")
         install(FILES "res/augustus_512.png" DESTINATION "share/icons/hicolor/512x512/apps" RENAME "com.github.keriew.augustus.png")
         install(DIRECTORY "${ASSETS_DIR}/" DESTINATION "share/augustus-game/assets")
+        install(DIRECTORY "res/maps/" DESTINATION "share/augustus-game/duumviri-maps")
     endif()
 
 endif()

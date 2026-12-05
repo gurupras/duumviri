@@ -25,6 +25,9 @@ typedef struct {
     const char *new_campaign; // host: the campaign of the city that replaces it, if another
     int no_files; // guest: takes no files from the host
     int reconnect; // both: the connection is expected to be lost, and the guest joins again when it is
+    const char *join_code; // set for a guest who joins with a code instead of an address
+    int online; // host: also waits for a guest with a code
+    const char *code_file; // host: where to write that code, once there is one
 } headless_coop_options;
 
 /**

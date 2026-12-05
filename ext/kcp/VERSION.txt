@@ -1,0 +1,3 @@
+KCP 1.7.1, commit 8004f7eba5d1bf33f0691eef5f887f2cd3140cb5
+https://github.com/skywind3000/kcp
+MIT, see LICENSE. Unchanged.

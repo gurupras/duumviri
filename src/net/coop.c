@@ -33,6 +33,7 @@
 #include "net/coop_name.h"
 #include "net/coop_wire.h"
 #include "net/link.h"
+#include "net/net_settings.h"
 #include "net/recording_file.h"
 #include "net/split_replay.h"
 #include "platform/file_manager.h"
@@ -138,6 +139,9 @@ typedef struct {
 // outlives the connection, unlike what follows
 static int city_borrowed;
 
+// the transport that play with a code goes through, if it is built in
+#define ONLINE_TRANSPORT "online"
+
 // the transport that addresses are for, and its "faults" setting, both of which tests change
 static struct {
     char id[16];
@@ -147,7 +151,10 @@ static struct {
 static struct {
     session_state state;
     int is_host;
-    net_listener *listener; // host
+    net_listener *listener; // host: by address
+    net_listener *online; // host: with a code
+    net_end online_error; // host: why there is no such listener, or NET_END_NONE
+    int online_wanted; // host: whether play with a code was asked for
     net_link *peer; // the other game, or 0
     // guest: where and how to join again
     const net_transport *transport;
@@ -405,11 +412,19 @@ static const char *end_text(net_end end)
             return "the code does not match";
         case NET_END_CODE_USED_UP:
             return "that code had too many wrong tries";
+        case NET_END_BLOCKED:
+            return "too many tries on that game from here";
         case NET_END_VERSION:
             return "the versions differ";
         default:
             return "this computer could not open the connection";
     }
+}
+
+static void forget_lost_link(void)
+{
+    net_link_close(data.lost);
+    data.lost = 0;
 }
 
 // Ends the connection. The end is how a transport would put it, or NET_END_NONE if the game ends it.
@@ -432,9 +447,15 @@ static void drop_peer_ended(const char *reason, net_end end)
     data.lost_city = data.shared;
     if (data.ended.end != NET_END_NONE && !data.is_host && !data.closing && data.state != STATE_CONNECTING &&
         data.peer->transport->reconnect) {
+        net_link_close(data.lost);
         data.lost = data.peer;
     } else {
         net_link_close(data.peer);
+        // the host no longer knows the guest the lost link was
+        if (end == NET_END_WRONG_CODE || end == NET_END_CODE_USED_UP || end == NET_END_BLOCKED ||
+            end == NET_END_VERSION) {
+            forget_lost_link();
+        }
     }
     data.peer = 0;
     // otherwise only someone who was sharing the city needs to hear that it ended
@@ -1448,6 +1469,9 @@ static int is_timed_out(void)
 static void accept_guest(void)
 {
     net_link *link = data.listener ? net_listener_accept(data.listener) : 0;
+    if (!link && data.online) {
+        link = net_listener_accept(data.online);
+    }
     if (!link) {
         return;
     }
@@ -1797,6 +1821,7 @@ static void follow_connecting(void)
     if (status.state == NET_CLOSED) {
         drop_peer_ended(end_text(status.end), status.end);
     } else if (status.state == NET_OPEN) {
+        forget_lost_link(); // this one takes its place
         data.state = STATE_GREETING;
         data.last_received = data.last_sent = time_get_millis();
         send_hello();
@@ -2012,16 +2037,41 @@ int coop_lost_city(void)
 
 int coop_hosting(net_listener_status *status)
 {
-    if (!data.listener) {
+    if (!data.listener && !data.online) {
         return 0;
     }
-    data.listener->transport->listener_status(data.listener, status);
+    if (data.listener) {
+        data.listener->transport->listener_status(data.listener, status);
+    } else {
+        memset(status, 0, sizeof(*status));
+        status->state = NET_CLOSED;
+    }
     return 1;
 }
 
 int coop_hosting_way(int index, net_way *way)
 {
     return data.listener ? data.listener->transport->listener_way(data.listener, index, way) : 0;
+}
+
+int coop_hosting_online(net_listener_status *status)
+{
+    if (!data.online_wanted) {
+        return 0;
+    }
+    if (data.online) {
+        data.online->transport->listener_status(data.online, status);
+    } else {
+        memset(status, 0, sizeof(*status));
+        status->state = NET_CLOSED;
+        status->end = data.online_error;
+    }
+    return 1;
+}
+
+int coop_hosting_code(net_way *way)
+{
+    return data.online ? data.online->transport->listener_way(data.online, 0, way) : 0;
 }
 
 int coop_is_preparing_city(void)
@@ -2069,15 +2119,21 @@ int coop_run(int ticks)
     return handled;
 }
 
-// The settings of the address transport when the address to host on is all there is to them
-static const char *no_option(void *context, const char *key)
-{
-    return strcmp(key, "faults") == 0 ? chosen.faults : "";
-}
+typedef struct {
+    const net_transport *transport;
+    const char *port; // to host on, or 0
+} option_source;
 
-static const char *hosting_option(void *context, const char *key)
+static const char *option_value(void *context, const char *key)
 {
-    return strcmp(key, "port") == 0 ? context : no_option(context, key);
+    const option_source *source = context;
+    if (source->port && strcmp(key, "port") == 0) {
+        return source->port;
+    }
+    if (strcmp(key, "faults") == 0) {
+        return strcmp(source->transport->id, chosen.id) == 0 ? chosen.faults : "";
+    }
+    return net_settings_get(source->transport, key);
 }
 
 int coop_use_transport(const char *choice)
@@ -2098,19 +2154,8 @@ int coop_use_transport(const char *choice)
     return 1;
 }
 
-int coop_host(const char *address)
+static void begin_hosting(void)
 {
-    coop_close();
-    const net_transport *transport = net_transport_by_id(chosen.id);
-    net_options options = { hosting_option, (void *) address };
-    net_end error = NET_END_LOCAL;
-    data.listener = transport ? transport->listen(&options, &error) : 0;
-    if (!data.listener) {
-        if (error != NET_END_BAD_INPUT) {
-            log_error("Co-op: unable to listen on", address, 0);
-        }
-        return 0;
-    }
     data.is_host = 1;
     data.state = STATE_LISTENING;
     data.step = 0;
@@ -2121,7 +2166,59 @@ int coop_host(const char *address)
     data.arrived = 0;
     data.hold_due = 0;
     data.map_seen = 0;
+}
+
+int coop_host(const char *address)
+{
+    coop_close();
+    const net_transport *transport = net_transport_by_id(chosen.id);
+    option_source source = { transport, address };
+    net_options options = { option_value, &source };
+    net_end error = NET_END_LOCAL;
+    data.listener = transport ? transport->listen(&options, &error) : 0;
+    if (!data.listener) {
+        if (error != NET_END_BAD_INPUT) {
+            log_error("Co-op: unable to listen on", address, 0);
+        }
+        return 0;
+    }
+    begin_hosting();
     log_info("Co-op: waiting for a guest on", address, 0);
+    return 1;
+}
+
+int coop_has_online(void)
+{
+    return net_transport_by_id(ONLINE_TRANSPORT) != 0;
+}
+
+int coop_host_online(void)
+{
+    const net_transport *transport = net_transport_by_id(ONLINE_TRANSPORT);
+    int is_hosting = data.is_host && data.state != STATE_OFF && !data.recording;
+    if (!transport) {
+        return 0;
+    }
+    if (!is_hosting) {
+        coop_close();
+    }
+    // a guest who came in through the listener closed here stays
+    net_listener_close(data.online);
+    option_source source = { transport, 0 };
+    net_options options = { option_value, &source };
+    net_end error = NET_END_LOCAL;
+    data.online = transport->listen(&options, &error);
+    data.online_error = data.online ? NET_END_NONE : error;
+    if (!data.online) {
+        log_info("Co-op: no play with a code:", end_text(error), 0);
+        data.online_wanted = is_hosting;
+        return 0;
+    }
+    if (!is_hosting) {
+        begin_hosting();
+    }
+    data.online_wanted = 1;
+    log_info("Co-op: waiting for a guest with a code", 0, 0);
     return 1;
 }
 
@@ -2133,15 +2230,16 @@ static void forget_ending(void)
     data.lost_city = 0;
 }
 
-// Starts connecting to data.target, from the lost link if there is one, which it closes
-static int start_joining(net_link *lost)
+// Starts connecting to data.target, from the lost link if there is one
+static int start_joining(void)
 {
-    net_options options = { no_option, 0 };
+    option_source source = { data.transport, 0 };
+    net_options options = { option_value, &source };
     net_end error = NET_END_LOCAL;
     net_link *link = 0;
-    if (lost) {
-        link = lost->transport->reconnect(lost, &options, &error);
-        net_link_close(lost);
+    if (data.lost) {
+        // kept until the new link opens, so that another attempt can start from it
+        link = data.lost->transport->reconnect(data.lost, &options, &error);
     } else if (data.transport) {
         link = data.transport->connect(data.target, &options, &error);
     }
@@ -2149,9 +2247,15 @@ static int start_joining(net_link *lost)
     data.step = 0;
     data.differ = 0;
     if (!link) {
-        log_error(error == NET_END_BAD_INPUT ? "Co-op: expected host:port, not" : "Co-op: unable to connect to",
-            data.target, 0);
-        snprintf(data.end_reason, sizeof(data.end_reason), "%s", end_text(error));
+        // a code is a secret, so the log never has it
+        if (coop_joins_by_code()) {
+            log_error("Co-op: unable to connect with the code:", end_text(error), 0);
+        } else {
+            log_error(error == NET_END_BAD_INPUT ? "Co-op: expected host:port, not" : "Co-op: unable to connect to",
+                data.target, 0);
+        }
+        snprintf(data.end_reason, sizeof(data.end_reason), "%s",
+            coop_joins_by_code() && error == NET_END_BAD_INPUT ? "that is not a code" : end_text(error));
         data.ended.state = NET_CLOSED;
         data.ended.end = error;
         data.has_ended = 1;
@@ -2164,17 +2268,33 @@ static int start_joining(net_link *lost)
     return 1;
 }
 
-int coop_join(const char *address)
+static int join_through(const char *transport_id, const char *target)
 {
     coop_close();
-    data.transport = net_transport_by_id(chosen.id);
+    data.transport = net_transport_by_id(transport_id);
+    data.target[0] = 0;
     // one that is too long is refused rather than cut short
-    if (strlen(address) >= sizeof(data.target)) {
-        log_error("Co-op: the address is too long", 0, 0);
+    if (strlen(target) >= sizeof(data.target)) {
+        log_error("Co-op: that is too long to be a way in", 0, 0);
         return 0;
     }
-    snprintf(data.target, sizeof(data.target), "%s", address);
-    return start_joining(0);
+    snprintf(data.target, sizeof(data.target), "%s", target);
+    return start_joining();
+}
+
+int coop_join(const char *address)
+{
+    return join_through(chosen.id, address);
+}
+
+int coop_join_code(const char *code)
+{
+    return join_through(ONLINE_TRANSPORT, code);
+}
+
+int coop_joins_by_code(void)
+{
+    return data.transport && (data.transport->capabilities & NET_CAP_CODE) != 0;
 }
 
 int coop_can_rejoin(void)
@@ -2190,7 +2310,8 @@ int coop_rejoin(void)
     net_link *lost = data.lost;
     data.lost = 0;
     coop_close();
-    return start_joining(lost);
+    data.lost = lost;
+    return start_joining();
 }
 
 void coop_set_hash_interval(int steps)
@@ -2227,10 +2348,12 @@ void coop_close(void)
     building_construction_redraw_preview();
     net_listener_close(data.listener);
     data.listener = 0;
+    net_listener_close(data.online);
+    data.online = 0;
+    data.online_wanted = 0;
     data.state = STATE_OFF;
     forget_ending(); // ended on purpose
-    net_link_close(data.lost);
-    data.lost = 0;
+    forget_lost_link();
     if (data.holding) {
         game_state_unpause(); // nobody left to wait for
         data.holding = 0;
