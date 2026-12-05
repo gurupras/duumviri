@@ -3528,8 +3528,125 @@ static int check_undo_cases(void)
     return failed + storage + rubble + repair + shared_ruin;
 }
 
+// What a player sees of each tile, which the hashes leave out because it depends on their side
+typedef struct {
+    unsigned int image[GRID_SIZE * GRID_SIZE];
+    int sprite[GRID_SIZE * GRID_SIZE];
+    uint8_t draw_tile[GRID_SIZE * GRID_SIZE];
+} picture;
+
+static void take_picture(picture *p)
+{
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        map_tile_values values;
+        map_tile_values_get(i, 0, &values);
+        p->image[i] = values.image;
+        p->sprite[i] = map_is_bridge(i) ? values.sprite : 0;
+        p->draw_tile[i] = map_property_is_draw_tile(i) != 0;
+    }
+}
+
+static int compare_picture(const picture *expected)
+{
+    static picture now;
+    take_picture(&now);
+    int differing = 0;
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        if (now.image[i] != expected->image[i] || now.sprite[i] != expected->sprite[i] ||
+            now.draw_tile[i] != expected->draw_tile[i]) {
+            if (differing++ < 4) {
+                printf("  tile (%d,%d): image %u for %u, bridge %d for %d, draw tile %d for %d\n",
+                    map_grid_offset_to_x(i), map_grid_offset_to_y(i), now.image[i], expected->image[i],
+                    now.sprite[i], expected->sprite[i], now.draw_tile[i], expected->draw_tile[i]);
+            }
+        }
+    }
+    if (differing) {
+        printf("  %d tiles look different\n", differing);
+    }
+    return !differing;
+}
+
+static void turn_own_view(int turns)
+{
+    for (int i = 0; i < turns; i++) {
+        game_orientation_rotate_left();
+    }
+}
+
+// Turning one's own view between a build and taking it back, or in the middle of a drag, changes
+// nothing but the side it is all seen from
+static int check_undo_turned(const undo_case *c, int n, int *failed)
+{
+    static sample expected, current;
+    static picture expected_picture;
+    int turns = 1 + n % 3;
+    if (!load_shared_city(c->tool->type)) {
+        return -1;
+    }
+    if (!city_view_is_own()) {
+        return 0;
+    }
+    if (!build_as(0, c->tool, &c->drag, &c->rotation) || !game_shared_undo_is_available(0) || !undo_as(0)) {
+        return 0;
+    }
+    // some tiles take the next of several pictures each time the map is turned, so turn as often
+    // as taking back after turning does
+    int built_facing = city_view_orientation();
+    turn_own_view(turns);
+    int orientation = city_view_orientation();
+    game_orientation_face(built_facing);
+    game_orientation_face(orientation);
+    take_sample(&expected);
+    take_picture(&expected_picture);
+
+    if (!load_shared_city(c->tool->type)) {
+        return -1;
+    }
+    if (!build_as(0, c->tool, &c->drag, &c->rotation)) {
+        return 0;
+    }
+    turn_own_view(turns);
+    if (!undo_as(0)) {
+        *failed += undo_failure(c, "refused after turning");
+        return 1;
+    }
+    take_sample(&current);
+    if (city_view_orientation() != orientation || !is_same_sample(&current, &expected)) {
+        *failed += undo_failure(c, "after turning, not the city that undoing before turning leaves");
+    }
+    if (!compare_picture(&expected_picture)) {
+        *failed += undo_failure(c, "after turning, looks unlike undoing before turning");
+    }
+
+    // a drag held while turning, then given up
+    if (!load_shared_city(c->tool->type)) {
+        return -1;
+    }
+    turn_own_view(turns);
+    take_sample(&expected);
+    take_picture(&expected_picture);
+    if (!load_shared_city(c->tool->type)) {
+        return -1;
+    }
+    start_turned_drag(c->tool->type, &c->drag, &c->rotation);
+    turn_own_view(turns);
+    building_construction_cancel();
+    building_construction_clear_type();
+    building_rotation_reset_rotation();
+    take_sample(&current);
+    if (!is_same_sample(&current, &expected)) {
+        *failed += undo_failure(c, "turning in a drag changed the city");
+    }
+    if (!compare_picture(&expected_picture)) {
+        *failed += undo_failure(c, "turning in a drag left the map looking wrong");
+    }
+    return 1;
+}
+
 static int check_shared_undo(void)
 {
+    int turned = 0;
     int alone = 0, apart = 0, touched = 0, skipped = 0, adjacent = 0, refused = 0, failed = 0;
     for (int i = 0; i < COUNT_OF(TOOLS); i++) {
         undo_case c = { &TOOLS[i] };
@@ -3569,6 +3686,11 @@ static int check_shared_undo(void)
             }
             tested++;
             alone++;
+            result = check_undo_turned(&c, n, &failed);
+            if (result < 0) {
+                return -1;
+            }
+            turned += result;
             result = check_undo_apart(&c, &failed);
             if (result < 0) {
                 return -1;
@@ -3605,8 +3727,8 @@ static int check_shared_undo(void)
     failed += cases;
     printf("headless: undo tested %d times alone, %d times with the other building elsewhere, "
         "%d times with the other clearing it, %d times next to the other (%d more refused), "
-        "%d times not possible to set up, %d failures\n",
-        alone, apart, touched, adjacent, refused, skipped, failed);
+        "%d times not possible to set up, %d times after turning, %d failures\n",
+        alone, apart, touched, adjacent, refused, skipped, turned, failed);
     fflush(stdout);
     return failed;
 }

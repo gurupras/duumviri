@@ -566,7 +566,7 @@ static void change_own_rules(void)
     config_set(CONFIG_GP_CH_DEFAULT_GAME_SPEED, !config_get(CONFIG_GP_CH_DEFAULT_GAME_SPEED));
 }
 
-#define OWN_VIEW_SIZE (32 + 12 + 4)
+#define OWN_VIEW_SIZE (32 + 12 + 4 + 4)
 
 static void read_own_view(uint8_t *view)
 {
@@ -575,9 +575,10 @@ static void read_own_view(uint8_t *view)
     map_bookmark_save_state(&buf);
     empire_save_state(&buf);
     buffer_write_i32(&buf, city_population_graph_order());
+    buffer_write_i32(&buf, city_view_orientation());
 }
 
-// Bookmarks, empire map and graph choices that the host does not have
+// Bookmarks, empire map, graph and side looked from that the host does not have
 static void change_own_view(uint8_t *view)
 {
     buffer buf;
@@ -589,6 +590,9 @@ static void change_own_view(uint8_t *view)
     map_bookmark_load_state(&buf);
     empire_load_state(&buf);
     city_population_set_graph_order(!city_population_graph_order());
+    if (city_view_is_own()) {
+        game_orientation_rotate_left();
+    }
     read_own_view(view);
 }
 
@@ -681,7 +685,7 @@ static int run_guest(const headless_coop_options *options)
         return 1;
     }
     if (view_lost) {
-        printf("coop: the repair replaced the guest's own bookmarks, empire map or graph\n");
+        printf("coop: the repair replaced the guest's own bookmarks, empire map, graph or side\n");
         return 1;
     }
     if (joined && checking_builds) {

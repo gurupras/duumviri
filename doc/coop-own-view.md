@@ -1,6 +1,6 @@
 # Co-op: each player turns their own view
 
-Status: built (2026-12-02). Headless runs of every save give equal hashes at all four views. The visual trade-off was accepted by the user for now. Branch `coop/own-view`, worktree `/work/augustus/worktrees/view`.
+Status: built (2026-12-02). Headless runs of every save give equal hashes at all four views. The visual trade-off was accepted by the user for now.
 
 ## Goal
 
@@ -54,11 +54,13 @@ Split the one global into three roles.
   experiment (step 1), not guessed.
 - **Joining, resuming, resync.** The snapshot carries the sender's view orientation as today. After
   loading, each machine returns to its own last view orientation (remembered across loads) and
-  runs the display half.
+  runs the display half. A repair of a drifted guest keeps the side the guest was looking from.
+- **Turning in a drag.** The preview is taken off the map around the rotation and drawn again
+  after it, so it never leaves pictures made for the old side behind.
 - **Undo.** Shared undo records restore terrain, buildings and the tile backups, which include
   images made at the then-current view. A local rotation no longer clears undo records. After a
-  restore, the machine redraws the restored area's images for its own view (the display half of
-  the rotation, whole map: cheap enough for an undo).
+  restore, the machine redraws for its own view: each record notes the side it was made from, and
+  taking it back turns the map there, restores, and turns back.
 - **Partner cursor and pings** send grid offsets, which are absolute. Unchanged.
 - **Placement preview.** Already local.
 
